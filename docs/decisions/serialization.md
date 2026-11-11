@@ -1,6 +1,6 @@
 # Binary snapshots with generated codecs and a field catalogue
 
-**Status:** accepted (Phase 1, vision)
+**Status:** accepted (Phase 1, vision); format and load details added in Phase 2 (Milestone 12)
 
 ## Context
 
@@ -23,6 +23,11 @@ Worlds and templates must be saved and loaded, survive component evolution, and 
   primitive.
 - `@EntityRef` fields are remapped when loading into a non-empty world.
 - I/O through `java.io.DataOutput`/`DataInput`.
+- Format details (Milestone 12): enum values are written as an index into the constant names stored in the catalogue
+  (still matched by name on load); strings are written as UTF-16 code units with an `int` count, so every string
+  round-trips and writing allocates nothing.
+- Loading fires `@OnCreate`/`@OnAdd` observers as one round, so an observer may overwrite loaded values; a failed load
+  leaves no trace, but an observer that fails after the load has been applied leaves the load applied.
 
 ## Reasons
 

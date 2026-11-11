@@ -3,21 +3,20 @@
 ## Scope
 
 - **Layout hashes across separately compiled modules**: each component descriptor exposes a hash of its field layout;
-  each generated system and observer class records the hashes of the components it was compiled against; engine build
-  fails with a clear message when they differ or when a component has no descriptor on the path (vision §7.18
-  "Separate compilation").
+  each contribution records, for every system and observer, the hashes of the components it was compiled against;
+  engine build compares them before any generated system or observer is instantiated, and fails with a clear message
+  when they differ or when a component has no descriptor on the path (vision §7.18 "Separate compilation").
 - **Module path**: the `ecs` runtime and user applications run as named JPMS modules, without reflection or opened
-  packages; generated factories registered with inject's `register-factories` goal or by hand (vision §7.18 "Module
-  path", §5).
+  packages; factories registered with inject's `register-factories` goal or by hand (vision §7.18 "Module path", §5).
 - **Conditions copied onto contributions**: the host's conditioning annotations are copied onto `$Host$$Systems`, so a
   host excluded by an inject condition takes its systems and observers with it (vision §4.1 "Contribution", §7.18
   "Composing an engine").
 - **`EngineConfig` filters by group or host**: systems of excluded groups or hosts, and observers of excluded hosts,
-  are not built; standalone systems are filtered by host only (vision §7.18;
-  [standalone-systems](../decisions/standalone-systems.md)).
-- **Required groups**: `EngineConfig.requireGroups(Class<? extends Annotation>...)` makes engine build fail when a named
-  group ends up with no system, which tells an excluded or mistyped group from an intentionally empty one (vision
-  §7.1).
+  are not built; a phase system is filtered by its group; standalone systems are filtered by host only (vision §7.18,
+  §7.1; [standalone-systems](../decisions/standalone-systems.md)).
+- **Required groups**: `EngineConfig.requireGroups(Set<Class<? extends Annotation>>)` makes engine build fail when a
+  named group ends up with no built system (its phases' systems count), which tells an excluded or wrong group from
+  an intentionally empty one (vision §7.1).
 - **Several engines**: one injector per engine, several in one process, ticked from different loop threads, sharing
   no mutable state (vision §7.18 "Several engines").
 - **`hasSystem` for optional features**: loop code that ticks a system of an optional feature tests
@@ -29,8 +28,9 @@
 
 - Component ids fixed at compile time or persisted across runs: ids stay assigned when the `World` is built (vision
   §7.18); snapshots use names (Milestone 12).
-- Keeping a filtered host out of the inject graph: `EngineConfig` filters stop its systems from being built, but inject
-  still creates the host, because its contribution depends on it; conditions remove both.
+- Keeping a filtered host out of the inject graph: `EngineConfig` filters (and `TestEngine.Builder.hosts`) stop its
+  systems from being built, but inject still creates the host and its dependencies, because the engine's
+  `Set<SystemContribution>` depends on every contribution and each contribution on its host; conditions remove both.
 - Per-injector condition properties (see Prerequisites).
 - Hot-reloading modules, or adding and removing modules after engine build.
 - Testing helpers for processors (gaia-processing-testing covers them) and allocation assertions in `ecs-testing`.
@@ -39,24 +39,43 @@
 
 - **`ecs-processor`**: computes the layout hash of every component (64-bit FNV-1a over a canonical string of the tag
   and relation flags and, per field in declaration order, its name, kind, type binary name and `@EntityRef` flag) and
-  emits it as the descriptor's `LAYOUT_HASH` constant; records, in every system and observer class, the (binary name,
-  hash) pair of every component it uses, reading `LAYOUT_HASH` from descriptors compiled earlier
-  (`VariableElement.getConstantValue()`) and computing it for components of the same compilation; copies every host
-  annotation meta-annotated `@ConditioningAnnotation` (by qualified name) onto the contribution with gaia's
-  `Annotation.of(AnnotationMirror)`.
-- **`ecs`**: engine-build check of the recorded hashes; `EngineConfig.hostFilter` and `groupFilter`, applied before
-  ordering, value and graph checks; the module descriptor reviewed (exports `be.imgn.ecs` and `be.imgn.ecs.spi`
-  only, no `opens`); `inject-maven-plugin`'s `register-factories` goal bound in `process-classes`, so the descriptor
-  provides the factories of `World`, `Engine` and the default bindings.
-- **`ecs-testing`**: `TestEngine`, `EcsAssertions`, `WorldAssert`, `EntityAssert`; module `be.imgn.ecs.testing`;
-  dependencies `ecs`, `inject` and `assertj-core` (compile scope, version from the parent's AssertJ BOM).
+  emits it as the descriptor's `LAYOUT_HASH` constant; gives every contribution the host's class literal, one
+  `MemberInfo` per system and observer (with the group, for a phase system the group its `@PhaseAnnotation` names),
+  and one `LayoutUse` per (member, component) pair, reading `LAYOUT_HASH` from descriptors compiled earlier
+  (`VariableElement.getConstantValue()`) and computing it for components of the same compilation; guards each member's
+  instantiation in the factory method with `context.builds(method)`; copies every host annotation meta-annotated
+  `@ConditioningAnnotation` (by qualified name) onto the contribution with gaia's `Annotation.of(AnnotationMirror)`.
+  Generated classes declare no static field other than `static final` primitive or `String` constants.
+- **`ecs`**: the SPI additions below; at engine build, filters and the layout check before any member is instantiated,
+  then `requireGroups`; `EngineConfig.hostFilter`, `groupFilter`, `requireGroups`; the module descriptor (below). The
+  factory registration chosen in Milestone 1 (`register-factories` or by hand) is kept; this milestone verifies it on
+  the module path.
+- **`ecs-testing`**: `TestEngine`, `EcsAssertions`, `WorldAssert`, `EntityAssert`; module `be.imgn.ecs.testing`.
 - **`ecs-tests`**: separate-compilation, module-path, condition, filter and several-engine tests, and the tests of
-  `ecs-testing` (which needs user code compiled through both processors, already configured here); depends on
-  `ecs-testing`.
+  `ecs-testing` (which need user code compiled through both processors, already configured here); reuses Milestone
+  12's isolated-compilation harness.
 - **`ecs-benchmarks`**: `SeveralEnginesBenchmark`.
-- POMs: `inject-maven-plugin` at `${inject.version}` in the `ecs-parent` plugin management, used by `ecs`;
-  `assertj-core` and `inject` in `ecs-testing`; `ecs-testing` in `ecs-tests`; `archunit-junit6` (managed by the
-  parent) as a test dependency of `ecs`.
+- POMs: `ecs` and `assertj-core` (compile scope, version from the parent's AssertJ BOM) in `ecs-testing`;
+  `ecs-testing` (test scope) in `ecs-tests`; `archunit-junit6` (managed by the parent) as a test dependency of `ecs`.
+
+Module descriptors:
+
+```java
+module be.imgn.ecs {
+    requires transitive be.imgn.inject;          // generated contributions and factories in user modules use it
+    requires be.imgn.gaia.core;
+    requires static transitive org.jspecify;
+    exports be.imgn.ecs;
+    exports be.imgn.ecs.spi;
+    provides be.imgn.inject.context.Factory with ...;   // World, Engine, default bindings, ChildOf's descriptor
+}
+
+module be.imgn.ecs.testing {
+    requires transitive be.imgn.ecs;
+    requires transitive org.assertj.core;
+    exports be.imgn.ecs.testing;
+}
+```
 
 ## API sketch
 
@@ -64,18 +83,51 @@
 package be.imgn.ecs;
 
 public final class EngineConfig {                 // each method returns a changed copy
-    // A system is built if its host passes hostFilter and, unless standalone, its group passes groupFilter.
-    // Observers are built if their host passes hostFilter. Both default to accepting everything.
+    // A system is built if its host passes the host filter and, unless standalone, its group (for a phase system,
+    // the phase's group) passes the group filter. Observers are built if their host passes the host filter. Both
+    // accept everything by default; each call is ANDed with the filter already set, so an application's filter and
+    // one added by a test both apply.
     public EngineConfig hostFilter(Predicate<? super Class<?>> hosts);
     public EngineConfig groupFilter(Predicate<? super Class<? extends Annotation>> groups);
-    public EngineConfig requireGroups(Class<? extends Annotation>... groups);   // fail engine build if one is empty
+    // Adds groups that must have at least one built system (in the group or its phases, active or not), else engine
+    // build fails naming them. IAE for Standalone.class; a phase annotation fails engine build, naming its group.
+    public EngineConfig requireGroups(Set<Class<? extends Annotation>> groups);
 }
 ```
 
-Generated: `public static final long LAYOUT_HASH` in `$Position$$Component`; in system and observer classes, the
-recorded pairs reported to engine build through `GeneratedSystem` (`be.imgn.ecs.spi`). Engine build fails, naming the
-host and method, the component, both hashes and the module to recompile, before any system runs: without the check,
-a stale `load`/`store` call would fail with a `NoSuchMethodError` on the first tick.
+Sets instead of varargs: `Class<? extends Annotation>` is not reifiable, so a varargs parameter would warn at the
+declaration and every call site under the parent's `-Xlint:all -Werror`.
+
+SPI additions (`be.imgn.ecs.spi`):
+
+```java
+public abstract class ComponentDescriptor {      // plus:
+    public abstract long layoutHash();            // returns the generated LAYOUT_HASH
+}
+
+public record MemberInfo(String method, boolean observer, @Nullable Class<? extends Annotation> group) {}
+                                                 // group: null for a standalone system or an observer
+public record LayoutUse(String method, String component, long layoutHash) {}   // binary name, hash compiled against
+
+public abstract class SystemContribution {       // Milestones 1, 6 and 8, plus (all read before any create):
+    public abstract Class<?> hostType();
+    public abstract List<MemberInfo> members();   // every system and observer, declaration order
+    public abstract List<LayoutUse> layouts();
+}
+
+public interface EngineContext {                 // plus:
+    boolean builds(String method);                // false for a member excluded by a filter: not instantiated
+}
+```
+
+Engine build, per contribution: the host filter on `hostType()` (an excluded host's contribution is never asked to
+create anything, and its value uses are ignored); the group filter on each grouped member; for each built member, its
+`LayoutUse`s against the `World`'s descriptors by binary name: a missing descriptor or a different hash fails engine
+build before any generated class is instantiated, so a removed or changed component never surfaces as a
+`NoClassDefFoundError` from a flyweight initializer or a `NoSuchMethodError` from a stale `load`/`store` call. Members
+excluded by a filter are not checked: they never load. Then Milestone 6's value checks over the built members, the
+factory methods, and finally `requireGroups`. The message names the host and method, the component, both hashes, and
+where the stale code comes from: the host's module when it is named, otherwise its code source location.
 
 ```java
 package be.imgn.ecs.testing;
@@ -88,23 +140,25 @@ public final class TestEngine implements AutoCloseable {
     public void tick(Class<? extends Annotation> group, float delta);    // engine.systems(group).tick(delta)
     @Override public void close();                                       // closes the injector, stopping workers
 
+    // Over Injector.builder(). hosts and groups only filter which systems are built: every host on the path is
+    // still created with its dependencies (see Non-goals), which the test binds.
     public static final class Builder {
-        public <T> Builder bind(Class<T> type, T instance);              // Injector.builder().bind(...)
+        public <T> Builder bind(Class<T> type, T instance);              // IAE for EngineConfig.class: use config
         public Builder config(EngineConfig config);                      // default: EngineConfig.defaults()
-        public Builder hosts(Class<?>... hosts);                         // only these hosts: a host filter
-        public Builder groups(Class<? extends Annotation>... groups);    // only these groups: a group filter
+        public Builder hosts(Class<?>... hosts);                         // ANDed with config's host filter
+        public Builder groups(Set<Class<? extends Annotation>> groups);  // ANDed with config's group filter
         public TestEngine build();
     }
 }
 
 public final class EcsAssertions {
-    public static WorldAssert assertThat(World world);
+    public static WorldAssert assertThat(TestEngine test);             // asserts on test.world()
 }
 
 public final class WorldAssert extends AbstractAssert<WorldAssert, World> {
     public WorldAssert hasEntityCount(int expected);
     public WorldAssert hasNoEntities();
-    public WorldAssert hasEntitiesMatching(Aspect aspect, int expected);  // world.query(aspect).count()
+    public WorldAssert hasEntitiesMatching(Aspect aspect, int expected);  // a cached query's count()
     public EntityAssert entity(long entity);
 }
 
@@ -113,9 +167,18 @@ public final class EntityAssert extends AbstractAssert<EntityAssert, Long> {
     public EntityAssert isDestroyed();
     public EntityAssert has(Class<?>... components);                       // tags included
     public EntityAssert doesNotHave(Class<?>... components);
-    public <C> ObjectAssert<C> component(Class<C> type);  // a fresh instance read through world.store(type)
+    // Reads the entity's C into factory.get() through world.store(type) and asserts on it. Fails when the entity is
+    // dead or lacks C; IAE for a tag (use has).
+    public <C> ObjectAssert<C> component(Class<C> type, Supplier<C> factory);
 }
 ```
+
+`hasEntitiesMatching` takes its query from a cache owned by the `TestEngine`, one `Query` per aspect (a map keyed by
+`Aspect` equality), dropped with the engine: each `world.query(aspect)` builds and registers a query that lives as
+long as the world (Milestone 3), so building one per assertion would grow the world's matching work and memory with
+every assertion. Keying by aspect rather than by call site lets inline `Aspect.with(...)` arguments share one query.
+The assertions therefore start from the `TestEngine`, not from a bare `World`: a static cache keyed by world would
+be shared mutable state, and its queries would keep their worlds reachable.
 
 ## Usage examples
 
@@ -135,7 +198,7 @@ public final class Movement {
 
 ```java
 module game.physics {
-    requires be.imgn.ecs;
+    requires be.imgn.ecs;                        // reads be.imgn.inject transitively
     requires game.core;
     // provides be.imgn.inject.context.Factory with ...: added by inject-maven-plugin's register-factories goal
 }
@@ -148,7 +211,10 @@ Movement.move (module game.physics) was compiled against component game.core.Pos
 but game.core.Position on the path has layout 0x9a07…: recompile game.physics
 ```
 
-A feature excluded by an inject condition, its systems going with the host:
+On the class path, `(module game.physics)` becomes the code source, such as `(file:/…/game-physics.jar)`.
+
+A feature excluded by an inject condition, its systems going with the host, and loop code that ticks its standalone
+system only when present:
 
 ```java
 @ConditionalOnProperty(value = "game.debug", havingValue = "true")
@@ -160,18 +226,24 @@ public final class DebugOverlay {
     void dumpStats() { ... }
 }
 
-// loop code: the standalone system exists only when the feature is on
-var dump = engine.hasSystem(DebugOverlay.class, "dumpStats")
-        ? Optional.of(engine.system(DebugOverlay.class, "dumpStats"))
-        : Optional.<SystemHandle<DebugOverlay>>empty();
+// setup
+@Nullable SystemHandle<DebugOverlay> dump = engine.hasSystem(DebugOverlay.class, "dumpStats")
+        ? engine.system(DebugOverlay.class, "dumpStats")
+        : null;
+// loop
+if (dump != null) {
+    dump.tick(delta);
+}
 ```
 
-A headless server excluding the render group and a host, through `EngineConfig`:
+A headless server excluding the render group and a host, and a client requiring its groups:
 
 ```java
-var config = EngineConfig.defaults()
-        .groupFilter(group -> group != Render.class)
-        .hostFilter(host -> host != Interpolation.class);   // its @PreRender provider; consumers are all @Render
+var server = EngineConfig.defaults()
+        .groupFilter(group -> group != Render.class)        // Render and all its phases (@PreRender providers too)
+        .hostFilter(host -> host != CameraFollow.class);   // its @Update system only feeds rendering
+var client = EngineConfig.defaults()
+        .requireGroups(Set.of(Update.class, Render.class)); // fails engine build if a module is missing
 ```
 
 Several engines in one process, one injector each:
@@ -187,7 +259,9 @@ for (int i = 0; i < roomCount; i++) {
 // at shutdown, once the room loops have returned: rooms.forEach(Injector::close);
 ```
 
-Testing a host with `ecs-testing`:
+Testing a host with `ecs-testing`. `hosts(Movement.class)` builds only `Movement`'s systems, but every host on the test
+path is still created, so the dependencies of all of them must be bound (here only `PhysicsSettings`, in a test module
+holding few hosts):
 
 ```java
 @Test
@@ -205,34 +279,42 @@ void moveAppliesVelocity() {
 
         test.tick(Update.class, 0.5f);
 
-        assertThat(world).entity(entity).isAlive().has(Position.class, Velocity.class)
-                .component(Position.class).extracting(p -> p.x).isEqualTo(1f);
-        assertThat(world).hasEntitiesMatching(Aspect.with(Position.class).without(Frozen.class), 1);
+        assertThat(test).entity(entity).isAlive().has(Position.class, Velocity.class)
+                .component(Position.class, Position::new).extracting(p -> p.x).isEqualTo(1f);
+        assertThat(test).hasEntitiesMatching(Aspect.with(Position.class).without(Frozen.class), 1);
     }
 }
 ```
 
 ## Dependencies
 
-- **Milestone 1**: descriptors, contributions, `EngineConfig`, the `World`/`Engine` beans, the `ecs` module.
-- **Milestone 2**: `world.store(...)` between ticks and tags (assertions).
-- **Milestone 3**: `world.query(Aspect...)` and `count()` (assertions), aspects in recorded component uses.
-- **Milestone 4**: groups, phases, ordering constraints recorded by binary name (absent targets without effect).
+- **Milestone 1**: descriptors, contributions, `EngineContext`, `EngineConfig`, the `World`/`Engine` beans, the `ecs`
+  module and its factory registration, the JMH harness and `ZeroAllocationTest`.
+- **Milestone 2**: `world.store(...)` and `Store.read` between ticks, tags (assertions); `Store` uses recorded.
+- **Milestone 3**: `world.query(Aspect)` and `count()` (assertions), aspects and `Query` uses recorded.
+- **Milestone 4**: groups, phases and their groups, ordering constraints by binary name (absent targets without
+  effect), `engine.systems` rejecting phases and `Standalone`.
 - **Milestone 5**: `engine.hasSystem`, `engine.system`, standalone systems.
-- **Milestone 6**: value descriptors and the missing-provider check that filters can trigger.
-- **Milestone 8**: observers, filtered by host and carrying recorded hashes.
+- **Milestone 6**: value descriptors, `SystemContribution.values()`, the provider checks that filters and conditions
+  can trigger.
+- **Milestone 7**: `@Changed`/`@Added` uses recorded.
+- **Milestone 8**: observers, filtered by host and carrying recorded hashes; their creation in the factory method.
+- **Milestone 9**: `RelationStore<C>` uses recorded, the relation flag in the hash.
 - **Milestone 11**: worker threads (several engines each with workers; `TestEngine.close()` stops them).
+- **Milestone 12**: the isolated-compilation harness of `ecs-tests`.
 
-Milestones 7, 9, 10 and 12 add component uses that the hashes cover, but nothing here requires them.
+Milestone 10 adds no system or observer code, so nothing here requires it.
 
 ## Prerequisites from gaia and inject
 
 Relied on, present in the published versions: inject 0.1.1 `@ConditioningAnnotation`, `@ConditionalOnProperty`,
-condition evaluation on generated factories, `Injector.builder().bind(...)` overrides, `Injector.close()` running
-`@PreDestroy`, `inject-maven-plugin` 0.1.1 `register-factories` (patches or generates the module descriptor in
-`process-classes`); gaia-processing 0.1.2 `Annotation.of(AnnotationMirror)` for copying annotations;
-gaia-processing-testing 0.1.2 `TestCompiler` and `Compilation.generatedFiles()` (class files included) for compiling
-modules in sequence.
+condition evaluation on generated factories, `Injector.create()`, `Injector.builder().bind(...)` overrides,
+`Injector.close()` running `@PreDestroy`, the `be.imgn.inject` module (`exports be.imgn.inject.context`,
+`uses Factory`), `inject-maven-plugin` 0.1.1 `register-factories` (patches or generates the module descriptor in
+`process-classes`); gaia-core 0.1.2's module `be.imgn.gaia.core` (requires `org.jspecify` and
+`com.google.errorprone.annotations` transitively); gaia-processing 0.1.2 `Annotation.of(AnnotationMirror)` for
+copying annotations; gaia-processing-testing 0.1.2 `TestCompiler` and `Compilation.generatedFiles()` (class files
+included) for compiling modules in sequence.
 
 **Missing: per-injector condition properties.** In inject 0.1.1, conditions read only `System.getProperty`
 (`DefaultContext.systemProperties()`); the constructor taking a property map is package-private and
@@ -243,58 +325,85 @@ server) cannot differ, and tests that vary properties race when run concurrently
   consulted by the `ConditionContext` before system properties; `TestEngine.Builder.property(...)` would delegate
   to it.
 - *Workaround inside ecs*: compose engines that differ within one JVM with `EngineConfig` filters (hosts are still
-  created; see Non-goals); tests that set system properties hold JUnit's
-  `@ResourceLock(Resources.SYSTEM_PROPERTIES)` and restore them.
+  created; see Non-goals); condition tests load their fixtures through their own class loaders and hold JUnit's
+  `@ResourceLock(Resources.SYSTEM_PROPERTIES)` while they set and restore properties.
 
 ## Test requirements
 
 **Processor tests** (gaia-processing-testing): `LAYOUT_HASH` equal for identical layouts in different compilations
 and different for each single change (field added, removed, renamed, reordered, retyped, `@EntityRef` toggled, tag to
-data); system and observer classes record the pairs of every component they use (parameters, `@Nullable`, aspects,
-`Store`, `Query`, `@Changed`/`@Added`, observed components); a component from an earlier compilation is recorded with
-its descriptor's constant; conditioning annotations, with their values, are copied onto `$Host$$Systems`, others are
-not. This milestone adds no compile error.
+data, `@Relation` toggled); contributions list every member with its group (a phase system with the phase's group,
+`null` for standalone systems and observers) and one `LayoutUse` per component a member uses (parameters,
+`@Nullable`, aspects, `Store`, `RelationStore`, `Query`, `@Changed`/`@Added`, observed components); a component from
+an earlier compilation is recorded with its descriptor's constant; each member's instantiation is guarded by
+`builds`; conditioning annotations, with their values, are copied onto `$Host$$Systems`, others are not; generated
+classes declare only `static final` primitive or `String` static fields. This milestone adds no compile error.
 
-**Runtime unit tests** (`ecs`): filters applied to systems, standalone systems and observers; a group filtered empty
-returns an empty group; constraints naming filtered systems have no effect; a consumer left without its provider fails
-engine build naming the value; an ArchUnit rule that `be.imgn.ecs` has no non-final static field outside constants.
+**Runtime unit tests** (`ecs`):
 
-**End-to-end tests** (`ecs-tests`):
+- Filters applied to grouped, phase and standalone systems and to observers; a phase system excluded by its group,
+  not by its phase; filtered members are never instantiated (their contribution's `create` sees `builds` false) and
+  never hash-checked; a host filtered out still has its host instance created; filters ANDed across calls.
+- A group filtered empty returns an empty group; constraints naming filtered systems have no effect; `hasSystem` is
+  false and `system` throws for a filtered system; a consumer left without its provider fails engine build naming
+  the value.
+- `requireGroups`: engine build fails naming the group when it is empty because of a group filter, a host filter, a
+  condition, or because the annotation is no group of any system; it passes when only phase systems exist and when
+  the group's systems are all inactive; `Standalone.class` throws `IllegalArgumentException`; a phase fails engine
+  build naming its group; calls add up.
+- An ArchUnit rule: every static field of a class in `be.imgn.ecs..` is `final` and of a primitive type, `String`, an
+  enum, `Class` or `VarHandle`; any other type needs an entry in the rule, with its reason.
 
-- *Separate compilation*: components, then systems, compiled in sequence with gaia-processing-testing, loaded through
-  a class loader set as the context class loader (inject's `ServiceLoader`), engine built and ticked; the components
-  recompiled with a changed layout and the systems not: engine build fails with the message above; a component
-  removed from the path: engine build fails naming it.
+**End-to-end tests** (`ecs-tests`), fixtures compiled and loaded through Milestone 12's harness:
+
+- *Separate compilation*: components, then systems and observers, then groups and phases with a host using them, in
+  three steps; engine built and ticked. The components recompiled with a changed layout and the rest not: engine
+  build fails with the message above, for a stale system and for a stale observer. A component removed from the path:
+  engine build fails naming it by binary name, before any system class is instantiated.
 - *Module path*: a named fixture module compiled with both processors, its factories registered in its
-  `module-info` (by hand, from the service file of a first pass), run in a child JVM with `--module-path` holding the
-  fixture, `ecs`, `inject` and `gaia-core`: it builds the engine, ticks, and prints the expected world; the `ecs`
-  module descriptor exports exactly `be.imgn.ecs` and `be.imgn.ecs.spi` and opens nothing.
-- *Conditions*: with the property set and unset (under the resource lock), the host's systems, observers and
-  handles are present or absent, and `hasSystem` agrees.
+  `module-info` by hand (from the service file of a first pass), run in a child JVM whose `--module-path` holds the
+  fixture, `ecs`, `ecs-testing`, `inject`, `gaia-core`, `jspecify`, `error_prone_annotations` and `assertj-core`
+  (taken from the test's own class path): it builds an engine, ticks it and prints the expected world, then does the
+  same through a `TestEngine` with an assertion. The `ecs` descriptor exports exactly `be.imgn.ecs` and
+  `be.imgn.ecs.spi` and opens nothing; `ecs-testing`'s exports only `be.imgn.ecs.testing`.
+- *Conditions* (fixture in its own loader, so other tests' injectors never contain the conditional hosts): with
+  `game.debug` set and unset, `DebugOverlay`'s systems, observers and handles are present or absent, and `hasSystem`
+  agrees. Alternative providers (Milestone 6): two providers of one value on hosts with opposite conditions
+  (`havingValue = "true"` and `havingValue = "false", matchIfMissing = true`): under each setting exactly one is
+  built and consumers read its value. A conditional and an unconditional provider of one value: both compile; engine
+  build fails naming the value when the condition holds and succeeds when it does not.
 - *Several engines*: two injectors in one JVM, each with 2 workers, ticked concurrently from two loop threads for
   10 000 ticks: worlds independent and equal to single-engine runs; closing one leaves the other running.
-- *`ecs-testing`*: every builder option and assertion, failure messages of each assertion, `close()` stopping workers.
+- *`ecs-testing`*: every builder option and assertion, failure messages of each assertion (`component` on a dead
+  entity and on one lacking `C`), `bind(EngineConfig.class, …)` rejected, `hosts` and `groups` ANDed with `config`'s
+  filters, a host excluded by `hosts` still constructed (a constructor counter), the query cache reused across
+  assertions with equal aspects, `close()` stopping workers.
 
 **Exact zero-allocation test** extended: two engines built from separately compiled modules, each ticked on its own
-loop thread with its workers; allocated bytes of both loop threads and all workers over 1 000 ticks after warm-up: 0.
+loop thread with its workers, each with Milestone 1's warm-up and between-tick churn (20 000 iterations of tick plus
+churn); allocated bytes of both loop threads and all workers over 2 000 further iterations: 0.
 
 ## Acceptance criteria
 
 ### Functional
 
-- Every test above passes under `./mvnw verify` with the parent's checks; `ecs` builds with `register-factories`.
-- `ecs-testing` exports only `be.imgn.ecs.testing` and is usable on the module path (covered by the child-JVM test
-  running one `TestEngine`).
+- Every test above passes under `./mvnw verify` with the parent's checks.
+- `ecs-testing` exports only `be.imgn.ecs.testing` and is usable on the module path (the child-JVM test).
 
 ### Performance
 
 Layout checks and filters run at engine build, and `ecs-testing` is test code: no tick path changes.
 
-- Every earlier benchmark still meets its thresholds; Milestone 1's per-entity iteration benchmark scores at least
-  0.98 × its result before this milestone on the same machine.
-- `SeveralEnginesBenchmark`: two engines of 100k entities each, Milestone 1's `move` system, no workers; JMH
-  `@Threads(2)` with one engine per thread (`Scope.Thread`) against `@Threads(1)`: per-thread throughput ≥ 0.90 × the
-  single-engine throughput on a machine with at least 4 physical cores (no shared state or contention between
-  engines); `gc.alloc.rate.norm` < 0.01 B/op.
-- Engine build: reported only (time and allocation for 100 hosts of 3 systems each), since setup may be slow (vision
-  §8.6).
+- Every earlier benchmark still meets its thresholds; Milestone 1's `IterationBenchmark` scores at least 0.98 × its
+  result before this milestone on the same machine.
+- `SeveralEnginesBenchmark`: an abstract class with `library`, `flyweightBaseline` and `idiomaticBaseline` over a
+  `Scope.Thread` state holding one engine (its own injector) of 100k entities in one table running Milestone 1's
+  `move`, and the baselines over arrays of their own; two subclasses, `OneThread` (`@Threads(1)`) and `TwoThreads`
+  (`@Threads(2)`), so each engine runs on its own thread. Milestone 1's harness rules otherwise. A per-thread score is
+  JMH's aggregate score divided by the thread count. Gate: (library per-thread 2T / library 1T) ≥ 0.95 ×
+  (flyweightBaseline per-thread 2T / flyweightBaseline 1T), which isolates shared state in `ecs` from hardware effects
+  (turbo, shared caches and memory bandwidth) that the baseline suffers too; and `library` / `flyweightBaseline` at
+  `TwoThreads` meets `IterationBenchmark`'s 100k threshold (≥ 0.95). The idiomatic ratios are reported;
+  `gc.alloc.rate.norm` < 0.01 B/op.
+- Engine build: reported only (time and allocation for 100 hosts of 3 systems each, with and without filters), since
+  setup may be slow (vision §8.6).

@@ -28,7 +28,7 @@ One line per design decision; each links to its record.
 - [worker-threads](decisions/worker-threads.md) — A user-provided `ThreadFactory` switches parallelism on; groups are then parallel unless declared `parallel = false`.
 - [relationships](decisions/relationships.md) — Relationships are `@Relation` components with one `@EntityRef` target and an intrusive reverse index.
 - [templates](decisions/templates.md) — Templates are private one-row tables of their target archetype; per-spawn values by overwriting adds.
-- [serialization](decisions/serialization.md) — Binary snapshots with a field catalogue and generated codecs.
+- [serialization](decisions/serialization.md) — Binary snapshots with a field catalogue and generated codecs; load fires observers as one round.
 - [module-structure](decisions/module-structure.md) — `ecs-processor`, `ecs`, `ecs-testing`, plus unpublished `ecs-tests` and `ecs-benchmarks`.
 - [build-overrides](decisions/build-overrides.md) — `-Xlint:-processing` appended and a component-only `VisibilityModifier` suppression in the processor-using modules (approved by the owner).
 - [benchmark-criteria](decisions/benchmark-criteria.md) — Throughput ratios against a flyweight-structured baseline (idiomatic baseline reported); allocation < 0.01 B/op plus an exact zero test; scaling benchmarks for parallelism.

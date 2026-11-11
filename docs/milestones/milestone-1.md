@@ -325,14 +325,24 @@ in one table:
   receivers.
 - **W4 large system**: W1 with the host method under `@CompilerControl(DONT_INLINE)`.
 
-**Decision rule.** For each machine and each of the 12 cells, r = accessor score / flyweight score. A shape with
-`gc.alloc.rate.norm` ≥ 0.01 B/op in any cell is fixed or, failing that, disqualified. G = geometric mean of the 12
-ratios. On that machine, accessors win if G ≥ 1.05, flyweights otherwise: a gain under 5 % does not justify leaving
-the plain classes of the system model (§3.1). The development machine (aarch64) is required; an x86-64 machine with
-AVX2 or wider is measured too when one is available, and the record says which were. If every machine gives the same
-winner, it is adopted; if they differ, the results go to a gate. Ratios to `idiomatic` are reported for both shapes.
-If flyweights win, the milestone continues and the numbers are part of its code review; if accessors win, the vision,
-the records and Milestones 1–3 are revised, and the work stops at a gate before any code generation.
+In every workload the accessor benchmark loads the plain cursor, the stamping cursor and a third implementation of
+each component interface (a value-holder class) before measuring, as a real engine would, so class-hierarchy analysis
+cannot devirtualize the accessor calls without a type guard; W3 also passes two receivers through the same call
+sites.
+
+**Decision rule** (the owner's criterion: the more performant model, with no margin for either). For each machine and
+each of the 12 cells, r = accessor score / flyweight score, with a 99 % confidence interval from the two JMH errors. A
+shape with `gc.alloc.rate.norm` ≥ 0.01 B/op in any cell is fixed or, failing that, disqualified. The workloads are
+weighted by how common their shape is in a game loop: W1 0.4, W3 0.2, W4 0.2, W2 0.2 (wide components read partially are
+discouraged by vision §7.2, so W2 alone cannot decide), the three sizes of a workload sharing its weight equally. G =
+weighted geometric mean of the 12 ratios, with its interval propagated from the cells'. On that machine, accessors win
+if G's interval lies above 1, flyweights win if it lies below 1, and anything else is inconclusive. Two machines are
+measured: the aarch64 development machine and an x86-64 machine with AVX2 or wider, where vectorization favours
+accessors most; each result states JVM, CPU, core count, OS and any virtualization layer. If both give the same winner,
+it is adopted. If they differ, a result is inconclusive, or no x86-64 machine is available (the record then says that
+case is unmeasured), the numbers go to the owner at a gate. Ratios to `idiomatic` are reported for both shapes. If
+flyweights win, the milestone continues and the numbers are part of its code review; if accessors win, the vision, the
+records and Milestones 1–3 are revised, and the work stops at a gate before any code generation.
 
 **Library benchmarks** (thresholds: `library` / `flyweightBaseline`; `library` / `idiomaticBaseline` reported):
 

@@ -1,18 +1,20 @@
 # Progress
 
-**Phase 3 – Milestone 1, step 4: implementation, stopped at the spike gate (awaiting the owner).** Implementation
-steps 1 (build scaffolding) and 2 (spike) are done. On aarch64 accessors win (G = 3.44, [3.27, 3.61]); x86-64 is
-unmeasured, so the owner decides: supply x86-64 numbers, or decide on the aarch64 result. Also put to the owner: the
-allocation criterion, which JMH's `-prof gc` cannot apply to slow benchmarks.
+**Phase 3 – Milestone 1, spike gate: awaiting the owner's approval of the component-shape proposal.** Steps 1
+(build scaffolding) and 2 (spike) are done. The owner's direction: components are whatever the user wants (fields,
+accessors, or both); the docs may guide towards the faster accessors but never force them; the only restriction is
+that the type is not `final`. The proposal: [component-shapes](decisions/component-shapes.md) (status proposed).
+The vision and milestones are as approved (an unapproved accessor-only revision was reverted).
 
-- Spike report: [benchmarks/milestone-1-spike.md](benchmarks/milestone-1-spike.md)
-- Milestone: [milestone-1.md](milestones/milestone-1.md); plan: [plans/milestone-1.md](plans/milestone-1.md);
-  implementation notes: [plans/milestone-1-notes.md](plans/milestone-1-notes.md)
-- Milestones: [index](milestones/index.md) (13 documents, approved by the owner)
-- Vision: [vision.md](vision.md) (approved); decisions: [DECISIONS.md](DECISIONS.md)
+- Spike report: [benchmarks/milestone-1-spike.md](benchmarks/milestone-1-spike.md); implementation notes:
+  [plans/milestone-1-notes.md](plans/milestone-1-notes.md)
+- Milestone: [milestone-1.md](milestones/milestone-1.md); plan: [plans/milestone-1.md](plans/milestone-1.md)
+- Vision: [vision.md](vision.md) (approved; never edited without the owner's explicit request); decisions:
+  [DECISIONS.md](DECISIONS.md)
 
-**Next:** flyweights chosen → step 3 (runtime). Accessors chosen → revise the vision, the records and Milestones 1–3
-(and 4–13 before their plans) before any code generation.
+**Next:** once the owner approves the proposal, write the vision change (§3.2, §4.1, §4.3, §10.1) and the
+Milestone 1–3 changes it implies, then re-plan Milestone 1 steps 3–7 (plan gate). Also pending: the allocation gate
+(the owner chose exact per-thread counts over JMH's `-prof gc`), recorded with the same change.
 
 **Git:** repository `ecs/`, worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; `main` holds one root
 commit with the skeleton and the vision; later work commits on `ecs-design`.

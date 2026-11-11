@@ -1,6 +1,7 @@
 # Relationships are components with one entity-reference target
 
-**Status:** accepted (Phase 1, vision)
+**Status:** accepted (Phase 1, vision); the target is a getter-only `@EntityRef` property, set by
+`RelationStore.add(commands, source, target)`, per [accessor-components](accessor-components.md)
 
 ## Context
 

@@ -1,18 +1,21 @@
 # Progress
 
-**Phase 3 – Milestone 1, step 4: implementation, stopped at the spike gate (awaiting the owner).** Implementation
-steps 1 (build scaffolding) and 2 (spike) are done. On aarch64 accessors win (G = 3.44, [3.27, 3.61]); x86-64 is
-unmeasured, so the owner decides: supply x86-64 numbers, or decide on the aarch64 result. Also put to the owner: the
-allocation criterion, which JMH's `-prof gc` cannot apply to slow benchmarks.
+**Phase 3 – Milestone 1, spike gate: revisions for the accessor model, in review.** The owner chose accessors (aarch64
+result alone) and made exact per-thread allocation counts the allocation gate. The vision, the records and Milestones
+1–3 are revised for it; next, separate-agent reviews (the vision, each of Milestones 1–3, then an audit of the set),
+fixes, and the owner's gate on the revisions.
 
-- Spike report: [benchmarks/milestone-1-spike.md](benchmarks/milestone-1-spike.md)
-- Milestone: [milestone-1.md](milestones/milestone-1.md); plan: [plans/milestone-1.md](plans/milestone-1.md);
-  implementation notes: [plans/milestone-1-notes.md](plans/milestone-1-notes.md)
-- Milestones: [index](milestones/index.md) (13 documents, approved by the owner)
-- Vision: [vision.md](vision.md) (approved); decisions: [DECISIONS.md](DECISIONS.md)
+- Decisions: [accessor-components](decisions/accessor-components.md),
+  [benchmark-gates](decisions/benchmark-gates.md); index: [DECISIONS.md](DECISIONS.md)
+- Revised: [vision.md](vision.md), [milestone-1.md](milestones/milestone-1.md),
+  [milestone-2.md](milestones/milestone-2.md), [milestone-3.md](milestones/milestone-3.md),
+  [milestones index](milestones/index.md)
+- Spike report: [benchmarks/milestone-1-spike.md](benchmarks/milestone-1-spike.md); implementation notes:
+  [plans/milestone-1-notes.md](plans/milestone-1-notes.md)
+- The Milestone 1 plan ([plans/milestone-1.md](plans/milestone-1.md)) is written for flyweights: steps 3–7 are re-planned
+  after this gate (compliance check, then the plan gate); steps 1–2 are done.
 
-**Next:** flyweights chosen → step 3 (runtime). Accessors chosen → revise the vision, the records and Milestones 1–3
-(and 4–13 before their plans) before any code generation.
+**Next:** reviews of the revisions; then the gate. Milestones 4–13 are revised before their plans.
 
 **Git:** repository `ecs/`, worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; `main` holds one root
 commit with the skeleton and the vision; later work commits on `ecs-design`.

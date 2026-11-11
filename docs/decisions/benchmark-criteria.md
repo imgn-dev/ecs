@@ -1,6 +1,7 @@
 # Benchmark acceptance criteria: two baselines, zero allocation
 
-**Status:** accepted (Phase 1, vision)
+**Status:** superseded by [benchmark-gates](benchmark-gates.md): accessor-structured baselines, and allocation gated by
+exact per-thread counts (decided by the owner at the Milestone 1 spike gate)
 
 ## Context
 

@@ -24,5 +24,6 @@ The SoA design reaches the main benefit of flat layouts without them, and the ow
 
 ## Consequences
 
-The flyweight loops do not vectorize (see [flyweight-components](flyweight-components.md)). If value classes ship in
-a later Java release, flyweights can be revisited.
+Without value classes, plain component classes would have to be copied into flyweights, whose loops do not vectorize;
+components are therefore interfaces of accessors ([accessor-components](accessor-components.md)). If value classes
+ship in a later Java release, plain classes can be revisited.

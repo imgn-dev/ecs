@@ -6,9 +6,9 @@ the plan, and the points to verify first. Section numbers (§) refer to the [vis
 
 ## Order of work
 
-Each step ends with `./mvnw verify` green and a commit on `ecs-design`. Every compile dependency is added in the step
-whose code first uses it, since the parent's `analyze-only` fails on unused declared ones; the lists below are the
-end state.
+Each step ends with `./mvnw clean verify` green and a commit on `ecs-design`. Every compile dependency is added in
+the step whose code first uses it, since the parent's `analyze-only` fails on unused declared ones; the lists below
+are the end state.
 
 1. **Build scaffolding** (all modules): dependencies, processor paths, Checkstyle suppressions, an empty
    `StepProcessor` in `ecs-processor`, a placeholder benchmark. Proves the two build risks below before any real code.
@@ -56,7 +56,7 @@ end state.
   component. If the spike selects accessors, the files go (see *Spike*).
 - **Risk 1, verified here: reactor `ecs-processor` on `annotationProcessorPaths`.** `ecs-tests` and
   `ecs-benchmarks` reference `ecs-processor` by coordinates on the processor path; Maven 3.10's reactor reader
-  resolves it from the reactor when the build reaches `package`. Verified by `./mvnw verify` after deleting
+  resolves it from the reactor when the build reaches `package`. Verified by `./mvnw clean verify` after deleting
   `~/.m2/repository/be/imgn/ecs` (the milestone's criterion), with a processor that emits a `NOTE` in a test
   fixture. `ecs-tests` also declares `ecs-processor` as a test dependency, so the reactor builds it first;
   `ecs-benchmarks` declares it the same way (test scope; `analyze` ignores non-compile scopes). If resolution
@@ -256,6 +256,6 @@ the one change to the milestone, put to the owner at the plan gate.
 
 ## Exit
 
-All tests and `./mvnw verify` green from an empty `be/imgn/ecs` local repository; every library benchmark meets its
-threshold (rerun rule included) with `gc.alloc.rate.norm` < 0.01 B/op; the records updated (step 7). Then the
+All tests and `./mvnw clean verify` green from an empty `be/imgn/ecs` local repository; every library benchmark meets
+its threshold (rerun rule included) with `gc.alloc.rate.norm` < 0.01 B/op; the records updated (step 7). Then the
 implementation review (separate agent) and the code gate.

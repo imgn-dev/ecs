@@ -16,7 +16,9 @@
   and shrunk by `World.trim()`. A component is tracked when a system or a `Query` parameter observes it (from engine
   build), or when a query built by `world.query` observes it (from the build). Enabling tracking allocates the stamp
   columns in every existing table holding the component, filled with the current counter (tables a host's
-  `@PostConstruct` populated before engine build included), and every later table holding it gets them.
+  `@PostConstruct` populated before engine build included), and every later table holding it gets them. Stamp columns
+  live in the table's `Columns` holder (Milestone 3) with the field columns: adding them to an existing table, like
+  growth and `trim`, builds a new holder, and `changedStamps`/`addedStamps` read through it.
 - **The change counter** (§7.7 *Counter*): an `int` of the world, advanced by an atomic increment-and-get (so
   Milestone 11 needs no change here) when a system starts, at every flush (end of a group tick, `@Flush`, end of a
   system's own tick, `world.commands()` at the last cursor close), at the end of every tick, once per `world.query`
@@ -167,7 +169,8 @@ public interface EngineContext {                  // Milestones 1 to 6, plus: a 
     Query query(MemberInfo member, String[] all, String[] none, String[] any, String[] changed, String[] added);
 }
 public final class Queries {                      // Milestone 3, plus:
-    public static void begin(Query query, int since, int start);   // a filtered Query parameter: the member's window
+    public static void begin(Query query, int since, int start);   // once per run, for a filtered Query parameter:
+                                                                   // the member's window; reset and end unchanged
 }
 
 // Generated, per data component:
@@ -176,9 +179,9 @@ public final class Queries {                      // Milestone 3, plus:
 ```
 
 A `@Changed`/`@Added` `Query` parameter is created through the six-array `query` (the parameter's `@Changed` and
-`@Added` lists, empty when absent). Its generated system keeps the run's `since()` and `start` in locals, and the
-windowed `Queries.begin(query, since, start)` replaces Milestone 3's `begin(query)` around each user call (per entity in
-a per-entity system), with `end(query)` unchanged; every call of a run passes the same window, so `count()`,
+`@Added` lists, empty when absent). Its generated system calls the windowed `Queries.begin(query, since(), start)` once
+per run, after `begin()` and before the loop, in place of Milestone 3's `begin(query)`; Milestone 3's `Queries.reset`
+after each user call and `Queries.end` once in a `finally` are unchanged. The window is fixed for the run, so `count()`,
 `contains()` and cursors use the system's window for the whole run. Milestone 8 hands an observer's filtered `Query`
 parameters the batch's window the same way.
 
@@ -322,9 +325,9 @@ compilation):
   the stamping body only; an interval system calls `begin()` after its accumulator check; each writable `Store`
   parameter is stamped after `begin()`; a system whose only `Store` parameters are `@Read` and that has no change
   filter has no `begin()` and no `stamp` call; a `@Changed`/`@Added` `Query` parameter is created through the
-  six-array `query` with its lists, and each user call (per entity in a per-entity system) is wrapped in
-  `Queries.begin(query, since, start)` with the run's locals and `Queries.end(query)`, even in a system that writes
-  nothing;
+  six-array `query` with its lists and begun once per run with `Queries.begin(query, since(), start)` after
+  `begin()`, with `Queries.reset` after each user call and `Queries.end` once in a `finally`, even in a system that
+  writes nothing;
 - `storeChanged` and the comparing `Store.write` are generated for every field kind (the eight primitives, enums,
   references); all output compiles without warnings;
 - compile errors, each with its message on the offending element or attribute: `@Changed`/`@Added` naming a class

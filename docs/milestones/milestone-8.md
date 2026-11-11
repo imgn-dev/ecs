@@ -17,9 +17,10 @@
   once per batch; engine build fails for a consumed value without a provider). This is the observer part of
   Milestone 6: observers' value uses join the contribution's `values()` list, so engine build checks the value types
   they were compiled against before calling any factory. Component parameters of `@OnRemove` and `@OnDestroy`
-  observers must be `@Read`. A `Query` parameter's cursor pool is reset after every call of the user method; its
-  cursors are pooled cursors like a system's, between ticks too: they freeze nothing and never count toward Milestone
-  3's between-ticks open-cursor count, so closing one never applies a pending `world.commands()` buffer mid-dispatch.
+  observers must be `@Read`. A `Query` parameter is begun once per batch, its cursor pool reset after every call of the
+  user method and the query ended once in a `finally`, as Milestone 3's systems do; its cursors are pooled cursors
+  like a system's, between ticks too: they freeze nothing and never count toward Milestone 3's between-ticks
+  open-cursor count, so closing one never applies a pending `world.commands()` buffer mid-dispatch.
   In a removal observer (`@OnRemove`, `@OnDestroy`), `@EntityId` may name an entity destroyed in that round, since
   removal batches are dispatched after the round: a destroy's `@OnRemove` and `@OnDestroy` observers always see a dead
   handle. `Commands` and `Store` calls on it throw `IllegalArgumentException` as in Milestone 2 (real handle not
@@ -63,7 +64,11 @@
   presence locals of `@Nullable` components are refreshed from the captured `tableId(i)` whenever it differs from the
   previous entity's (a row whose captured table lacks the component gets `null`, whatever the side buffer holds).
 - **Timing and cascades** (§7.8 *Timing*): between ticks, observers run before the triggering call returns; during a
-  tick, at the flush. Observers record structural changes into their own `Commands`. After the rounds of the buffers
+  tick, at the flush. Observers record structural changes into their own `Commands`: the engine sets an observer's
+  buffer's `recording` flag (Milestone 2) right before its `dispatch` and clears it right after, also when it throws,
+  so recording into any other buffer (a system's kept in a host field, another observer's) throws
+  `IllegalStateException`. The `world.commands()` buffer's flag is cleared before its flush at the last cursor close
+  (Milestone 3), so observers of that flush record only into their own buffers. After the rounds of the buffers
   being flushed (or of the call), passes apply every observer buffer holding records, in observer order, each as a
   further round, until a pass finds none. The vision bounds the number of rounds; each pass holds at least one round
   and at most one per observer, so a fixed bound of 1,000 passes per flush (a constant, not an `EngineConfig` option)
@@ -403,6 +408,9 @@ End-to-end tests (`ecs-tests`):
   event;
 - observers' `Commands` applied as further passes before the call returns or within the flush; the pass bound
   throws; `commands.activate`/`deactivate` from an observer applied as a further round;
+- recording flags: an observer recording into a system's buffer kept in a host field, or into another observer's,
+  throws `IllegalStateException`; its own buffer records normally on its next batch, also after a batch that threw;
+  an observer fired by the `world.commands()` flush at the last cursor close cannot record into `world.commands()`;
 - the observer guard, each case between ticks and during a tick: structural `World` calls, immediate structural
   calls on a parameter `Store` and on a `world.store` store, `SystemGroup.tick`, `SystemHandle.tick`,
   `world.commands()`, a handle's `activate()`/`deactivate()`, `world.query`, `world.store` and `World.trim()` all

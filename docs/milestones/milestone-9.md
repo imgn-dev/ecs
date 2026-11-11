@@ -59,7 +59,8 @@
   so walks nest and recurse. `firstSource` rejects a provisional handle (`IllegalArgumentException`) and returns `0L`
   for a target that is dead or whose index was recycled (generation check); `nextSource` throws
   `IllegalArgumentException` for a source that is stale or not linked. The processor generates `$C$$Store extends
-  RelationStore<C>` for relationship components. It inherits every `Store` rule of Milestones 2 and 8 (immediate
+  RelationStore<C>` for relationship components. It inherits every `Store` rule of Milestones 2 and 8 (recording calls
+  check the buffer's `recording` flag first and throw `IllegalStateException` unless its owner runs; immediate
   structural calls only between ticks and outside observers, each one round). As a system or observer parameter,
   `RelationStore<C>` writes and `@Read RelationStore<C>` reads (§7.11); a `Store<C>` parameter of a relationship
   component receives the same generated class, and declaring both `Store<C>` and `RelationStore<C>` for one `C` is a
@@ -150,8 +151,9 @@ public abstract class ComponentDescriptor {             // Milestones 1 and 2, p
 }
 
 public final class StoreSupport {                       // Milestones 2 and 7, plus:
-    // recording time: IAE for a provisional handle outside the buffer's accepted range; generated code calls it
-    // only when bit 63 is set (handle < 0L), for each @EntityRef field of a recorded value
+    // recording time: ISE unless the buffer's recording flag is set (Milestone 2, checked first); IAE for a
+    // provisional handle outside the buffer's accepted range; generated code calls it only when bit 63 is set
+    // (handle < 0L), for each @EntityRef field of a recorded value; record() checks the flag as in Milestone 2
     public void checkReference(Commands commands, long handle);
     public void checkReference(long handle);            // outside buffers: IAE for any provisional handle
     // immediate add of a relationship: IAE when the target is provisional or not alive (0L included), checked
@@ -361,6 +363,8 @@ End-to-end tests (`ecs-tests`):
   re-targeting add (`REMOVE` removes the existing relationship with its `@OnRemove` event, `NONE` unlinks from the
   old list);
 - a value-less add of a relationship component throws, through `Commands`, a store between ticks and `world.add`;
+- recording through a `RelationStore` (`add` with a provisional target included) into a buffer whose owner is not
+  running throws `IllegalStateException` before the reference check, and records nothing;
 - adds carry the target: a relationship recorded through `Commands`, added through the immediate `Store.add` and
   through `world.add` is linked under its target and reads back with that target;
 - re-targeting through `Commands` and between ticks raises no `@OnAdd`, while the first add of the relationship

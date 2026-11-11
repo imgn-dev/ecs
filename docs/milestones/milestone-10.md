@@ -29,13 +29,14 @@
   `tag` add or replace components, and `build()` makes a new, independent template. The base is unchanged. Removing a
   component in a derived template is not provided: build another template.
 - **Spawning** (§7.12, §7.3): `world.spawn(template)` between ticks and `commands.spawn(template)` during a tick (or
-  into `world.commands()` while a cursor is open). A spawn creates the entity and inserts one row into the cached
-  target table with one `System.arraycopy` per column from the template's row: no transition lookup, no allocation,
-  no per-type code. `world.spawn` is structural: it throws `IllegalStateException` during a tick, while a cursor is
-  open and when called from an observer (Milestone 8's rule). `commands.spawn` records the operation with the
-  template in a preallocated operand column and returns a provisional handle (Milestone 2), resolved at the flush in
-  buffer order like `commands.create()`. Spawning a template built by another world throws
-  `IllegalArgumentException` (one reference comparison).
+  into `world.commands()` while a cursor is open). A spawn creates the entity and inserts one row into the cached target
+  table with one `System.arraycopy` per column from the template's row: no transition lookup, no allocation, no per-type
+  code. `world.spawn` is structural: it throws `IllegalStateException` during a tick, while a cursor is open and when
+  called from an observer (Milestone 8's rule). `commands.spawn` checks the buffer's `recording` flag first, like every
+  recording call (Milestone 2: `IllegalStateException` unless the buffer's owner runs), then records the operation with
+  the template in a preallocated operand column and returns a provisional handle (Milestone 2), resolved at the flush in
+  buffer order like `commands.create()`. Spawning a template built by another world throws `IllegalArgumentException`
+  (one reference comparison).
 - **Per-spawn values** (§7.12 *Per-spawn values*): adding a component the spawned entity already has overwrites it in
   place (Milestone 2), so a parameterized recipe is a plain method of an injected class taking the caller's
   `Commands` and stores; nothing new is needed beyond spawning, and this milestone tests and benchmarks the pattern.
@@ -116,8 +117,8 @@ public interface World {                           // extended
 }
 
 public final class Commands {                      // Milestone 2's class, plus:
-    public long spawn(Template template);          // a provisional handle, resolved at the flush; IAE: another
-                                                   // world's template
+    public long spawn(Template template);          // a provisional handle, resolved at the flush; ISE unless
+                                                   // the buffer's owner runs; IAE: another world's template
 }
 ```
 
@@ -269,6 +270,8 @@ End-to-end tests (`ecs-tests`):
 - `world.spawn` and `commands.spawn` give entities with exactly the template's components and values; spawns in one
   buffer resolve to real handles in buffer order, mixed with `commands.create()`; `world.spawn` during a tick, from
   an observer and while a cursor is open throws; `world.commands().spawn` is applied at the last close;
+  `commands.spawn` on a buffer whose owner is not running (a system's buffer kept and used by another system or
+  between ticks, `world.commands()` with no cursor open) throws `IllegalStateException` and records nothing;
 - per-spawn values: the recipe pattern from a system and between ticks; the overwrite does not move the entity;
 - `@Added`/`@Changed` systems see spawned entities once, including `@Added` on a tracked tag of the template (whose
   table has only an `added` column for it); a per-spawn overwrite between ticks is seen by `@Changed`;

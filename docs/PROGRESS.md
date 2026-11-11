@@ -31,10 +31,11 @@ Milestone 1 (§10.1); structural changes apply at tick end or user-placed `@Flus
 approved (§10.5); parallelism switched on by a user-provided `ThreadFactory` (§10.4); templates take per-spawn values
 by overwriting adds.
 
-**For the milestone gate (owner):** component restrictions in Milestone 1 (no parameterized field types, superclass
-`Object` only); one `@SuppressWarnings("unchecked")` in `world.store(Class<C>)` (Milestone 2); `@Changed({A, B})` means
-any of them (Milestone 7); option for contributions to take `Provider<H>` so filtered hosts are never created
-(Milestone 13).
+**For the milestone gate (owner):** component restrictions in Milestone 1 (no non-reifiable field types, superclass
+`Object` only); the approved Checkstyle `VisibilityModifier` suppression also covering component classes in the main
+sources of `ecs-tests` and `ecs-benchmarks` (Milestone 1); one `@SuppressWarnings("unchecked")` in
+`world.store(Class<C>)` (Milestone 2); `@Changed({A, B})` means any of them (Milestone 7); option for contributions to
+take `Provider<H>` so filtered hosts are never created (Milestone 13).
 
 **Git:** repository `ecs/`, work on worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; `main` holds
 one root commit with the skeleton and the vision (the owner chose to fold Phase 1 into it); later steps commit on

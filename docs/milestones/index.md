@@ -18,7 +18,7 @@ prerequisites from gaia/inject, test requirements and acceptance criteria. The d
 | 10 | [Templates](milestone-10.md) | entity templates | `Template`, `derive`, spawning, per-spawn values |
 | 11 | [Parallelism](milestone-11.md) | parallelism inside a system and between systems | worker threads from a `ThreadFactory`, conflict graph, `@Reads`/`@Writes`, `@Parallel` |
 | 12 | [Serialization](milestone-12.md) | serialization | snapshots, codecs, catalogue, evolution |
-| 13 | [Modularity and testing support](milestone-13.md) | modularity | separate-compilation checks, module path, `EngineConfig` filters, several engines, `ecs-testing` |
+| 13 | [Modularity and testing support](milestone-13.md) | modularity | separate-compilation checks, module path, `EngineConfig` filters, required non-empty groups, several engines, `ecs-testing` |
 
 Every milestone keeps steady-state zero allocation on the hot path and states its own throughput criteria against
 the flyweight-structured baseline ([benchmark-criteria](../decisions/benchmark-criteria.md)). If the Milestone 1

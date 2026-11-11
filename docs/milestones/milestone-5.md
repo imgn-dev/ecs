@@ -1,0 +1,239 @@
+# Milestone 5: Handles, activation and standalone systems
+
+## Scope
+
+- **`SystemHandle<H>`** from `engine.system(host, method)`, with `activate()`, `deactivate()`, `isActive()`,
+  `H bean()`, `Optional<SystemGroup> group()` and `tick(float delta)`; a sealed interface with one final
+  implementation in an internal package, typed by `host.cast(entry.bean())` at lookup (vision §7.1,
+  [unified-system-handles](../decisions/unified-system-handles.md)).
+- **`engine.hasSystem(host, method)`**; lookups of an unknown system throw (vision §7.1, §7.18).
+- **`SystemGroup.host(Class<H>)`** returning a **`HostHandle<H>`** that toggles all of the host's systems in that group,
+  with `bean()`; `SystemHandle` and `HostHandle` share the sealed supertype **`Activatable`** (vision §7.1).
+- **Toggling**: immediate between ticks; during any tick of the engine, `activate()`/`deactivate()` throw and systems
+  toggle through **`commands.activate(Activatable)`/`commands.deactivate(Activatable)`**, applied at the flush of the
+  recording tick (its end or an earlier `@Flush`), whatever the target's group (vision §7.1, §7.3 "Recording").
+- **Skipping**: a deactivated system is skipped by one boolean read per system per tick; the schedule is not rebuilt;
+  an interval system's accumulator does not grow while it is inactive (vision §7.1,
+  [system-kinds](../decisions/system-kinds.md)).
+- **`@Standalone`** systems: outside any group, same generated system class, same parameters and kinds; processor
+  checks (vision §3.2, §7.1, [standalone-systems](../decisions/standalone-systems.md)).
+- **A system's own tick**, `handle.tick(delta)`: a tick with a group of one system, for standalone and grouped systems,
+  applying its commands at its end, with the group tick's failure semantics, re-entrancy and open-cursor checks
+  (vision §4.3, §7.1).
+- **`engine.systems(Standalone.class)`** throws `IllegalArgumentException` (vision §7.1).
+
+## Non-goals
+
+- Observers dispatched at the end of a system's own tick: Milestone 8 (the flush path this milestone uses is the one
+  Milestone 8 extends).
+- The change counter advancing at the start and end of a system's own tick, and the clamp: Milestone 7.
+- A provider ticked on its own updating its value: Milestone 6.
+- `@Parallel` systems ticked on their own on the workers, and inactive systems completing at once in the parallel
+  scheduler: Milestone 11.
+- `EngineConfig` filters by host class for standalone systems, and `hasSystem` for optional features across modules:
+  Milestone 13.
+
+## Modules
+
+- `ecs-processor`: recognizes `@Standalone`; rejects it with a group or phase annotation and with `@Before`, `@After`
+  or `@Flush`; rejects ordering constraints naming a standalone system (source and class files); extends the unique
+  name check of Milestone 4 to standalone methods; records "no group" in the system's metadata.
+- `ecs`: `@Standalone`, `Activatable`, `SystemHandle`, `HostHandle`, `Engine.system`, `Engine.hasSystem`,
+  `SystemGroup.host`, `Commands.activate`/`deactivate`; internal: the (host, method) index of entries, the per-system
+  `active` flags read by the sequential runner, the single-system tick, the activation operations of command buffers.
+- `ecs-tests`: end-to-end tests below; `ecs-benchmarks`: the benchmarks below. `ecs-testing`: unchanged.
+
+## API sketch
+
+```java
+// be.imgn.ecs
+@Retention(CLASS) @Target(METHOD)
+public @interface Standalone {}
+
+public sealed interface Activatable permits SystemHandle, HostHandle {
+    void activate();          // IllegalStateException during any tick of the engine
+    void deactivate();
+    boolean isActive();       // HostHandle: true when every system of the host in the group is active
+}
+
+public sealed interface SystemHandle<H> extends Activatable permits be.imgn.ecs.internal.SystemView {
+    H bean();
+    Optional<SystemGroup> group();       // empty for a standalone system; preallocated, no allocation per call
+    void tick(float delta);              // the system's own tick; nothing while inactive
+}
+
+public sealed interface HostHandle<H> extends Activatable permits be.imgn.ecs.internal.HostView {
+    H bean();
+}
+
+public interface Engine {
+    <H> SystemHandle<H> system(Class<H> host, String method);   // IllegalArgumentException if no such system
+    boolean hasSystem(Class<?> host, String method);
+    SystemGroup systems(Class<? extends Annotation> group);     // also throws for Standalone.class
+}
+
+public interface SystemGroup {
+    <H> HostHandle<H> host(Class<H> host);   // IllegalArgumentException if the host has no system in this group
+}
+
+public interface Commands {
+    void activate(Activatable target);       // applied at the flush, in record order
+    void deactivate(Activatable target);
+}
+```
+
+`SystemView` and `HostView` are final classes of `be.imgn.ecs.internal`. A lookup returns a new view holding
+`host.cast(entry.bean())` (a setup operation that allocates the view; handles are looked up once and kept); the
+handle's methods allocate nothing. Two views of one system are `equals`. The requested class must be the host class
+the system was generated for.
+
+Generated artifacts: none new. A standalone system's class is the one grouped systems use; its metadata reports no
+group and no phase, and its contribution creates it like any other.
+
+## Usage examples
+
+Handles in the loop, as in the vision (§3.2 "Engine setup and the loop"):
+
+```java
+var move = engine.system(Movement.class, "move");             // SystemHandle<Movement>
+var paths = engine.system(Navigation.class, "rebuildPaths");  // standalone
+Movement movement = move.bean();
+var effects = engine.systems(Update.class).host(Effects.class);  // HostHandle<Effects>
+
+while (running) {
+    update.tick(updateDelta);
+    if (level.changed()) {
+        paths.tick(updateDelta);                                // runs once, then applies its commands
+    }
+    if (input.pausedChanged()) {
+        if (input.paused()) { move.deactivate(); } else { move.activate(); }
+    }
+    if (settings.effectsChanged()) {
+        if (settings.effects()) { effects.activate(); } else { effects.deactivate(); }
+    }
+}
+```
+
+A standalone system, ticked when the user decides:
+
+```java
+public final class Navigation {
+    @Standalone
+    void rebuildPaths(@Read Position position, @Read Obstacle obstacle) { ... }
+}
+```
+
+Toggling from a system during a tick. Hosts reach the engine through `Provider<Engine>`, since the engine depends on
+them; the handle is looked up on first use and kept:
+
+```java
+public final class Pause {
+    private final Provider<Engine> engine;
+    private final PauseInput input;
+    private @Nullable SystemHandle<Movement> move;
+
+    @Inject
+    public Pause(Provider<Engine> engine, PauseInput input) {
+        this.engine = engine;
+        this.input = input;
+    }
+
+    @PreUpdate
+    void toggle(Commands commands) {
+        if (move == null) {
+            move = engine.get().system(Movement.class, "move");    // first tick only
+        }
+        if (input.pressed()) {
+            if (move.isActive()) { commands.deactivate(move); } else { commands.activate(move); }
+        }
+    }
+}
+```
+
+A grouped system ticked on its own (a debug step): its phase and ordering constraints have nothing to order there.
+
+```java
+engine.system(Combat.class, "collide").tick(0f);
+```
+
+## Dependencies
+
+- Milestone 1: generated system classes, contributions, engine build, `SystemGroup.tick`, re-entrant tick check,
+  failure rethrow, the harness and the exact zero-allocation test.
+- Milestone 2: `Commands` buffers and their flush (activation operations are recorded and applied there), `@Flush`,
+  the discard-on-failure semantics a system's own tick reuses.
+- Milestone 3: query cursors, whose open state between ticks makes `tick` throw (vision §4.3).
+- Milestone 4: no-entity and interval systems (a standalone system can be either; the accumulator is shared by both
+  kinds of tick), the unique name check this milestone extends, ordering targets this milestone restricts, the
+  sequential runner that gains the `active` check, and `engine.systems` rejecting phases.
+
+## Prerequisites from gaia and inject
+
+Used from the published gaia 0.1.2 and inject 0.1.1: gaia-processing `ProcessingContext.annotation` and
+`MoreElements.isAnnotatedWith` for `@Standalone` on sources and on class files of ordering targets (`CLASS`
+retention); inject `Provider<T>` for hosts that look up handles.
+
+Missing: none.
+
+## Test requirements
+
+Processor tests (gaia-processing-testing), one compile-error test per check:
+
+- `@Standalone` with a group annotation; with a phase annotation.
+- `@Standalone` with `@Before`, with `@After`, with `@Flush`.
+- An ordering constraint whose `method` names a standalone system, in the same class and in another class, read from
+  sources and from class files.
+- A standalone method and a grouped method with the same name in one class.
+- Standalone per-entity, no-entity and interval systems generate warning-free classes identical in shape to grouped
+  ones.
+
+Runtime unit tests (`ecs`): handle views (cast check against the entry, `equals`, preallocated `Optional`); host
+handle state over its systems; the in-tick flag guarding `activate`/`deactivate`; activation operations in a command
+buffer applied in record order, including activate then deactivate of the same target in one buffer.
+
+End-to-end tests (`ecs-tests`):
+
+- `engine.system` returns the handle of grouped and standalone systems; `bean()` is the instance inject created, the
+  application-wide one for a `@Singleton` host and the instance injected elsewhere; `group()` is the group or empty;
+  unknown host or method throws `IllegalArgumentException`; `hasSystem` answers without throwing; a lookup with a
+  class that is not the system's host throws.
+- Between ticks, `deactivate` takes effect on the next tick; `activate` likewise; `HostHandle` toggles every system of
+  the host in its group, in every phase, and none in other groups.
+- During a tick, a handle's `activate`/`deactivate` throws `IllegalStateException`, from a system and from a system's
+  own tick; `commands.deactivate` of a later system of the same tick lets it run (applied at the end), and a `@Flush`
+  between them stops it; `commands.activate` of a system of another group and of a standalone system applies at the
+  flush.
+- An interval system deactivated for several ticks resumes with the accumulator it had; its own tick and its group's
+  tick feed one accumulator.
+- `handle.tick(delta)`: runs once (an interval system zero times or once), applies its commands at its end, does
+  nothing while inactive, throws inside another tick (a system ticking a handle) and while a query cursor opened
+  between ticks is open; a throwing system discards its buffer, resets the in-tick state and rethrows, and the next
+  tick runs normally.
+- `engine.systems(Standalone.class)` throws `IllegalArgumentException`.
+
+## Acceptance criteria
+
+### Functional
+
+- Every test above passes in `./mvnw verify`; generated code compiles warning-free under the parent's flags.
+- Activation never changes the defined order: a group ticked with any subset of systems inactive runs the remaining
+  systems in the defined order.
+
+### Performance
+
+Benchmarks in `ecs-benchmarks`; ratios against the flyweight-structured hand-written baseline, the idiomatic-baseline
+ratio reported with JVM, CPU and core count:
+
+- `ActivationBenchmark`: a group of 32 per-entity systems over 10k and 100k entities, with 0, 16 and 32 systems
+  inactive. Baseline: the hand-written loops behind one `boolean` check per system. Gate: ≥ 0.95 at each size and
+  ratio; with all 32 inactive, the tick costs ≤ 2× the baseline's 32 boolean reads (reported in ns).
+- `SystemTickBenchmark`: `handle.tick(delta)` of one per-entity system (`Position`, `@Read Velocity`) over 10k, 100k and
+  1M entities, standalone and grouped. Baseline: the hand-written flyweight loop. Gate: ≥ 0.95 at each size; the fixed
+  cost of an own tick of an empty no-entity system is reported in ns.
+- `ToggleBenchmark`: `activate`/`deactivate` between ticks, and a system recording one `commands.deactivate` and one
+  `commands.activate` per tick, applied at the flush. Throughput reported; `gc.alloc.rate.norm` < 0.01 B/op.
+- `gc.alloc.rate.norm` < 0.01 B/op for every tick benchmark in steady state.
+- The exact zero-allocation test in `ecs-tests` is extended: over N iterations of a loop that toggles handles and
+  host handles between ticks, ticks groups whose systems toggle others through `Commands`, and ticks a standalone and
+  a grouped system on their own (interval systems included), the loop thread allocates zero bytes. Handle lookups
+  happen before the measured window.

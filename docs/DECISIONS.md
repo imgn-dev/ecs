@@ -24,6 +24,7 @@ One line per design decision; each links to its record.
 - [system-ordering](decisions/system-ordering.md) — `@Before`/`@After` name a host or one precise system (`method` element, alone for the declaring class), within the same group.
 - [group-phases](decisions/group-phases.md) — `@PhaseAnnotation` phases within a group; ecs ships `@Update` and `@Render` with pre and post phases.
 - [provided-values](decisions/provided-values.md) — `@ValueAnnotation(T.class)` values returned by a provider system and taken by later systems, in unboxed slots.
+- [aspect-annotation-name](decisions/aspect-annotation-name.md) — The aspect meta-annotation is `@AspectAnnotation`, leaving `Aspect` to the value type of `world.query`.
 - [worker-threads](decisions/worker-threads.md) — A user-provided `ThreadFactory` switches parallelism on; groups are then parallel unless declared `parallel = false`.
 - [relationships](decisions/relationships.md) — Relationships are `@Relation` components with one `@EntityRef` target and an intrusive reverse index.
 - [templates](decisions/templates.md) — Templates are private one-row tables of their target archetype; per-spawn values by overwriting adds.

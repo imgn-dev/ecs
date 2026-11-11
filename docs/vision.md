@@ -398,10 +398,10 @@ class, a method carrying two group or phase annotations or one of them with `@St
 7.9), ordering and phase cycles within the compilation, value annotations (section 7.19), writes that `@Parallel` makes
 unsafe (section 7.11), and inject interception: an intercepting annotation on a system method, or on its class (whose
 class-level sweep would intercept the system methods), is an error, because interception allocates per call. The
-meta-annotations `@GroupingAnnotation`, `@PhaseAnnotation`, `@ValueAnnotation` and `@Aspect`, and `@Standalone`, are
-retained in class files, so the processor recognizes groups, phases, values, aspects and standalone systems declared in
-other modules, including the systems an ordering constraint names. A standalone system uses the same generated system
-class as a grouped one.
+meta-annotations `@GroupingAnnotation`, `@PhaseAnnotation`, `@ValueAnnotation` and `@AspectAnnotation`, and
+`@Standalone`, are retained in class files, so the processor recognizes groups, phases, values, aspects and standalone
+systems declared in other modules, including the systems an ordering constraint names. A standalone system uses the same
+generated system class as a grouped one.
 
 ### 4.2 Engine build
 
@@ -656,10 +656,11 @@ system contribute to `all` (except `@Nullable` ones); method annotations add the
 void hurt(Health health) { ... }
 ```
 
-Reusable aspects are annotations marked `@Aspect`:
+Reusable aspects are annotations marked `@AspectAnnotation` (not `@Aspect`, which would clash with the `Aspect` value
+type of `world.query`, [aspect-annotation-name](decisions/aspect-annotation-name.md)):
 
 ```java
-@Aspect(with = Enemy.class, without = {Frozen.class, Dead.class})
+@AspectAnnotation(with = Enemy.class, without = {Frozen.class, Dead.class})
 @Target({ElementType.METHOD, ElementType.PARAMETER})
 public @interface ActiveEnemy {}
 
@@ -1150,8 +1151,9 @@ Published versions used: parent `2026-11-01`, gaia `0.1.2`, inject `0.1.1` (late
 **Used as they are.**
 
 - gaia-processing: `StepProcessor` and `Step` (rounds, deferral, meta-annotations for `@GroupingAnnotation` and
-  `@Aspect`), `AnnotationReader`, `Diagnostics`, the `source` code model with `JavaFile` and `ClassName.generatedName`,
-  `GeneratedSources`, `MoreElements`/`MoreTypes` (accessibility checks); gaia-processing-testing for processor tests.
+  `@AspectAnnotation`), `AnnotationReader`, `Diagnostics`, the `source` code model with `JavaFile` and
+  `ClassName.generatedName`, `GeneratedSources`, `MoreElements`/`MoreTypes` (accessibility checks);
+  gaia-processing-testing for processor tests.
 - gaia-core: `Preconditions` for input checks.
 - inject: `@Inject`, `@IntoSet` (contributions and descriptors), `@Provides` with `@Default` (empty sets,
   `EngineConfig`), `@Singleton`, `@ExposeAs`, `@PreDestroy`, conditions, `Injector.builder()` overrides, and

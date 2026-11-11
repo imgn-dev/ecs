@@ -21,8 +21,9 @@ inject-processor; component classes in tests and benchmarks have public mutable 
   combine.children="append">`, and the processors with `<annotationProcessorPaths combine.children="append">`, keeping
   every other parent flag, Error Prone and NullAway.
 - In the same modules: a module-level Checkstyle suppressions file restating the parent's entries and adding
-  `VisibilityModifier` for component source files only (by path pattern). Needed only if the flyweight model is
-  chosen ([flyweight-components](flyweight-components.md)).
+  `VisibilityModifier` for component source files only (by path pattern): test sources in `ecs`, main and test
+  sources in the unpublished `ecs-tests` and `ecs-benchmarks` (widened by the owner at the Phase 2 milestones gate).
+  Needed only if the flyweight model is chosen ([flyweight-components](flyweight-components.md)).
 - `ChildOf` in `ecs` uses the parent's documented hook, `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`
   (not an override).
 
@@ -33,4 +34,9 @@ public by the component model.
 
 ## Consequences
 
-Generated code must still compile without warnings under the parent's flags.
+Generated code must still compile without warnings under the parent's flags. The one suppression it may carry,
+approved by the owner at the Phase 2 milestones gate, is `@SuppressWarnings("unchecked")` on a private one-line
+helper giving the typed view of a reference column whose field type is parameterized (`(List<Item>[]) column`): Java
+has no generic array creation, and the cast is sound because only generated code stores into that column. The
+runtime has one more, on the private helper behind `world.store(Class<C>)` ([typed-stores](typed-stores.md)). Neither
+is user-facing.

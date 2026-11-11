@@ -21,9 +21,9 @@ components through generated typed stores, and use tags. The world's structure i
    outside its buffer's range is rejected (IAE), so one kept past its flush is detected. A buffer's next range opens
    when its range is reset (at its creation, at the end of a flush and at a discard; scope item 3), starting at its next
    sequence; if fewer than 2^31 sequences are left under its id then, the buffer takes a fresh id there (the old one is
-   retired), so a range never spans two ids and a `create` never changes the id. A range holds at most 2^31 − 1 creates
-   (the length limit of its resolution array; ISE beyond); exhausting the ids throws ISE. `Store` and `World` reject
-   provisional handles.
+   retired), so a range never spans two ids and a `create` never changes the id. A range holds at most 2^31 − 1
+   creates (the length limit of its resolution array; ISE beyond); exhausting the ids throws ISE. `Store` and `World`
+   reject provisional handles.
 3. **Applying** (§7.3): at the end of the group tick, buffers in system order (the defined order of Milestone 1), then
    record order; adds are a row move plus one `System.arraycopy` per field column from the buffer, with no per-type
    code; provisional handles resolved to real handles created in buffer order: each buffer resolves through a `long[]`
@@ -178,10 +178,12 @@ recorded values with the descriptor's static `store` and the flush copies them w
 applied at a flush skip an entity that is no longer alive (destroyed earlier in the same flush); removing an absent
 component is a no-op everywhere.
 
-**Open point for the plan's gate.** `world.store(Class<C>)` maps a `Class<C>` to the `Store<?>` the descriptor
-creates and returns it as `Store<C>`: the one unchecked conversion in the runtime (generated code stays free of them).
-It needs either a single `@SuppressWarnings("unchecked")` on a private helper, whose invariant is that the descriptor
-of `C` creates a `Store<C>`, or approval of another shape; the guardrails require asking first.
+**`world.store(Class<C>)`** maps a `Class<C>` to the `Store<?>` the descriptor creates and returns it as `Store<C>`:
+the one unchecked conversion in the runtime, through a single private helper annotated
+`@SuppressWarnings("unchecked")` whose comment states the invariant (the descriptor of `C` creates a `Store<C>`).
+Approved by the owner at the Phase 2 milestones gate on condition that it is not user-facing: it appears in no public
+signature or Javadoc, and callers receive `Store<C>` with no cast or suppression of their own
+([typed-stores](../decisions/typed-stores.md)).
 
 **Generated:** `$C$$Store` (public final, in the component's package, extends `Store<C>`, every operation a direct
 static call into `$C$$Component`; `read` and `write` decode and validate the handle once, through `locate`). The
@@ -366,7 +368,6 @@ public final class Doubtful {
 ### Functional
 
 - `./mvnw verify` passes, with every processor check covered by its compile-error test and the note by its test.
-- The open point above is settled at the plan's gate before implementation.
 - The failure semantics of §4.3 hold as tested above; no structural `World` or store call succeeds during a tick.
 
 ### Performance

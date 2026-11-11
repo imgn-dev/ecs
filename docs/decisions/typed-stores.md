@@ -28,7 +28,9 @@ per entity, and avoidable by generated code.
   parameter store writes only during its owner's run and throws `IllegalStateException` otherwise; between ticks its
   `read`, `has` and the immediate `add`/`remove` stay allowed (adds stamp the current counter). Other code gets them
   from `world.store(C.class)`, once; those stores throw when used during a tick, so every access inside systems is
-  declared and stamped with the system's value.
+  declared and stamped with the system's value. `world.store` returns the descriptor's `Store<?>` as `Store<C>`
+  through one private helper annotated `@SuppressWarnings("unchecked")`, whose invariant is that the descriptor of
+  `C` creates a `Store<C>` (approved by the owner at the Phase 2 milestones gate; not user-facing).
 - `World`'s generic methods (`world.add(entity, value)`) remain for setup code between ticks; they cannot be called
   during a tick, so they are never on the hot path.
 

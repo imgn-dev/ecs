@@ -24,10 +24,11 @@ cannot be redirected to arrays: a system method that takes a `Position` needs a 
 ## Decision
 
 Components are classes annotated `@Component` with non-private, non-final instance fields of primitive, enum or
-reference types, and an accessible no-argument constructor. The generated descriptor in the component's package
-copies between a row and an instance with static methods. Parameters marked `@Read` are not written back. Other
-parameters are written back unconditionally for untracked components, and compared bit by bit (stamping the row on a
-difference) for tracked ones. Records and classes without instance fields are allowed as tags only.
+reference types (parameterized ones such as `List<Item>` included), extend `Object` directly and have an accessible
+no-argument constructor (both settled by the owner at the Phase 2 milestones gate). The generated descriptor in the
+component's package copies between a row and an instance with static methods. Parameters marked `@Read` are not written
+back. Other parameters are written back unconditionally for untracked components, and compared bit by bit (stamping the
+row on a difference) for tracked ones. Records and classes without instance fields are allowed as tags only.
 
 ## Reasons
 

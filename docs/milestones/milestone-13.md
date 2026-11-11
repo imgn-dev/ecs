@@ -28,26 +28,27 @@
 
 - Component ids fixed at compile time or persisted across runs: ids stay assigned when the `World` is built (vision
   §7.18); snapshots use names (Milestone 12).
-- Keeping a filtered host out of the inject graph: `EngineConfig` filters (and `TestEngine.Builder.hosts`) stop its
-  systems from being built, but inject still creates the host and its dependencies, because the engine's
-  `Set<SystemContribution>` depends on every contribution and each contribution on its host; conditions remove both.
+- Keeping a filtered host's dependencies out of the bindings: a host whose members are all excluded by `EngineConfig`
+  filters (or `TestEngine.Builder.hosts`) is never created, since its contribution takes a `Provider` of it (vision
+  §4.1), but inject checks every binding when the injector is created, so the host's dependencies must still be
+  bound; conditions remove the host and its contribution from the graph.
 - Per-injector condition properties (see Prerequisites).
 - Hot-reloading modules, or adding and removing modules after engine build.
 - Testing helpers for processors (gaia-processing-testing covers them) and allocation assertions in `ecs-testing`.
 
 ## Modules
 
-- **`ecs-processor`**: computes the layout hash of every component (64-bit FNV-1a over a canonical string of the
-  tag and relation flags and, per field in declaration order, its name, kind, type binary name and `@EntityRef`
-  flag) and emits it as the descriptor's `LAYOUT_HASH` constant; gives every contribution the host's class literal,
-  its members' `SystemInfo` and `ObserverInfo` as `members()` (each `SystemInfo` with its group's class literal,
-  for a phase system the group its `@PhaseAnnotation` names), and one `LayoutUse` per (member, component) pair,
-  reading `LAYOUT_HASH` from descriptors compiled earlier (`VariableElement.getConstantValue()`) and computing
-  it for components of the same compilation; guards each member's instantiation in the factory method with
-  `context.builds(info)`, passing that member's own `SystemInfo` or `ObserverInfo`; copies every host annotation
-  meta-annotated `@ConditioningAnnotation` (by qualified name) onto the contribution with gaia's
-  `Annotation.of(AnnotationMirror)`. Generated classes declare no static
-  field other than `static final` primitive or `String` constants.
+- **`ecs-processor`**: computes the layout hash of every component (64-bit FNV-1a over a canonical string of the tag and
+  relation flags and, per field in declaration order, its name, kind, type binary name and `@EntityRef` flag) and emits
+  it as the descriptor's `LAYOUT_HASH` constant; gives every contribution the host's class literal, its members'
+  `SystemInfo` and `ObserverInfo` as `members()` (each `SystemInfo` with its group's class literal, for a phase system
+  the group its `@PhaseAnnotation` names), and one `LayoutUse` per (member, component) pair, reading `LAYOUT_HASH` from
+  descriptors compiled earlier (`VariableElement.getConstantValue()`) and computing it for components of the same
+  compilation; guards each member's instantiation in the factory method with `context.builds(info)`, passing that
+  member's own `SystemInfo` or `ObserverInfo`, and calls the host provider's `get()` only when the first member passes,
+  once per contribution (systems and observers share the instance); copies every host annotation meta-annotated
+  `@ConditioningAnnotation` (by qualified name) onto the contribution with gaia's `Annotation.of(AnnotationMirror)`.
+  Generated classes declare no static field other than `static final` primitive or `String` constants.
 - **`ecs`**: the SPI additions below; at engine build, filters and the layout check before any member is instantiated,
   then `requireGroups`; `EngineConfig.hostFilter`, `groupFilter`, `requireGroups`; the module descriptor (below). The
   factory registration chosen in Milestone 1 (`register-factories` or by hand) is kept; this milestone verifies it on
@@ -158,8 +159,8 @@ public final class TestEngine implements AutoCloseable {
     public void tick(Class<? extends Annotation> group, float delta);    // engine.systems(group).tick(delta)
     @Override public void close();                                       // closes the injector, stopping workers
 
-    // Over Injector.builder(). hosts and groups only filter which systems are built: every host on the path is
-    // still created with its dependencies (see Non-goals), which the test binds.
+    // Over Injector.builder(). hosts and groups filter which systems are built; a host with no member built is
+    // never created, but its dependencies must still be bound (see Non-goals).
     public static final class Builder {
         public <T> Builder bind(Class<T> type, T instance);              // IAE for EngineConfig.class: use config
         public Builder config(EngineConfig config);                      // default: EngineConfig.defaults()
@@ -278,9 +279,9 @@ for (int i = 0; i < roomCount; i++) {
 // at shutdown, once the room loops have returned: rooms.forEach(Injector::close);
 ```
 
-Testing a host with `ecs-testing`. `hosts(Movement.class)` builds only `Movement`'s systems, but every host on the test
-path is still created, so the dependencies of all of them must be bound (here only `PhysicsSettings`, in a test module
-holding few hosts):
+Testing a host with `ecs-testing`. `hosts(Movement.class)` builds and creates only `Movement`, but inject checks every
+binding when the injector is created, so the dependencies of every host on the test path must be bound (here only
+`PhysicsSettings`, in a test module holding few hosts):
 
 ```java
 @Test
@@ -344,9 +345,9 @@ server) cannot differ, and tests that vary properties race when run concurrently
 - *Proposed API*: `Injector.Builder.property(String name, String value)` and `properties(Map<String, String>)`,
   consulted by the `ConditionContext` before system properties; `TestEngine.Builder.property(...)` would delegate
   to it.
-- *Workaround inside ecs*: compose engines that differ within one JVM with `EngineConfig` filters (hosts are still
-  created; see Non-goals); condition tests load their fixtures through their own class loaders and hold JUnit's
-  `@ResourceLock(Resources.SYSTEM_PROPERTIES)` while they set and restore properties.
+- *Workaround inside ecs*: compose engines that differ within one JVM with `EngineConfig` filters (filtered hosts are
+  not created, but their dependencies must be bound; see Non-goals); condition tests load their fixtures through their
+  own class loaders and hold JUnit's `@ResourceLock(Resources.SYSTEM_PROPERTIES)` while they set and restore properties.
 
 ## Test requirements
 
@@ -356,16 +357,19 @@ tag to data, `@Relation` toggled); contributions list every member's `SystemInfo
 `SystemInfo` with its `groupType()` (a phase system with the phase's group, `null` for a standalone system) and
 one `LayoutUse` per component a member uses (parameters, `@Nullable`, aspects, `Store`, `RelationStore`, `Query`,
 `@Changed`/`@Added`, observed components); a component from an earlier compilation is recorded with its descriptor's
-constant; each member's instantiation is guarded by `builds`; conditioning annotations, with their values, are
+constant; each member's instantiation is guarded by `builds`; the contribution's constructor takes `Provider<Host>`
+  and calls `get()` at most once, after the first passing `builds`; conditioning annotations, with their values, are
 copied onto `$Host$$Systems`, others are not; generated classes declare only `static final` primitive or `String`
 static fields. This milestone adds no compile error.
 
 **Runtime unit tests** (`ecs`):
 
-- Filters applied to grouped, phase and standalone systems and to observers; a phase system excluded by its group,
-  not by its phase; filtered members are never instantiated (their contribution's `create` sees `builds` false) and
-  never hash-checked; a host filtered out still has its host instance created; filters ANDed across calls; two
-  hosts each with a `move`, in two groups of which the filter excludes one: only the other `move` is built.
+- Filters applied to grouped, phase and standalone systems and to observers; a phase system excluded by its group, not
+  by its phase; filtered members are never instantiated (their contribution's `create` sees `builds` false) and never
+  hash-checked; a host whose members are all filtered out is never created (its provider's `get()` is never called) and
+  a host with one member built and one filtered is created once; an observer and a system of one host share its
+  instance; filters ANDed across calls; two hosts each with a `move`, in two groups of which the filter excludes one:
+  only the other `move` is built.
 - A phase system whose recorded group differs from its phase descriptor's, or whose phase has no descriptor, fails
   engine build whether the group filter accepts or excludes the recorded group.
 - A group filtered empty returns an empty group; constraints naming filtered systems have no effect; `hasSystem` is

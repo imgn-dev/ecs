@@ -1,6 +1,7 @@
 # Progress
 
-**Phase 2 – Milestones, step 5: GATE — awaiting the owner's review of the milestones.** Three rounds of reviews and
+**Phase 2 – Milestones, step 5: GATE — awaiting the owner's review of the milestones.** The owner answered the gate
+questions (below); the milestones await approval. Three rounds of reviews and
 audits ran (audit majors 10, 2, 1, then a verification with none); all findings are resolved (`docs/reviews/`).
 Phase 1 (vision) approved by the owner; the project skeleton (POMs, Maven wrapper, license) builds with `./mvnw verify`.
 
@@ -31,13 +32,14 @@ Milestone 1 (§10.1); structural changes apply at tick end or user-placed `@Flus
 approved (§10.5); parallelism switched on by a user-provided `ThreadFactory` (§10.4); templates take per-spawn values
 by overwriting adds.
 
-**For the milestone gate (owner):** component restrictions in Milestone 1 (no non-reifiable field types, superclass
-`Object` only); the approved Checkstyle `VisibilityModifier` suppression also covering component classes in the main
-sources of `ecs-tests` and `ecs-benchmarks` (Milestone 1); one `@SuppressWarnings("unchecked")` in
-`world.store(Class<C>)` (Milestone 2); `@Changed({A, B})` means any of them (Milestone 7); option for contributions to
-take `Provider<H>` so filtered hosts are never created (Milestone 13). JOL (`org.openjdk.jol:jol-core`) as a test-scope
-dependency in `ecs` and `ecs-benchmarks` to prove padding offsets (Milestone 11; `Unsafe.objectFieldOffset` is
-deprecated for removal and fails `-Werror`).
+**Owner answers at the milestones gate** (the milestones themselves not yet approved): component fields of
+parameterized types accepted, each column's typed view through one suppressed helper in generated code, superclass
+`Object` only (Milestone 1, vision §3.2 and §10.5); the Checkstyle `VisibilityModifier` suppression widened to the
+main sources of `ecs-tests` and `ecs-benchmarks` (Milestone 1); one `@SuppressWarnings("unchecked")` on a private,
+non-user-facing helper behind `world.store(Class<C>)` (Milestone 2); `@Changed({A, B})` means any of them (Milestone
+7); contributions take `Provider<Host>`, so hosts whose members are all filtered out are never created (Milestones 1
+and 13, vision §4.1); JOL as a test-scope dependency (Milestone 11), with the padding's benefit benchmarked against
+an unpadded build (owner's request; Milestone 11).
 
 **Git:** repository `ecs/`, work on worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; `main` holds
 one root commit with the skeleton and the vision (the owner chose to fold Phase 1 into it); later steps commit on

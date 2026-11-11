@@ -107,8 +107,9 @@ public final class Enemy {}        // no fields: a tag
 public record Frozen() {}          // an empty record is a tag too
 ```
 
-Fields must be non-private and non-final, of a primitive, enum or reference type. Serialized components accept only
-primitives, `String`, enums and entity references (section 7.14). The class needs an accessible no-argument
+Fields must be non-private and non-final, of a primitive, enum or reference type (parameterized ones such as
+`List<Item>` included). Serialized components accept only primitives, `String`, enums and entity references (section
+7.14). The class extends `Object` directly and needs an accessible no-argument
 constructor, which also gives a new component its default values. Values are copied field by field everywhere
 (`world.add`, templates, commands), so reference fields are copied shallowly.
 
@@ -376,9 +377,12 @@ Like inject's processor, it claims no annotation.
   - *`@Parallel` systems*: a `run(table, fromRow, toRow)` entry point; the engine creates one instance of the system
     class per worker, each with its own flyweights and stores, and one command buffer per chunk.
 - **Observer class**, one per observer method: batch methods over the entities an event affects (section 7.8).
-- **Contribution** (`$Movement$$Systems`, public final, in the host's package): an `@Inject` constructor taking the
-  host, `@IntoSet(SystemContribution.class)`, and a factory method that creates the host's system and observer
-  classes with `new` given the engine's component ids, so the engine never uses reflection. The host's conditioning
+- **Contribution** (`$Movement$$Systems`, public final, in the host's package): an `@Inject` constructor taking a
+  `Provider` of the host, `@IntoSet(SystemContribution.class)`, and a factory method that creates the host's system
+  and observer classes with `new` given the engine's component ids, so the engine never uses reflection. The factory
+  method obtains the host once, when the first of its members passes the engine's filters (section 7.18), and shares
+  it among them, so a host whose members are all filtered out is never created; its dependencies must still be bound,
+  because inject checks every binding when the injector is created. The host's conditioning
   annotations (such as `@ConditionalOnProperty`) are copied onto it, so a host absent from the graph takes its systems
   with it.
 
@@ -1227,13 +1231,17 @@ Choices that shape everything and are cheap to change only now:
      ecs-processor leave `@Inject`, `@Component` and the rest unclaimed, and javac's `processing` lint is fatal under
      `-Werror`.
    - *Visibility, an override.* Component fields are public and mutable by design, which Checkstyle's
-     `VisibilityModifier` rejects (test sources included). For `ChildOf` in `ecs`, the parent's documented hook
-     suffices and is not an override: `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`. For component
-     classes in the test sources of `ecs`, `ecs-tests` and `ecs-benchmarks`, whose fields carry no annotation, the plan
-     is a module-level suppressions file that restates the parent's entries and adds `VisibilityModifier` for
-     component source files only (by path pattern), as performance-driven code (the flyweight model). It is needed
-     only if the flyweight model wins point 1.
+     `VisibilityModifier` rejects (test sources included). For `ChildOf` in `ecs`, the parent's documented hook suffices
+     and is not an override: `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`. For component classes in
+     the test sources of `ecs` and in the main and test sources of `ecs-tests` and `ecs-benchmarks` (two unpublished
+     modules), whose fields carry no annotation, the plan is a module-level suppressions file that restates the parent's
+     entries and adds `VisibilityModifier` for component source files only (by path pattern), as performance-driven code
+     (the flyweight model). It is needed only if the flyweight model wins point 1.
    - *Generated code.* Everything ecs-processor generates compiles without warnings under the parent's
-     `-Xlint:all -Werror` (no raw or unchecked casts); `ecs-tests` compiles user code with those flags.
+     `-Xlint:all -Werror` with no raw casts and one kind of unchecked cast: the typed view of a reference column whose
+     field type is parameterized (`(List<Item>[]) column`, Java having no generic array creation), confined to a
+     private one-line helper annotated `@SuppressWarnings("unchecked")` in the generated class. It is sound because
+     only generated code stores into that column, from the typed field. Nothing in the public API or in user code
+     needs a suppression. `ecs-tests` compiles user code with those flags.
    - *Benchmarks.* The parent already excludes generated sources from Error Prone; any further exclusion JMH needs
      is verified in Milestone 1 and declared there with its reason.

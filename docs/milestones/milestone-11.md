@@ -50,7 +50,7 @@
   runtime-owned state written per entity or per hand-off padded on both sides with `byte` padding fields, whose
   offsets a unit test checks; detection by
   `FalseSharingBenchmark` against a padded reference after young and full collections, and a remedy chosen here if it
-  fails.
+  fails; the padding's own benefit measured by running the benchmarks against an unpadded build of `ecs` too.
 - **Scaling benchmark** with hardware-neutral speed-up criteria relative to hand-written parallel baselines, and gated
   coordination costs (vision §8.5; [benchmark-criteria](../decisions/benchmark-criteria.md)).
 
@@ -77,13 +77,19 @@
   classes; `GeneratedSystem` gains leading padding; the world's change counter moves to a padded holder.
 - **`ecs-tests`**: end-to-end tests with workers, sequential-equivalence tests, failure and lifecycle tests, the
   exact zero-allocation test extended to workers.
-- **`ecs-benchmarks`**: `ParallelScalingBenchmark`, `FalseSharingBenchmark`, padded hand-written parallel baselines.
+- **`ecs-benchmarks`**: `ParallelScalingBenchmark`, `FalseSharingBenchmark`, padded hand-written parallel baselines, with unpadded variants.
 - POMs: no new runtime dependency (only `java.util.concurrent`). Test scope in `ecs` and `ecs-benchmarks`:
   `org.openjdk.jol:jol-core`, for the field-offset test (not managed by the parent; version from the Versions plugin).
   The JDK exposes field offsets only through `sun.misc.Unsafe.objectFieldOffset`, deprecated for removal, whose
   `removal` warning fails `-Werror` and may not be suppressed; HotSpot's `PrintFieldLayout` exists only in debug
   builds; and no Unsafe-free heuristic (object sizes, timing) proves where a field sits. JOL is the one dependency
-  that makes the padding provable, and only tests see it.
+  that makes the padding provable, and only tests see it. Approved by the owner at the Phase 2 milestones gate.
+- **Unpadded build** (`ecs`, benchmarks only): a Maven profile of `ecs` (`-Punpadded`) that compiles the padding
+  classes as field-less versions, so every padded class keeps its name and hierarchy and loses only its padding
+  fields (arrays keep their strides, which are part of the data layout, not padding classes); the default build is
+  unchanged, the profile changes no parent setting, and its artifact is never installed or published (the plan
+  fixes the mechanism: the profile builds into its own output directory, from which the benchmark run takes the
+  `ecs` jar). JOL plays no part in it: it is a test dependency, absent from every benchmark run.
 
 ## API sketch
 
@@ -585,6 +591,15 @@ otherwise) and `afterFullGc` (three `System.gc()` calls in `@Setup(Level.Iterati
 variant. If it fails, this milestone adopts one of the vision's remedies (re-allocating per-worker state on its
 worker after a collection, or padded flyweights generated as subclasses of non-final components), records the choice
 in a decision record, and the gate must then pass.
+
+**Padded against unpadded** (owner's request at the Phase 2 milestones gate): `FalseSharingBenchmark` and
+`ParallelScalingBenchmark` also run against the unpadded build, by Milestone 1's non-regression protocol (both builds
+in one session on the gating machine, forks alternating, three each), for every workload, variant, collector and gated
+P. Gate: padded / unpadded ≥ 0.95 everywhere (the padding never costs beyond noise). Reported: the ratio with its
+error for each cell, and the same ratio for the hand-written baselines with and without their padding (run in one
+JMH session, as `` variants), which shows whether the workload exposes false sharing on that machine at all.
+If no cell shows a gain above the noise rule's 5 %, the numbers go to the owner, who decides whether the padding
+stays (its cost is at most 272 bytes per padded object and nothing per entity).
 
 **Allocation**: `gc.alloc.rate.norm` < 0.01 B/op for every workload and every P (for `FalseSharingBenchmark`, the
 `asBuilt` variant: the others allocate in their setup on purpose), and the exact zero-allocation test above.

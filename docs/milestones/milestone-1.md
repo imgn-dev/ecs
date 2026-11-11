@@ -14,9 +14,10 @@ the component-model spike of vision §10.1, which decides how components are wri
    win), reactor `ecs-processor` on `annotationProcessorPaths` verified.
 3. **`@Component` descriptors** (§3.2, §4.1): one column per instance field, `transient` ones included (Milestone 12
    counts them in `SerializedField.column`), for all eight primitive types, enums and other references; static
-   `load`/`store`; default values from `new C()`; `@IntoSet` contribution. Two restrictions go beyond §3.2 (no field
-   whose type is not reifiable, no superclass other than `Object`): see the open point below. A component whose
-   `load`/`store` would exceed the JVM's 255 parameter slots is a compile error naming the class.
+   `load`/`store`; default values from `new C()`; `@IntoSet` contribution. A field of a parameterized type
+   (`List<Item>`) gets its typed column view through a suppressed one-line helper, and the class extends `Object`
+   directly (see *Component field types and superclass* below). A component whose `load`/`store` would exceed the JVM's
+   255 parameter slots is a compile error naming the class.
 4. **Storage** (§6, [entity-handles](../decisions/entity-handles.md)): archetype SoA tables, dense rows with
    swap-remove, entity records, handles with a 32-bit index and a 31-bit generation, index recycling and retiring,
    cached table transitions, matching of tables against systems with bit sets.
@@ -80,12 +81,9 @@ the component-model spike of vision §10.1, which decides how components are wri
 - **Checkstyle** (`ecs`, `ecs-tests`, `ecs-benchmarks`, flyweights only): a module-level suppressions file restating
   the parent's entries and adding `VisibilityModifier` for component files, which live in packages named
   `components`. In `ecs` the pattern matches test sources only
-  (`[\\/]src[\\/]test[\\/].*[\\/]components[\\/][^\\/]+\.java$`), as §10.5 approves. `ecs-tests` (separately
-  compiled components) and `ecs-benchmarks` keep components in `src/main/java`, which §10.5 does not name: this
-  widening, to the main sources of these two unpublished modules, is put to the owner at the Phase 2 milestones gate,
-  and §10.5 and [build-overrides](../decisions/build-overrides.md) are amended if approved. If refused, the fields of
-  those components carry an annotation listed in the parent's `checkstyle.visibility.ignoredAnnotations` hook
-  instead.
+  (`[\\/]src[\\/]test[\\/].*[\\/]components[\\/][^\\/]+\.java$`); in `ecs-tests` (separately compiled components)
+  and `ecs-benchmarks`, which keep components in `src/main/java`, it matches main and test sources
+  (`[\\/]src[\\/](main|test)[\\/].*[\\/]components[\\/][^\\/]+\.java$`), as §10.5 approves.
 - **`ecs-testing`**: untouched.
 
 ## API sketch
@@ -172,32 +170,34 @@ them exactly as systems do. Its constructor is package-private and the class sea
 The runtime creates every reference column through `newReferenceColumn`, so its runtime type is the field's type and
 the cast in generated code holds; growth with `Arrays.copyOf` keeps that type.
 
-**Open point for the Phase 2 milestones gate.** Two component restrictions go beyond vision §3.2, which allows any
-reference field type and says nothing of superclasses; the vision and
-[flyweight-components](../decisions/flyweight-components.md) are amended with the outcome before implementation.
+**Component field types and superclass** (settled by the owner at the Phase 2 milestones gate; vision §3.2, §10.5,
+[flyweight-components](../decisions/flyweight-components.md), [build-overrides](../decisions/build-overrides.md)):
 
-- *A field whose type is not reifiable* (JLS §4.7: `List<Item>`, `List<? extends Item>`, `List<Item>[]`, a type
-  variable). Its column would be a generic array, which generated code can create and load only through an
-  unchecked conversion, which §10.5 forbids. Proposed: a compile error suggesting an unbounded wildcard (`List<?>`)
-  or a non-generic type (`final class Items extends ArrayList<Item>`). Alternative: accept it with an unchecked
-  suppression in generated code, contradicting §10.5. A raw field type (`List items`) is reifiable and accepted: its
-  column is declared in the unbounded-wildcard form (`List<?>[]`), which loads into and stores from a raw field
-  without a warning (checked with javac 25 under `-Xlint:all -Werror`, arrays of raw types included).
-- *A superclass other than `Object`.* Inherited fields may be inaccessible from the descriptor's package, and the
-  column layout would depend on another class, possibly from another compilation. Proposed: a compile error.
-  Alternative: accept a superclass whose instance fields all meet the field rules and are accessible from the
-  component's package, with its fields as leading columns.
+- *A field whose type is not reifiable* (JLS §4.7: `List<Item>`, `List<? extends Item>`, `List<Item>[]`) is
+  accepted. Its column is created as an array of the erasure (`new List<?>[capacity]`, `new List<?>[][capacity]`),
+  and each generated class that loads it gets its typed view through one private static helper,
+  `@SuppressWarnings("unchecked") private static List<Item>[] items(Object[] column) { return (List<Item>[]) column; }`,
+  the only suppressed statement in generated code. The cast is sound because only generated code stores into the
+  column, from the typed field. It costs one `checkcast` against the erasure per table change, like any reference
+  column, and C2 inlines the helper. A raw field type (`List items`) is reifiable: its column is declared in the
+  unbounded-wildcard form (`List<?>[]`), which loads into and stores from a raw field without a warning (checked
+  with javac 25 under `-Xlint:all -Werror`, arrays of raw types included), so it needs no helper. A type variable
+  cannot occur: generic, inner and local component classes are rejected.
+- *A superclass other than `Object`* is a compile error: inherited fields may be inaccessible from the descriptor's
+  package, and the column layout would depend on another class, possibly from another compilation.
 
 `World`, `Engine` and `SystemGroup` are plain interfaces; nothing requires sealing them. (Sealed types whose
 implementations sit in an internal package are fine: `ecs` is compiled as a named module, and the JVM accepts public
 permitted subclasses in another package of the same run-time module, the unnamed one included.)
 
-**Generated:** `$C$$Component` (public final, extends `ComponentDescriptor`, `@IntoSet`, `@Inject` constructor,
-static `load(C, columns..., row)` and `store(C, columns..., row)`, at most 255 parameter slots; `store` compares a
-reference before writing it); `$Host$$method$$System` (final, the loop of §4.3 without stamps, flyweights as final
-fields, column arrays fetched once per table, never per entity); `$Host$$Systems` (public final,
-`@IntoSet(SystemContribution.class)`, `@Inject` constructor taking the host). Milestone 9 adds `storeBack` (and
-`storeChanged`) for flyweight write-backs of relationship components; `store` stays complete for every add.
+**Generated:** `$C$$Component` (public final, extends `ComponentDescriptor`, `@IntoSet`, `@Inject` constructor, static
+`load(C, columns..., row)` and `store(C, columns..., row)`, at most 255 parameter slots; `store` compares a reference
+before writing it); `$Host$$method$$System` (final, the loop of §4.3 without stamps, flyweights as final fields, column
+arrays fetched once per table, never per entity); `$Host$$Systems` (public final, `@IntoSet(SystemContribution.class)`,
+`@Inject` constructor taking `Provider<Host>`, vision §4.1; `create` calls `get()` once and passes the instance to
+every system it creates; Milestone 13 skips the call when the filters exclude every member). Milestone 9 adds
+`storeBack` (and `storeChanged`) for flyweight write-backs of relationship components; `store` stays complete for every
+add.
 
 ## Usage examples
 
@@ -336,30 +336,31 @@ later is a rename.
 
 - **Spike:** each shape checked against the idiomatic loop for identical results on a small world before measuring,
   W3's stamp columns included.
-- **Processor** (`ecs-processor`, gaia-processing-testing, annotations declared in test sources): generated sources
-  for each column kind, for a `transient` field (it gets a column), for raw and unbounded-wildcard field types (columns
-  in the `List<?>[]` form), for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a static nested host;
-  `store` compares a reference before writing it (assertion on the generated source); every generated source compiles
-  under `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with
-  message and line, for each check: `@Component` on an interface, enum, annotation or record; an abstract, inner,
-  local or generic class; a component class not accessible from the top level of its package (a `private` nested
-  class); no accessible no-argument constructor; a superclass other than `Object`; no instance field
-  (until tags); a private or final instance field; a field whose type is not reifiable: a type variable, a
-  parameterized type with non-wildcard arguments, a bounded wildcard (`List<? extends Item>`), a generic array
-  (`List<Item>[]`) (its column could not be created without an unchecked conversion); `load`/`store` beyond 255
-  parameter slots (253 `int` fields compile, 254 do not; likewise 126 and 127 `long` fields); a field whose type is not
-  accessible from the descriptor (a `private` member type); at a system, a field type of a component parameter not
-  accessible from the host's package (a package-private enum of another package); a parameter that is not
-  a component, `World`, `@Delta float` or `@EntityId long`; a primitive without `@Delta`/`@EntityId`; `@Delta` on a
-  non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`; `@Read` on a non-component; a `@Nullable`
-  component (until Milestone 3); one component or `World` twice; no component parameter; a static, private, abstract
-  or generic system method, a non-`void` one, one declaring checked exceptions; two group annotations on one method;
-  an abstract, generic, inner or private host; an intercepting annotation on a system method or its class; a
-  component from another compilation whose descriptor is missing (not compiled with `ecs-processor`).
+- **Processor** (`ecs-processor`, gaia-processing-testing, annotations declared in test sources): generated sources for
+  each column kind, for a `transient` field (it gets a column), for raw and unbounded-wildcard field types (columns in
+  the `List<?>[]` form), for parameterized, bounded-wildcard and generic-array field types (`List<Item>`, `List<?
+  extends Item>`, `List<Item>[]`: one suppressed typed-view helper per such column and generated class, and no other
+  `@SuppressWarnings` in any generated source), for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a
+  static nested host; `store` compares a reference before writing it (assertion on the generated source); every
+  generated source compiles under `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with message
+  and line, for each check: `@Component` on an interface, enum, annotation or record; an abstract, inner, local or
+  generic class; a component class not accessible from the top level of its package (a `private` nested class); no
+  accessible no-argument constructor; a superclass other than `Object`; no instance field (until tags); a private or
+  final instance field; `load`/`store` beyond 255 parameter slots (253 `int` fields compile, 254 do not; likewise 126
+  and 127 `long` fields); a field whose type is not accessible from the descriptor (a `private` member type); at a
+  system, a field type of a component parameter not accessible from the host's package (a package-private enum of
+  another package); a parameter that is not a component, `World`, `@Delta float` or `@EntityId long`; a primitive
+  without `@Delta`/`@EntityId`; `@Delta` on a non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`;
+  `@Read` on a non-component; a `@Nullable` component (until Milestone 3); one component or `World` twice; no component
+  parameter; a static, private, abstract or generic system method, a non-`void` one, one declaring checked exceptions;
+  two group annotations on one method; an abstract, generic, inner or private host; an intercepting annotation on a
+  system method or its class; a component from another compilation whose descriptor is missing (not compiled with
+  `ecs-processor`).
 - **Runtime unit tests** (`ecs`): handle packing; `0L` never issued; recycling; an index retired at generation
   2^31 − 1 (set through a package-private hook); stale handles rejected; swap-remove updates the moved entity's record
   and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the field's array
-  type after creation and growth; a repeated transition reuses the cached target; component ids independent of set
+  type (the erasure for a parameterized field type) after creation and growth; a `List<Item>` field round-trips
+  through `world.add` and a system; a repeated transition reuses the cached target; component ids independent of set
   iteration order; tables created before engine build matched at build, later ones on creation; the `World`
   contracts of the API sketch (`has` with a non-component class included); `newInstance()` returns the field
   initializers' values and `world.add` of it stores them; engine build with empty sets; engine build fails, naming
@@ -390,8 +391,6 @@ later is a rename.
   NullAway and `-Xlint:all -Werror` included, on hand-written and generated code, which proves the reactor
   `ecs-processor` resolves on `annotationProcessorPaths`. If it cannot, that is a structural blocker raised at once.
 - Every check of the processor has its compile-error test; every test of the section above passes.
-- The open point on component restrictions is settled at the Phase 2 milestones gate, and the vision and record amended,
-  before implementation.
 - The spike's outcome is recorded: [flyweight-components](../decisions/flyweight-components.md) gets the numbers and
   its final status (or a new record superseding it), [DECISIONS.md](../DECISIONS.md) and vision §10.1 state the
   result, and [build-overrides](../decisions/build-overrides.md) states whether the suppression is active.

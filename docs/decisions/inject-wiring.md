@@ -16,9 +16,12 @@ reflection, across separately compiled modules, before the first tick.
 
 ## Decision
 
-- For each host class, ecs-processor generates `$Host$$Systems`: an `@Inject` constructor taking the host,
-  `@IntoSet(SystemContribution.class)`, the host's conditioning annotations, and a factory method creating the
-  host's system and observer classes with `new`. For each component, a descriptor contributed with `@IntoSet`.
+- For each host class, ecs-processor generates `$Host$$Systems`: an `@Inject` constructor taking a `Provider`
+  of the host, `@IntoSet(SystemContribution.class)`, the host's conditioning annotations, and a factory method
+  creating the host's system and observer classes with `new`. The factory method obtains the host once, when the
+  first of its members passes the `EngineConfig` filters, so a host whose members are all filtered out is never
+  created (its dependencies must still be bound: inject checks every binding at injector creation). Adopted by the
+  owner at the Phase 2 milestones gate. For each component, a descriptor contributed with `@IntoSet`.
 - The `ecs` runtime declares `World` and `Engine` as `@Singleton` beans with `@Inject` constructors (the engine
   implementation `@ExposeAs(Engine.class)`), so the engine's `@PreDestroy` stops its workers when the injector
   closes; a `@Provides` method would not get `@PreDestroy`. `World` depends only on the component descriptors and

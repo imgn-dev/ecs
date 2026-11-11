@@ -743,8 +743,13 @@ query can carry the same annotations.
   flush) stamp the current value. Because the counter advances at the end of every tick, a change made between ticks
   is always newer
   than the start of every system that already ran.
-- **Seeing changes.** A system sees rows stamped after its previous start. On its first run, it sees every existing
-  row as changed and added.
+- **Seeing changes.** A system sees rows stamped after its previous start and before its current one
+  (`since < stamp < start`), so it never sees its own writes, even within a run. On its first run, it sees every
+  existing row as changed and added. A query built with `world.query` sees changes in passes: a pass starts when a
+  cursor opens while none of that query's cursors is open, and sees rows stamped after the previous pass started and
+  before this one; building the query advances the counter, so its first pass sees earlier writes. Within one
+  `@Changed({A, B})` or `@Added({A, B})`, an entity passes when any listed component changed (or was added), as with
+  `@WithAny`; separate annotations must all pass.
 - **Who stamps.** A flyweight write-back stamps `changed` when a field's bits differ. Stores stamp the value they
   carry: the engine gives each system (and each worker) its own store instances, which carry the system's start
   value, and `world.store(...)` returns stores that stamp the current value. Adds stamp `added` and `changed`.
@@ -866,7 +871,7 @@ list threaded through per-entity `int[]` arrays (first source per target, next a
 are O(1) and churn allocates nothing. It applies the policy (`REMOVE` the relationship, `DESTROY_SOURCE`, or `NONE`)
 when a target is destroyed; whatever the policy, destroying a target unlinks its list, and `firstSource` checks the
 target's generation, so a recycled index never inherits old sources. The store of a relationship component is a
-`RelationStore<C>`, which walks the index
+`RelationStore<C>` (a system parameter, or `world.relationStore(C.class)` between ticks), which walks the index
 without cursors, so walks nest and recurse freely:
 
 ```java

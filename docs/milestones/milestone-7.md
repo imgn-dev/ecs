@@ -3,70 +3,101 @@
 ## Scope
 
 - **`@Changed` and `@Added`** (vision §7.7, §7.4): annotations of `be.imgn.ecs` taking `Class<?>[] value()`, legal on
-  system methods and on `Query` parameters. Each implies `@With` for the components it lists and counts as a read of
-  them in the system's declared access (§7.11; recorded here, consumed by the graph of Milestone 11). Within one
-  annotation, an entity passes when any listed component changed (or was added); `@Changed` and `@Added` on the same
-  element both apply, as aspect annotations combine. `@Added` is legal on tags; `@Changed` on a tag is a compile error
-  (a tag has no value that can change).
-- **Tracked components and stamp columns** (§6, §7.7 *Stamps*, *Cost*): a tracked component has two `int[]` columns
-  per table, `changed` and `added`, one stamp per row, moved with the row by the same per-column `System.arraycopy` as
-  field columns, grown with the table and shrunk by `World.trim()`. A component is tracked when a system or a `Query`
-  parameter observes it (engine build), or when a query built by `world.query` observes it (when the query is built:
-  stamp columns are allocated in every table holding the component and filled with the current counter, and every
-  later table holding it gets them).
+  system methods and on `Query` parameters, not `@Repeatable`. Each implies `@With` for the components it lists and
+  counts as a read of them in the system's declared access (§7.11; recorded here, consumed by the graph of Milestone
+  11). Within one annotation, an entity passes when any listed component changed (or was added), like `@WithAny`: the
+  common need is "recompute when any input changed", which a single filter could not express otherwise, whereas "all
+  of them changed since my last run" depends on when unrelated writers happened to run. `@Changed` and `@Added` on the
+  same element both apply (AND), as aspect annotations combine. `@Added` is legal on tags; `@Changed` on a tag is a
+  compile error (a tag has no value that can change).
+- **Tracked components and stamp columns** (§6, §7.7 *Stamps*, *Cost*): a tracked data component has two `int[]`
+  columns per table, `changed` and `added`; a tracked tag has only `added` (its `changed` could never be read). One
+  stamp per row, moved with the row by the same per-column `System.arraycopy` as field columns, grown with the table
+  and shrunk by `World.trim()`. A component is tracked when a system or a `Query` parameter observes it (from engine
+  build), or when a query built by `world.query` observes it (from the build). Enabling tracking allocates the stamp
+  columns in every existing table holding the component, filled with the current counter (tables a host's
+  `@PostConstruct` populated before engine build included), and every later table holding it gets them.
 - **The change counter** (§7.7 *Counter*): an `int` of the world, advanced by an atomic increment-and-get (so
-  Milestone 11 needs no change here) when a system starts (the value is the system's start), at every flush (end of
-  a group tick, `@Flush`, end of a system's own tick), and at the end of every tick. An inactive system, and an
-  interval system that does not fire, does not start and keeps its last start.
-- **Seeing changes** (§7.7 *Seeing changes*): each system keeps its last start and sees rows whose stamp is newer
-  (`stamp - since > 0`). A system that has never run compares against `start - (2^31 - 1)`, older than any stamp the
-  clamp allows, so its first run sees every existing row as changed and added.
+  Milestone 11 needs no change here) when a system starts, at every flush (end of a group tick, `@Flush`, end of a
+  system's own tick, `world.commands()` at the last cursor close), at the end of every tick, once per `world.query`
+  build and twice per pass (below). A flush advances it before applying its first operation, so what the flush
+  applies is newer than the start of every system that ran before it.
+- **A system's start** (§7.7 *Seeing changes*, §3.2 interval rule): the generated `run` calls `begin()` once it knows
+  it runs, after the interval check of Milestone 4: `begin()` makes the previous start the system's `since`, advances
+  the counter and records the new value as its start. An inactive system is never run and an interval system that does
+  not fire returns before `begin()`, so both keep their last start and later see everything since it. Systems that
+  neither write components (parameters or writable stores) nor filter by change do not call `begin()`: their start
+  could not be observed.
+- **Seeing changes** (§7.7): a system sees rows whose stamp lies in its window, `since < stamp < start`, compared with
+  wrap-around arithmetic as one unsigned comparison (`Stamps.within`). It never sees its own writes, which carry its
+  start, in this run or the next. A system that has never run has `since = start - (2^31 - 1)`, older than any stamp
+  the clamp allows, so its first run sees every existing row as changed and added.
 - **Who stamps** (§7.7 *Who stamps*, §4.3):
-  - the stamping loop variant writes back a tracked writable component through a descriptor static that compares
-    each field's bits (`Float.floatToRawIntBits`, `Double.doubleToRawLongBits`, identity for references and enums)
-    and stamps `changed` with the system's start when any differ;
-  - `Store.write` applies the same comparison and stamps the value the store carries: stores handed to a system carry
-    its start (one field store per `Store` parameter at the beginning of each run), stores from `world.store` stamp
-    the current counter;
-  - adds (`Commands` at a flush, `world.add`, `Store.add` between ticks) stamp `added` and `changed` with the current
-    counter; adding a component the entity already has (the overwrite of Milestone 2) stamps `changed` only, and
-    unconditionally, since the flush copies columns without comparing them.
-- **Latest stamp per table** (§4.3): per tracked component, a value never lower than any row stamp of the table,
-  raised with a wrap-aware `max` by row moves into the table, adds and `Store` writes, and by generated loops once
-  per table from a local flag. A system with change filters skips a table whose latest stamps for all its filter
-  components are not newer than its last start.
-- **Two loop bodies** (§4.1, §8.4): the stamp-free body for tables without stamp columns for the system's writable or
-  filtered components, the stamping body otherwise; whether each writable component is tracked is a per-table local.
-- **Wrap-around and clamp** (§7.7 *Wrap-around*): at the start of a tick (of a group or of one system), when the
-  counter has advanced 2^30 steps since the last clamp, one allocation-free pass sets every stamp, latest stamp, system
-  last start and query last start older than 2^29 steps to `counter - 2^29`. Never-run systems are left alone.
-- **Queries** (§7.5, §7.7): `@Changed`/`@Added` on a `Query` parameter compare against the system's last start. The
-  `Aspect` builder of Milestone 3 gains `changed(...)` and `added(...)`. A query from `world.query` keeps its own last
-  start, per pass: opening a cursor while none of the query's cursors is open starts a pass, which takes a fresh
-  counter value and advances the counter once more, so writes made during or after the pass are newer than its start.
-  A pass sees rows stamped after the previous pass's start (after the query's build for the first one); `count()`,
-  `contains()` and cursors agree within a pass, and outside a pass they answer what the next pass would see.
-- Processor checks for the new annotations (see *Test requirements*); `ChangeDetectionBenchmark`; the exact
-  zero-allocation test extended.
+  - the stamping loop body writes back a tracked writable component through the descriptor's `storeChanged` static,
+    which compares each field's bits (`Float.floatToRawIntBits`, `Double.doubleToRawLongBits`, identity for
+    references and enums), stores the fields and returns whether any differed; the loop then stamps `changed` with the
+    system's start;
+  - the generated `$C$$Store.write` applies the same comparison when the entity's table tracks `C`, and stamps the
+    value the store carries. A store handed to a system carries its start: the generated `run` calls the store's
+    `stamp(int)` right after `begin()` (one field store per `Store` parameter per run). `stamp` is a member of the
+    generated `$C$$Store` only, not of `Store<C>`, so user code cannot reach it without naming a generated type. A
+    world-owned store (Milestone 2's `worldOwned` flag, `world.store`) reads the world's current counter instead;
+  - adds (`Commands` at a flush, `world.add`, the immediate `Store.add` between ticks) stamp `added`, and `changed`
+    for data components, with the current counter; adding a data component the entity already has (the overwrite of
+    Milestone 2) stamps `changed` only, unconditionally, since the flush copies columns without comparing them;
+    re-adding a present tag is a no-op and stamps nothing.
+- **Latest stamp per table** (§4.3): per tracked component, one value never lower than any of its row stamps in the
+  table (`changed` ≥ `added` for each row, so one value bounds both columns), raised with a wrap-aware `max` by row
+  moves into the table, adds and `Store` writes, and by generated loops once per table from a local flag. Annotations
+  combine with AND, so a system skips a table when, for some `@Changed`/`@Added` annotation, no listed component's
+  latest stamp is newer than its `since`.
+- **Two loop bodies** (§4.1, §8.4): whether a component is tracked is decided at run time (by systems of other
+  modules at engine build, §7.18, or by a later `world.query`), so the processor cannot know it. It emits only the
+  stamp-free body for a system without writable components and without change filters, identical to Milestone 6's
+  loop; both bodies for an unfiltered system with a writable component, `run` choosing per table whether any writable
+  component has stamp columns there; and only the stamping body for a system with a change filter (its filtered
+  components are tracked in every table it matches). Inside the stamping body, whether each writable component is
+  tracked is a per-table local. Each body is a private per-table method, so `run` stays small for C2.
+- **Wrap-around and clamp** (§7.7 *Wrap-around*): at the start of a tick (of a group or of one system) and at the
+  start of a `world.query` pass, when the counter has advanced 2^30 steps since the last clamp, one allocation-free
+  pass sets every stamp, latest stamp, system `since`/start and query last start older than 2^29 steps to
+  `counter - 2^29`. Never-run systems are left alone. Checking at pass starts bounds a world driven only between ticks.
+- **Queries** (§7.5, §7.7): `@Changed`/`@Added` on a `Query` parameter use the system's window, so `count()`,
+  `contains()` and cursors agree within a run. The `Aspect` builder of Milestone 3 gains `changed(...)` and
+  `added(...)`. A query from `world.query` keeps its own last start. Building it takes the current counter value C as
+  its last start (new stamp columns are filled with C) and advances the counter once, so a write made before the first
+  pass stamps a newer value. Opening a cursor while none of the query's cursors is open starts a pass: the pass takes
+  a fresh value P, advances the counter once more (writes made during the pass stamp values after P), and its window
+  is `lastStart < stamp < P`; P becomes the last start. A write made during a pass is therefore not seen by that pass
+  (ahead of the cursor or not) and is seen exactly once by the next. Outside a pass, `count()` and `contains()` answer
+  what a pass started now would see.
+- **Cost of filtered `count()` and `contains()`**: `contains` is O(1) (entity record, row, one stamp compare);
+  `count()` is O(rows) over the tables not skipped by latest stamps, not O(tables) as without a filter.
+- **Runtime checks**: `Aspect.changed()`/`added()` with no argument throw `IllegalArgumentException`; `world.query`
+  throws it for a non-component in `changed`/`added`, a tag in `changed`, and a component both in
+  `changed`/`added` and `without` (the impossible aspect of Milestone 3).
+- Processor checks (see *Test requirements*); `ChangeDetectionBenchmark`; the exact zero-allocation test extended.
 
 ## Non-goals
 
-- Observers: `@Changed`/`@Added` on observer methods, observer write-backs and stores, and the counter around
-  observer batches: Milestone 8.
+- Observers: `@Changed`/`@Added` on observer methods, observer write-backs and stores, and the start of observer
+  batches: Milestone 8.
 - Re-targeting a relationship (an overwriting add, stamped by the rule above): Milestone 9 applies it.
 - Stamps of spawned rows: Milestone 10. Latest stamps raised by snapshot loads: Milestone 12.
 - Per-worker stores carrying the start of a `@Parallel` system and latest stamps raised once per chunk: Milestone 11
   (the counter is already atomic).
-- Per-field tracking, and tracking of provided values (§7.19): not provided.
+- Per-field tracking, and tracking of provided values (§7.19): not provided. AND across several components of one
+  annotation: not provided (see *Scope*).
 
 ## Modules
 
 - `ecs-processor`: reads `@Changed`/`@Added` (methods and `Query` parameters) into the aspect and the declared
-  access; extends the impossible-aspect check; generates the `storeChanged` static of each descriptor, the comparing
-  `write` of each typed store, and the stamping loop body; adds the checks below.
+  access; extends the impossible-aspect check; generates the `storeChanged` static of each data descriptor, the
+  comparing `write` and the `stamp` member of each typed store, the `begin()` and `stamp` calls in `run`, and the loop
+  bodies by the rule above; adds the checks below.
 - `ecs`: the annotations; the counter, stamp columns, latest stamps, tracking set and clamp in the world's internal
-  storage; per-system last starts in the engine; `Aspect.changed`/`added`; change filters and passes in `Query`;
-  the stamp carried by `Store`; the SPI additions below.
+  storage; `begin()`/`since()` in `GeneratedSystem`; `Aspect.changed`/`added`; change filters and passes in `Query`;
+  the SPI additions below.
 - `ecs-tests`: end-to-end change-detection tests; the exact zero-allocation test extended.
 - `ecs-benchmarks`: `ChangeDetectionBenchmark` with both baselines.
 - `ecs-testing`: unchanged. No POM changes.
@@ -78,15 +109,15 @@ package be.imgn.ecs;
 
 @Target({ElementType.METHOD, ElementType.PARAMETER})
 public @interface Changed {
-    Class<?>[] value();             // entities for which any of these changed since the system last started
+    Class<?>[] value();      // entities for which any of these changed since the system last started
 }
 
 @Target({ElementType.METHOD, ElementType.PARAMETER})
 public @interface Added {
-    Class<?>[] value();             // entities that gained any of these since the system last started
+    Class<?>[] value();      // entities that gained any of these since the system last started
 }
 
-public final class Aspect {         // Milestone 3, extended
+public final class Aspect {  // Milestone 3, extended; IAE when called with no argument
     public Aspect changed(Class<?>... components);
     public Aspect added(Class<?>... components);
 }
@@ -96,43 +127,63 @@ SPI additions (`be.imgn.ecs.spi`, for generated code only):
 
 ```java
 public final class Stamps {
-    public static boolean newer(int stamp, int since) { return stamp - since > 0; }
+    public static boolean newer(int stamp, int since) { return stamp - since > 0; }        // table skips
+    public static boolean within(int stamp, int since, int until) {                         // since < stamp < until
+        return Integer.compareUnsigned(stamp - since - 1, until - since - 1) < 0;
+    }
 }
 
 // Table (Milestone 1) gains:
-public int[] changedStamps(int component);          // null where the component is not tracked
-public int[] addedStamps(int component);
-public int latestStamp(int component);
-public void raiseLatestStamp(int component, int stamp);
+public int[] changedStamps(int componentId);      // null where the component is not tracked, and for tags
+public int[] addedStamps(int componentId);        // null where the component is not tracked
+public int latestStamp(int componentId);
+public void raiseLatestStamp(int componentId, int stamp);
 
-// GeneratedSystem (Milestone 1) gains, set by the engine before each run:
-protected final int start();                         // this run's stamp
-protected final int since();                         // the last start, or the first-run threshold
+// GeneratedSystem (Milestones 1 and 5) gains:
+protected final int begin();                      // since := last start; advance; record and return the start
+protected final int since();                      // valid after begin(): the last start, or the first-run threshold
 
-// Generated descriptor static, per component:
-public static boolean storeChanged(Position p, float[] x, float[] y, int row);   // stores; true if any bits differ
+// Generated, per data component:
+// $Position$$Component: public static boolean storeChanged(Position p, float[] x, float[] y, int row);
+// $Position$$Store:     public void stamp(int start);   // called by generated run() only; not on Store<C>
 ```
 
-Generated stamping body for `Movement.move` once another system observes `Position` (simplified):
+Generated `run` of `Movement.move` (both bodies, since it writes `Position`; simplified):
 
 ```java
-boolean touched = false;
-int[] positionChanged = table.changedStamps(positionId);
-for (int row = 0; row < n; row++) {
-    $Position$$Component.load(position, px, py, row);
-    $Velocity$$Component.load(velocity, vx, vy, row);
-    host.move(position, velocity, delta);
-    if ($Position$$Component.storeChanged(position, px, py, row)) {
-        positionChanged[row] = start;
-        touched = true;
+public void run(float delta) {
+    int start = begin();                          // after the accumulator check for an interval system
+    positions.stamp(start);                       // one per Store parameter
+    for (int t = 0, count = tableCount; t < count; t++) {
+        var table = tables[t];
+        if (table.size() == 0) { continue; }
+        if (table.changedStamps(positionId) == null) { runPlain(table, delta); }   // Milestone 6's loop
+        else { runStamping(table, delta, start); }
     }
 }
-if (touched) { table.raiseLatestStamp(positionId, start); }
+
+private void runStamping(Table table, float delta, int start) {
+    int n = table.size();
+    int p = table.column(positionId), v = table.column(velocityId);
+    float[] px = table.floats(p), py = table.floats(p + 1), vx = table.floats(v), vy = table.floats(v + 1);
+    int[] positionChanged = table.changedStamps(positionId);
+    boolean touched = false;
+    for (int row = 0; row < n; row++) {
+        $Position$$Component.load(position, px, py, row);
+        $Velocity$$Component.load(velocity, vx, vy, row);
+        host.move(position, velocity, delta);
+        if ($Position$$Component.storeChanged(position, px, py, row)) {
+            positionChanged[row] = start;
+            touched = true;
+        }
+    }
+    if (touched) { table.raiseLatestStamp(positionId, start); }
+}
 ```
 
-A `@Changed(Health.class)` system starts each table with
-`if (!Stamps.newer(table.latestStamp(healthId), since)) continue;` and each row with
-`if (!Stamps.newer(healthChanged[row], since)) continue;`, before loading any flyweight.
+A `@Changed(Health.class)` system starts each table with `if (!Stamps.newer(table.latestStamp(healthId), since))
+continue;` and each row with a `Stamps.within(healthChanged[row], since, start)` test (its operands hoisted into
+locals per run), before loading any flyweight.
 
 ## Usage examples
 
@@ -212,13 +263,14 @@ while (running) {
 
 - Milestone 1: descriptors and their `load`/`store` statics, tables and column moves, generated system classes and
   their loop, the per-entity benchmark and both baselines, the exact zero-allocation test.
-- Milestone 2: `Commands` and flushes (where the counter advances and adds stamp), the overwrite rule, typed stores,
-  `world.store`, `World.trim()`.
+- Milestone 2: `Commands` and flushes (where the counter advances and adds stamp), the overwrite rule, typed stores
+  with their `worldOwned` flag, `world.store`, immediate store adds, `World.trim()`.
 - Milestone 3: aspects and the impossible-aspect check (extended by the implied `@With`), `Query` parameters,
-  `world.query`, `Aspect`, cursors and pools.
-- Milestone 4: no-entity and interval systems (an interval system that does not fire does not start), `@Flush`.
-- Milestone 5: a system's own tick (advances the counter at its end), inactive systems (no start).
-- Milestone 6: none beyond keeping values untracked.
+  `world.query`, `Aspect`, cursors and pools, `world.commands()`.
+- Milestone 4: no-entity and interval systems (the accumulator check precedes `begin()`), `@Flush`.
+- Milestone 5: a system's own tick (advances the counter at its end), inactive systems (never run), the
+  `GeneratedSystem` shape with its host.
+- Milestone 6: none beyond keeping values untracked; its loop is the stamp-free body.
 
 ## Prerequisites from gaia and inject
 
@@ -228,10 +280,15 @@ from inject beyond Milestone 1. Missing: none.
 
 ## Test requirements
 
-Processor tests (gaia-processing-testing, annotations declared in the test sources):
+Processor tests (gaia-processing-testing, annotations declared in the test sources, no other system in the
+compilation):
 
-- a system writing a component another system observes compiles to exactly two loop bodies; `storeChanged` is
-  generated for every field kind (the eight primitives, enums, references); all output compiles without warnings;
+- a read-only system without change filters compiles to the stamp-free body only and no `begin()` call, its class
+  identical to Milestone 6's; an unfiltered system with a writable component to both bodies; a `@Changed` system to
+  the stamping body only; an interval system calls `begin()` after its accumulator check; each `Store` parameter is
+  stamped after `begin()`;
+- `storeChanged` and the comparing `Store.write` are generated for every field kind (the eight primitives, enums,
+  references); all output compiles without warnings;
 - compile errors, each with its message on the offending element or attribute: `@Changed`/`@Added` naming a class
   that is not a `@Component`; an empty `value`; `@Changed` naming a tag; a component listed in `@Changed`/`@Added`
   and excluded by `@Without` or an aspect annotation (impossible aspect); a component listed in `@Changed`/`@Added`
@@ -241,11 +298,19 @@ Processor tests (gaia-processing-testing, annotations declared in the test sourc
 
 Runtime unit tests (`ecs`, internal seams allowed):
 
-- `Stamps.newer` across the `int` overflow; every counter advance point; the first-run threshold;
-- the clamp: with the counter seeded just before the 2^30 boundary, stamps, latest stamps and last starts are
-  clamped, never-run systems untouched, and the pass allocates nothing (thread allocated bytes);
-- stamp columns moved with rows and swap-removed; latest stamps raised by moves, adds and store writes; tracking
-  enabled late by `world.query` (columns filled with the current counter, the query sees only later changes);
+- `Stamps.newer` and `Stamps.within` across the `int` overflow; every counter advance point, a flush advancing before
+  its first operation; `begin()` and the first-run threshold;
+- the clamp: with the counter seeded just before the 2^30 boundary, stamps, latest stamps, system starts and query
+  last starts are clamped, never-run systems untouched, the pass allocates nothing (thread allocated bytes); a world
+  driven only by `world.query` passes and `world.store` writes clamps too;
+- stamp columns moved with rows and swap-removed; `World.trim()` shrinks them and keeps them aligned with the field
+  columns; a tracked tag has an `added` column only; latest stamps raised by moves, adds and store writes;
+- tracking enabled at engine build in tables populated before it, and late by `world.query` (columns filled with the
+  current counter, the query sees only later changes);
+- the generated `Store.write`: an unchanged write does not stamp; `-0.0f` over `0.0f`, a different `NaN` payload, a
+  `double` change and a different reference with equal contents do;
+- `Aspect.changed()`/`added()` with no argument, and `world.query` with `changed(Tag.class)`, a non-component, or a
+  component both changed and excluded: `IllegalArgumentException`;
 - an engine run across the `int` wrap with the counter seeded near `Integer.MAX_VALUE`.
 
 End-to-end tests (`ecs-tests`):
@@ -254,13 +319,22 @@ End-to-end tests (`ecs-tests`):
   one ordered before sees it in the next tick, each exactly once; a system never sees its own writes;
 - a write-back that leaves the bits unchanged does not stamp; `-0.0f` over `0.0f` and a different `NaN` payload do;
 - groups ticked at different rates or skipped: a `@Render` reader sees every `@Update` change since it last ran;
-- changes between ticks (`world.store` writes, `world.add`) are seen by every observing system on its next run;
-- `@Added` after a `@Flush` in the same tick and after the end-of-tick flush; an overwriting add stamps `changed`,
-  not `added`; adding a tag satisfies `@Added(Tag.class)`;
+- changes between ticks (`world.store` writes, `world.add`, immediate `Store.add`) are seen by every observing system
+  on its next run;
+- `@Added` after a `@Flush` in the same tick and after the end-of-tick flush, including by the last system before
+  each flush on its next run; an overwriting add stamps `changed`, not `added`; adding a tag satisfies
+  `@Added(Tag.class)`, re-adding it stamps nothing;
+- `@Changed` and `@Added` on one method (AND); several components in one annotation (OR); a table skipped through
+  one stale annotation while another is fresh;
 - a system's own tick, a deactivated then reactivated system, and an interval system that skips ticks each see all
   changes since their own last start; first runs see every existing row;
-- `world.query` passes: consecutive passes, writes made during a pass seen by the next one, `count()` and
-  `contains()` consistent with the cursor; a `Query` parameter with a change filter.
+- `world.query`: built, then a write between ticks, the first pass sees it; consecutive passes; a write ahead of the
+  cursor during a pass is not seen by that pass and is seen exactly once by the next; `count()` and `contains()`
+  consistent with the cursor within a pass and outside;
+- a change-filtered `Query` parameter: its `count()`, `contains()` and cursor agree within a run, and exclude rows the
+  system itself writes through a store during the run;
+- provided values (Milestone 6) are never stamped: a provider changing its value every tick leaves the stamp
+  columns, the latest stamps and every `@Changed` reader's results as they are without that provider.
 
 ## Acceptance criteria
 
@@ -268,8 +342,8 @@ End-to-end tests (`ecs-tests`):
 
 - `./mvnw verify` passes, including every test above; generated code compiles without warnings under the parent's
   `-Xlint:all -Werror`.
-- A system without change filters whose writable components are untracked generates the same loop as in Milestone 6
-  (checked by a processor test on the generated source).
+- The stamp-free body is identical to Milestone 6's loop, and the class of a read-only system without change filters
+  is unchanged from Milestone 6 (checked by a processor test on the generated source).
 
 ### Performance
 
@@ -279,15 +353,20 @@ baselines over the same arrays (the flyweight baseline doing the same comparison
 - `writeTracked`: 100k and 1M entities with `Position` and `Velocity`; `move` writes `Position`, tracked because a
   `@Changed(Position)` system exists in a group that is not ticked: ≥ 0.90 of the flyweight baseline.
 - `changedSparse`: 1M entities over 64 tables (6 tags); a writer changes 1 % of the rows, spread evenly; the
-  `@Changed(Position)` reader: ≥ 0.90.
+  `@Changed(Position)` reader: ≥ 0.90. `addedSparse`: the same with 1 % of the rows gaining a tracked tag each tick
+  (and losing it the next) and an `@Added` reader: ≥ 0.90.
 - `changedClustered`: as above, the changed rows confined to 2 of the 64 tables; the reader, against a baseline that
   skips tables too: ≥ 0.90.
+- `changedQuery`: `changedSparse`'s workload read by a no-entity system iterating a `@Changed(Position)` `Query`
+  parameter by cursor with `Store.read`: ≥ 0.90 of a baseline doing the same stamp test and record lookups by hand;
+  the same query's `count()` per tick: reported.
 - `storeWriteTracked`: a no-entity system writing `Health` of 100k random entities per tick through a
   `Store<Health>`: ≥ 0.85.
 - `changedNone`: with nothing changed since its last run, the `@Changed` reader's tick over 1M entities in 64 tables
   is at least 50 times faster than an unfiltered reader of the same entities.
 - `writeTracked` reaches at least 0.80 of the same `move` with `Position` untracked (the cost of tracking), and the
-  Milestone 1 per-entity iteration benchmark keeps its ratio to the flyweight baseline within 2 % (stamp-free body).
+  Milestone 1 per-entity iteration benchmark keeps its ratio to the flyweight baseline within 2 % (stamp-free body
+  plus one `begin()` per run).
 
 The ratio to the idiomatic baseline is reported for every case. `gc.alloc.rate.norm` < 0.01 B/op per tick in steady
 state for every case. The exact zero-allocation test in `ecs-tests` is extended with stamping write-backs,

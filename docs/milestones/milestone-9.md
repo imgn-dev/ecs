@@ -30,12 +30,12 @@
   in a world without hierarchies) costs one null check per destroy.
 - **Target destruction** (§7.10): destroying a target applies the policy to each source of each of its lists
   (relationship components in id order, each list in list order; sources destroyed by a cascade are appended to the
-  worklist and processed in worklist order, FIFO, so cascades proceed breadth-first), through a world-owned worklist
-  (no recursion, so deep hierarchies cannot overflow the stack) that grows with the entity records like the index arrays, so it never grows in steady state.
-  `REMOVE` removes the relationship from the source, `DESTROY_SOURCE` destroys the source (cascading to its own
-  sources), `NONE` keeps the source's stale value. Whatever the policy, the list is unlinked. Every removal and
-  destruction a policy causes is part of the same round and raises its observer events (Milestone 8). An entity that
-  is its own target is destroyed once.
+  worklist and processed in worklist order, FIFO, so cascades proceed breadth-first), through a world-owned worklist (no
+  recursion, so deep hierarchies cannot overflow the stack) that grows with the entity records like the index arrays, so
+  it never grows in steady state. `REMOVE` removes the relationship from the source, `DESTROY_SOURCE` destroys the
+  source (cascading to its own sources), `NONE` keeps the source's stale value. Whatever the policy, the list is
+  unlinked. Every removal and destruction a policy causes is part of the same round and raises its observer events
+  (Milestone 8). An entity that is its own target is destroyed once.
 - **Adding with a dead target**: between ticks it throws `IllegalArgumentException`. At a flush (the target may have
   died earlier in the same flush) the policy applies as if the target had just been destroyed: for a source without
   the relationship, `REMOVE` drops the add, `DESTROY_SOURCE` destroys the source and `NONE` stores the value unlinked.
@@ -64,10 +64,10 @@
   `RelationStore<C>` writes and `@Read RelationStore<C>` reads (§7.11); a `Store<C>` parameter of a relationship
   component receives the same generated class, and declaring both `Store<C>` and `RelationStore<C>` for one `C` is a
   compile error, like `Store<C>` twice. During a tick the index is frozen with the structure.
-- **`world.relationStore(C.class)`** (§7.10): loop code's typed walk between ticks, without a cast. It returns the
-  same instance as `world.store(C.class)`, throws `IllegalStateException` during a tick and from an observer like it
-  (Milestone 8's observer guard), and throws `IllegalArgumentException` for a class that is not a `@Relation`. Its `Class<C>` to `RelationStore<C>` conversion
-  reuses the solution Milestone 2's gate settles for `world.store`.
+- **`world.relationStore(C.class)`** (§7.10): loop code's typed walk between ticks, without a cast. It returns the same
+  instance as `world.store(C.class)`, throws `IllegalStateException` during a tick and from an observer like it
+  (Milestone 8's observer guard), and throws `IllegalArgumentException` for a class that is not a `@Relation`. Its
+  `Class<C>` to `RelationStore<C>` conversion reuses the solution Milestone 2's gate settles for `world.store`.
 - **`ChildOf`** (§7.10, §5): `be.imgn.ecs.ChildOf`, `@Relation(onTargetDestroyed = DESTROY_SOURCE)` with
   `@EntityRef public long parent`, compiled by ecs-processor in the `ecs` module's own build (below).
 - **Build order** (§5): `ecs` already runs the reactor's `ecs-processor` since Milestone 4 (shipped phases), which

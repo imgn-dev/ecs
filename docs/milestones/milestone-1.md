@@ -31,7 +31,8 @@ the component-model spike of vision §10.1, which decides how components are wri
    `@Singleton`s with `@ExposeAs`, `EngineConfig` `@Default` binding, `@Default` empty sets, component ids by binary
    name; the inject behaviours of §9 verified.
 9. **Tick rules** (§4.3): a `tick` inside a tick throws `IllegalStateException`; a throwing system stops the tick, the
-   in-tick state is reset and the throwable propagates unchanged.
+   in-tick state is reset and the throwable propagates unchanged. `tick` checks the delta (IAE) before the running
+   tick (ISE); Milestone 5 fixes the full order (delta, then tick running, then cursor open).
 10. **Processor checks** (§3.2, §4.1) for components, the parameters above, hosts, group annotations on methods, and
     inject interception on system methods and their classes.
 11. **Measurement** (§8, [benchmark-criteria](../decisions/benchmark-criteria.md)): the `ecs-benchmarks` JMH harness
@@ -159,7 +160,7 @@ public abstract class SystemContribution {          // Milestone 6 adds values()
 }
 public interface EngineContext { int componentId(String binaryName); World world(); }
     // Milestone 2 adds stores() and commands(MemberInfo); 3 query(MemberInfo, ...); 6 value(String);
-    // 7 the change-filtered query(MemberInfo, ...); 13 builds(method)
+    // 7 the change-filtered query(MemberInfo, ...); 13 builds(MemberInfo)
 ```
 
 `MemberInfo` is the common metadata of a host's members: its systems here, its observers from Milestone 8. Every SPI

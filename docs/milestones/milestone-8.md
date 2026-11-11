@@ -31,13 +31,13 @@
   `MemberInfo`, and its generated class obtains its state through the calls systems use: its command buffer from
   `context.commands(info)`, its `Query` parameters from `context.query(info, ...)` (Milestone 7's form when filtered
   by change), its stores from `context.stores()`, its value slots from `context.value(...)`. From Milestone 13, the
-  factory creates each observer only when `context.builds(method)` holds, and the contribution's `members()` lists
+  factory creates each observer only when `context.builds(info)` holds, and the contribution's `members()` lists
   its `ObserverInfo`.
 - **Unique member names** (§3.2 "a class and a method name identify one system"): method names are unique across all
   members of a class, systems and observers alike, extending Milestone 4's check (and Milestone 5's for standalone
   systems); a system and an observer, or two observers, sharing a name are a compile error. A method name therefore
-  identifies one member of its host wherever the SPI names members by method: `builds(method)` and `LayoutUse.method`
-  (Milestone 13), `ValueUse.method` (Milestone 6).
+  identifies one member of its host wherever the SPI names members by method: `LayoutUse.method` (Milestone 13) and
+  `ValueUse.method` (Milestone 6).
 - **Rounds** (§7.8 *Semantics*): a round applies one buffer, one `World` structural call between ticks, or one
   immediate structural `Store` call between ticks (`add(entity, value)`, `add(entity)`, `remove(entity)`, on any
   store instance), in record order, then dispatches that round's events.
@@ -80,7 +80,7 @@
   observer-depth counter of the world, checked off the hot path. In `SystemGroup.tick` and `SystemHandle.tick`, the
   observer check sits beside Milestone 5's "tick running" check: after the delta check (a bad delta throws
   `IllegalArgumentException` even from an observer) and before the open-cursor check. Milestone 9 adds
-  `world.relationStore` to these calls, Milestone 10 `world.template()`, `Template.derive()`, `TemplateBuilder.build()`
+  `world.relationStore` to these calls, Milestone 10 `world.template()`, `Template.derive()`, `Template.Builder.build()`
   and `world.spawn`, Milestone 11 `Engine.close()`, and Milestone 12 the snapshot calls.
 - **Failures** (§4.3): an observer that throws stops the flush; rounds already applied stay applied, the rest of the
   flush (pending events, remaining buffers, observer buffers) is discarded, the in-tick state and the observer guard

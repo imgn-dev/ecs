@@ -43,7 +43,7 @@ through queries; code between ticks queries the world with cursors that freeze i
    `destroy`, both `add`s, `remove` and `trim` throw ISE, as do the immediate `add`/`remove` of every store; reads,
    `has`, `isAlive`, `entityCount`, `Store.write`, recording into `world.commands()`, `world.store`, `world.query` and
    `world.commands()` stay legal. `world.commands()` records changes, applied when the last open cursor closes; `tick`
-   throws while such a cursor is open (§4.3).
+   throws while such a cursor is open (§4.3), after the delta and running-tick checks (Milestone 5 fixes the order).
 9. **`Store.read(cursor, into)`** (§7.5, [typed-stores](../decisions/typed-stores.md)): reads the cursor's current
    row without an entity lookup. A table's column arrays live in an immutable holder (`Columns`), and every change of
    its arrays (growth, `World.trim()`, from Milestone 7 stamp columns added to an existing table) builds a new holder;

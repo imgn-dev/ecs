@@ -28,11 +28,11 @@
   standalone (recompiled with `@Standalone` in another module) fails engine build naming both systems, like
   Milestone 4's "target in another group".
 - **A system's own tick**, `handle.tick(delta)`: a tick with a group of one system, for standalone and grouped systems,
-  applying its commands at its end, with the group tick's failure semantics, frozen structure (structural `World`
-  calls and the immediate structural store operations throw), delta, re-entrancy and open-cursor checks (vision §4.3,
-  §7.1). This milestone fixes the order of the checks, the same for `SystemGroup.tick` and `handle.tick`: delta
-  (`IllegalArgumentException`), then tick running, then open cursor (`IllegalStateException`); after them, an inactive
-  system makes `handle.tick` return without effect.
+  applying its commands at its end, its buffer's recording flag set around the system's run as in a group tick, with the
+  group tick's failure semantics, frozen structure (structural `World` calls and the immediate structural store
+  operations throw), delta, re-entrancy and open-cursor checks (vision §4.3, §7.1). This milestone fixes the order of
+  the checks, the same for `SystemGroup.tick` and `handle.tick`: delta (`IllegalArgumentException`), then tick running,
+  then open cursor (`IllegalStateException`); after them, an inactive system makes `handle.tick` return without effect.
 - **`engine.systems(Standalone.class)`** throws `IllegalArgumentException` (vision §7.1).
 
 ## Non-goals
@@ -95,7 +95,8 @@ public interface SystemGroup {
 
 public final class Commands {                // Milestone 2's class, plus:
     public void activate(Activatable target);    // applied with the buffer, in record order;
-    public void deactivate(Activatable target);  // IAE: a handle of another engine
+    public void deactivate(Activatable target);  // IAE: a handle of another engine; ISE: buffer not recording
+                                                 // (Milestone 2's recording flag, checked like every recording call)
 }
 
 // be.imgn.ecs.spi (for generated code only)

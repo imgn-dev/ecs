@@ -53,11 +53,11 @@
     observers of each of its components, then `@OnDestroy`.
   - Adding a component the entity already has (the overwrite of Milestone 2) is not an add event. Value writes and
     provided values (§7.19) raise no event.
-- **Dispatch** (§7.8, §8.3, §8.4): one call to an observer's batch method per round and event, never per entity; within
-  a round, events go in the order `@OnRemove`, `@OnDestroy`, `@OnCreate`, `@OnAdd`, and the observers of one event in
-  host binary name, then declaration order. The engine resolves each add and create batch once per round and event,
-  shared by its observers. Engine build precomputes, per component, which events are observed and which columns to
-  capture, so an unobserved operation costs one array read and branch. Batch loops fetch column arrays, presence and
+- **Dispatch** (§7.8, §8.3, §8.4): one call to an observer's batch method per round and event, never per entity;
+  within a round, events go in the order `@OnRemove`, `@OnDestroy`, `@OnCreate`, `@OnAdd`, and the observers of one
+  event in host binary name, then declaration order. The engine resolves each add and create batch once per round and
+  event, shared by its observers. Engine build precomputes, per component, which events are observed and which columns
+  to capture, so an unobserved operation costs one array read and branch. Batch loops fetch column arrays, presence and
   tracking locals only when the entity's table differs from the previous entity's, and raise latest stamps once per
   table run, never per entity (the last run's in the `finally`, so a batch that throws still covers the rows it wrote).
   A removal batch's rows all live in one table, its side buffer, so its column arrays are fetched once per batch; but
@@ -445,8 +445,8 @@ End-to-end tests (`ecs-tests`):
   entity (`Store.add(commands, entity)`, `commands.destroy`) and `Store.read` of it throw `IllegalArgumentException`,
   stopping the flush as any observer failure does; `HealthRules.lost` adds `Corpse` on a plain removal and does
   nothing on a destroy;
-- value writes fire nothing: `Store.write` between ticks and in a tick, and a system's write-back, raise no observer
-  event;
+- value writes fire nothing: `Store.write` through a `world.store` store between ticks and through a parameter store
+  in its owner's run, and a system's write-back, raise no observer event;
 - observers' `Commands` applied as further passes before the call returns or within the flush; the pass bound
   throws; `commands.activate`/`deactivate` from an observer applied as a further round;
 - a provisional handle passed between two observers through a shared injected service, between ticks and during a

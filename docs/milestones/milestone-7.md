@@ -408,7 +408,8 @@ End-to-end tests (`ecs-tests`):
   `@Changed(Health.class)` reader `R` ordered after it in the same group: `R` sees the write made during `S`'s run in
   the same tick, exactly once; the kept store's `write` afterwards (from `R`'s run, and between ticks) throws
   `IllegalStateException` and stamps nothing (the row's value and stamp unchanged), while the same write through
-  `world.store` between ticks is seen by `R` on its next run;
+  `world.store` between ticks is seen by `R` on its next run; an immediate `add` of a tracked component through `S`'s
+  kept store between ticks is seen by an `@Added`/`@Changed` system ordered after `S` on its next run;
 - a write-back that leaves the bits unchanged does not stamp; `-0.0f` over `0.0f` and a different `NaN` payload do;
 - groups ticked at different rates or skipped: a `@Render` reader sees every `@Update` change since it last ran;
 - changes between ticks (`world.store` writes, `world.add`, immediate `Store.add`) are seen by every observing system
@@ -469,7 +470,8 @@ same comparisons and stamping by hand):
 
 The ratio to the idiomatic baseline is reported for every case. `gc.alloc.rate.norm` < 0.01 B/op per tick in steady
 state for every case. The exact zero-allocation test in `ecs-tests` is extended with stamping write-backs,
-`@Changed`/`@Added` systems and `Query` parameters, store writes in systems and between ticks, adds and overwrites
-applied at flushes, and `world.query` passes, and still measures zero bytes over N ticks. The clamp pass runs once
+`@Changed`/`@Added` systems and `Query` parameters, store writes through parameter stores in their owners' runs and
+through `world.store` stores between ticks, adds and overwrites applied at flushes, and `world.query` passes, and
+still measures zero bytes over N ticks. The clamp pass runs once
 every 2^30 counter advances, so it has no throughput gate: it must allocate nothing (runtime unit test above), and
 its time for 1M rows with two tracked components is reported.

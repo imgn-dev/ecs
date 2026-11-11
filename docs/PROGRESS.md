@@ -1,11 +1,10 @@
 # Progress
 
-**Phase 2 – Milestones, round 3:** round 1 (13 reviews, audit: 10 majors) and round 2 (13 reviews, audit: 2 majors)
-are revised; round 3 re-reviews Milestones 2, 7, 8 and 11 (changed for the round-2 audit's majors), then a third
-audit. Reviews: `docs/reviews/`. Phase 1
-(vision) approved by the owner; the project skeleton (POMs, Maven wrapper, license) builds with `./mvnw verify`.
+**Phase 2 – Milestones, step 5: GATE — awaiting the owner's review of the milestones.** Three rounds of reviews and
+audits ran (audit majors 10, 2, 1, then a verification with none); all findings are resolved (`docs/reviews/`).
+Phase 1 (vision) approved by the owner; the project skeleton (POMs, Maven wrapper, license) builds with `./mvnw verify`.
 
-- Milestones: [index](milestones/index.md) (13 drafts)
+- Milestones: [index](milestones/index.md) (13 documents)
 - Vision: [vision.md](vision.md); points for the owner: [§10](vision.md#10-points-for-the-vision-gate)
 - Decisions: [DECISIONS.md](DECISIONS.md)
 - Reviews: [round 1](reviews/vision-review-1.md), [round 2](reviews/vision-review-2.md), [round

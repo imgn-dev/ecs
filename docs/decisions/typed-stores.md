@@ -20,11 +20,13 @@ per entity, and avoidable by generated code.
 
 - `Store<C>` offers `read(entity, into)`, `write(entity, from)`, `has(entity)`, `read(cursor, into)`,
   `add(commands, entity, value)`, `add(commands, entity)` for tags, `remove(commands, entity)`, and between ticks
-  `add(entity, value)`. Relationship components get `RelationStore<C>`, adding `firstSource`/`nextSource`.
+  `add(entity, value)`, `add(entity)` and `remove(entity)`. Relationship components get `RelationStore<C>`, adding
+  `firstSource`/`nextSource`.
 - The processor generates `$C$$Store` implementing them with static calls into the component's descriptor.
 - Systems receive stores as parameters (`Store<C>` writes, `@Read Store<C>` reads; tag stores are legal); the engine
   creates one instance per system and observer (and per worker, read-only), carrying the member's change stamp; a
-  parameter store writes only during its owner's run and throws `IllegalStateException` otherwise. Other code gets them
+  parameter store writes only during its owner's run and throws `IllegalStateException` otherwise; between ticks its
+  `read`, `has` and the immediate `add`/`remove` stay allowed (adds stamp the current counter). Other code gets them
   from `world.store(C.class)`, once; those stores throw when used during a tick, so every access inside systems is
   declared and stamped with the system's value.
 - `World`'s generic methods (`world.add(entity, value)`) remain for setup code between ticks; they cannot be called

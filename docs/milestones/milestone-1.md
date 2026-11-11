@@ -32,7 +32,7 @@ the component-model spike of vision §10.1, which decides how components are wri
    name; the inject behaviours of §9 verified.
 9. **Tick rules** (§4.3): a `tick` inside a tick throws `IllegalStateException`; a throwing system stops the tick, the
    in-tick state is reset and the throwable propagates unchanged. `tick` checks the delta (IAE) before the running
-   tick (ISE); Milestone 5 fixes the full order (delta, then tick running, then cursor open).
+   tick (ISE); Milestone 5 fixes the order; Milestones 8 and 11 insert the observer and closed-engine checks.
 10. **Processor checks** (§3.2, §4.1) for components, the parameters above, hosts, group annotations on methods, and
     inject interception on system methods and their classes.
 11. **Measurement** (§8, [benchmark-criteria](../decisions/benchmark-criteria.md)): the `ecs-benchmarks` JMH harness

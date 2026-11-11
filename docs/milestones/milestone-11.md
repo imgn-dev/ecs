@@ -20,7 +20,8 @@
   always conflict; providers write and consumers read a resource keyed by the value annotation, which does not lift a
   provider's exclusivity (vision §7.11 "Access", §7.19 "Visibility"; [scheduling](../decisions/scheduling.md)).
   Using another member's store during a tick (one kept in a host field) is access the user did not declare, outside
-  the parallel contract: its `write` throws (Milestone 2, scope item 6), and its `read` or `has` may race with the
+  the parallel contract: its `write` throws unless its owner happens to run concurrently in a parallel group, where it
+  passes the check and is a documented misuse (*Per-chunk buffers*), and its `read` or `has` may race with the
   component's writers in a parallel group, like any state the engine cannot see (a documented misuse).
 - **Conflict edges and the full graph**: one edge from each system to every later system it conflicts with (later in
   the defined order), added to the ordering, phase entry/exit and `@Flush` barrier edges of Milestone 4, then the whole
@@ -263,10 +264,10 @@ through `query(info, ...)`, each worker instance's through its per-participant c
   every padded class, each field declared below the padding superclass lies at least 128 bytes from the object's start
   and from its end (instance size), and for `GeneratedSystem` and a generated system class, every field of theirs lies
   at least 128 bytes from the start; under the default header and under `-XX:+UseCompactObjectHeaders`. Array-backed
-  per-participant slots use strides of 32 `int`s or 16 `long`s, slot `i` at `(i + 1) × stride`, with one extra stride at
-  the end, so no slot shares a line with the array header or with the object after the array. Every array of a per-chunk
-  buffer keeps its last 128 bytes unwritten (capacity checks stop short of them), so buffers of chunks run at the same
-  time never share a written line, wherever a collector places them.
+  per-participant slots use strides of 32 `int`s or 16 `long`s, slot `i` at `(i + 1) × stride`, with one extra stride
+  at the end, so no slot shares a line with the array header or with the object after the array. Every array of a
+  per-chunk buffer keeps its last 128 bytes unwritten (capacity checks stop short of them), so buffers of chunks run at
+  the same time never share a written line, wherever a collector places them.
 
 ## Usage examples
 

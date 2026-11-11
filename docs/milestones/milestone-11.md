@@ -77,7 +77,8 @@
   classes; `GeneratedSystem` gains leading padding; the world's change counter moves to a padded holder.
 - **`ecs-tests`**: end-to-end tests with workers, sequential-equivalence tests, failure and lifecycle tests, the
   exact zero-allocation test extended to workers.
-- **`ecs-benchmarks`**: `ParallelScalingBenchmark`, `FalseSharingBenchmark`, padded hand-written parallel baselines, with unpadded variants.
+- **`ecs-benchmarks`**: `ParallelScalingBenchmark`, `FalseSharingBenchmark`, padded hand-written parallel baselines,
+  with unpadded variants.
 - POMs: no new runtime dependency (only `java.util.concurrent`). Test scope in `ecs` and `ecs-benchmarks`:
   `org.openjdk.jol:jol-core`, for the field-offset test (not managed by the parent; version from the Versions plugin).
   The JDK exposes field offsets only through `sun.misc.Unsafe.objectFieldOffset`, deprecated for removal, whose
@@ -89,7 +90,10 @@
   fields (arrays keep their strides, which are part of the data layout, not padding classes); the default build is
   unchanged, the profile changes no parent setting, and its artifact is never installed or published (the plan
   fixes the mechanism: the profile builds into its own output directory, from which the benchmark run takes the
-  `ecs` jar). JOL plays no part in it: it is a test dependency, absent from every benchmark run.
+  `ecs` jar). JOL plays no part in it: it is a test dependency, absent from every benchmark run. Neither touches
+  user-facing code (owner's condition at the Phase 2 milestones gate): the padding classes are package-private or
+  internal, the public API and the generated sources are identical in both builds, and only tests and benchmarks use
+  JOL and the profile.
 
 ## API sketch
 

@@ -94,8 +94,8 @@
 
 - `ecs-processor`: reads `@Changed`/`@Added` (methods and `Query` parameters) into the aspect and the declared
   access; extends the impossible-aspect check; generates the `storeChanged` static of each data descriptor, the
-  comparing `write` and the `stamp` member of each typed store, the `begin()` and `stamp` calls in `run`, and the loop
-  bodies by the rule above; adds the checks below.
+  comparing `write` and the `stamp` member of each typed store, the `begin()`, `stamp` and windowed `Queries.begin`
+  calls in `run`, and the loop bodies by the rule above; adds the checks below.
 - `ecs`: the annotations; the counter, stamp columns, latest stamps, tracking set and clamp in the world's internal
   storage; `begin()`/`since()` in `GeneratedSystem`; `Aspect.changed`/`added`; change filters and passes in `Query`;
   the SPI additions below.
@@ -144,10 +144,27 @@ public void raiseLatestStamp(int componentId, int stamp);
 protected final int begin();                      // since := last start; advance; record and return the start
 protected final int since();                      // valid after begin(): the last start, or the first-run threshold
 
+// SystemInfo (Milestones 1 to 5) gains, from constants of the generated class (binary names; engine build enables
+// tracking for every component they list):
+public List<String> changed();                    // the method's @Changed list (OR), empty when absent
+public List<String> added();                      // its @Added list, likewise; the two lists AND
+
+public interface EngineContext {                  // Milestones 1 to 6, plus: a Query parameter with change filters
+    Query query(MemberInfo member, String[] all, String[] none, String[] any, String[] changed, String[] added);
+}
+public final class Queries {                      // Milestone 3, plus:
+    public static void begin(Query query, int since, int start);   // a filtered Query parameter: the member's window
+}
+
 // Generated, per data component:
 // $Position$$Component: public static boolean storeChanged(Position p, float[] x, float[] y, int row);
 // $Position$$Store:     public void stamp(int start);   // called by generated run() only; not on Store<C>
 ```
+
+A `@Changed`/`@Added` `Query` parameter is created through the six-array `query` (the parameter's `@Changed` and
+`@Added` lists, empty when absent); its generated system calls `Queries.begin(query, since(), start)` after
+`begin()` instead of Milestone 3's `begin(query)`, so `count()`, `contains()` and cursors use the system's window
+for the whole run. Milestone 8 hands an observer's filtered `Query` parameters the batch's window the same way.
 
 Generated `run` of `Movement.move` (both bodies, since it writes `Position`; simplified):
 
@@ -229,7 +246,7 @@ public final class Broadphase {
 A change filter on a `Query` parameter:
 
 ```java
-public final class Targeting {
+public final class Hunting {
     private final Position other = new Position();
 
     @Update
@@ -287,7 +304,8 @@ compilation):
 - a read-only system without change filters compiles to the stamp-free body only and no `begin()` call, its class
   identical to Milestone 6's; an unfiltered system with a writable component to both bodies; a `@Changed` system to
   the stamping body only; an interval system calls `begin()` after its accumulator check; each `Store` parameter is
-  stamped after `begin()`;
+  stamped after `begin()`; a `@Changed`/`@Added` `Query` parameter is created through the six-array `query` with its
+  lists and begun with `Queries.begin(query, since(), start)` after `begin()`, even in a system that writes nothing;
 - `storeChanged` and the comparing `Store.write` are generated for every field kind (the eight primitives, enums,
   references); all output compiles without warnings;
 - compile errors, each with its message on the offending element or attribute: `@Changed`/`@Added` naming a class
@@ -348,8 +366,9 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-`ChangeDetectionBenchmark` in `ecs-benchmarks`, each case with the flyweight-structured and the idiomatic hand-written
-baselines over the same arrays (the flyweight baseline doing the same comparisons and stamping by hand):
+Milestone 1's harness rules apply. `ChangeDetectionBenchmark` in `ecs-benchmarks`, each case with the
+flyweight-structured and the idiomatic hand-written baselines over the same arrays (the flyweight baseline doing the
+same comparisons and stamping by hand):
 
 - `writeTracked`: 100k and 1M entities with `Position` and `Velocity`; `move` writes `Position`, tracked because a
   `@Changed(Position)` system exists in a group that is not ticked: ≥ 0.90 of the flyweight baseline.
@@ -366,8 +385,8 @@ baselines over the same arrays (the flyweight baseline doing the same comparison
 - `changedNone`: with nothing changed since its last run, the `@Changed` reader's tick over 1M entities in 64 tables
   is at least 50 times faster than an unfiltered reader of the same entities.
 - `writeTracked` reaches at least 0.80 of the same `move` with `Position` untracked (the cost of tracking), and the
-  Milestone 1 per-entity iteration benchmark keeps its ratio to the flyweight baseline within 2 % (stamp-free body
-  plus one `begin()` per run).
+  Milestone 1 per-entity iteration benchmark (stamp-free body plus one `begin()` per run) passes Milestone 1's
+  non-regression rule against the build before this milestone.
 
 The ratio to the idiomatic baseline is reported for every case. `gc.alloc.rate.norm` < 0.01 B/op per tick in steady
 state for every case. The exact zero-allocation test in `ecs-tests` is extended with stamping write-backs,

@@ -19,8 +19,8 @@
   an intentionally empty one (vision §7.1).
 - **Several engines**: one injector per engine, several in one process, ticked from different loop threads, sharing
   no mutable state (vision §7.18 "Several engines").
-- **`hasSystem` for optional features**: loop code that ticks a system of an optional feature tests
-  `engine.hasSystem(host, method)` first (vision §7.18, §7.1).
+- **`hasSystem` with conditional hosts**: Milestone 5's `engine.hasSystem(host, method)` tested against hosts that an
+  inject condition or a filter removes, the pattern loop code uses for an optional feature (vision §7.18, §7.1).
 - **`ecs-testing`**: a test engine builder over `Injector.builder()` and AssertJ assertions on worlds and entities
   (vision §5, §7.17).
 
@@ -37,15 +37,16 @@
 
 ## Modules
 
-- **`ecs-processor`**: computes the layout hash of every component (64-bit FNV-1a over a canonical string of the tag
-  and relation flags and, per field in declaration order, its name, kind, type binary name and `@EntityRef` flag) and
-  emits it as the descriptor's `LAYOUT_HASH` constant; gives every contribution the host's class literal, one
-  `MemberInfo` per system and observer (with the group, for a phase system the group its `@PhaseAnnotation` names),
-  and one `LayoutUse` per (member, component) pair, reading `LAYOUT_HASH` from descriptors compiled earlier
-  (`VariableElement.getConstantValue()`) and computing it for components of the same compilation; guards each member's
-  instantiation in the factory method with `context.builds(method)`; copies every host annotation meta-annotated
-  `@ConditioningAnnotation` (by qualified name) onto the contribution with gaia's `Annotation.of(AnnotationMirror)`.
-  Generated classes declare no static field other than `static final` primitive or `String` constants.
+- **`ecs-processor`**: computes the layout hash of every component (64-bit FNV-1a over a canonical string of the
+  tag and relation flags and, per field in declaration order, its name, kind, type binary name and `@EntityRef`
+  flag) and emits it as the descriptor's `LAYOUT_HASH` constant; gives every contribution the host's class literal,
+  its members' `SystemInfo` and `ObserverInfo` as `members()` (each `SystemInfo` with its group's class literal,
+  for a phase system the group its `@PhaseAnnotation` names), and one `LayoutUse` per (member, component) pair,
+  reading `LAYOUT_HASH` from descriptors compiled earlier (`VariableElement.getConstantValue()`) and computing
+  it for components of the same compilation; guards each member's instantiation in the factory method with
+  `context.builds(method)`; copies every host annotation meta-annotated `@ConditioningAnnotation` (by qualified
+  name) onto the contribution with gaia's `Annotation.of(AnnotationMirror)`. Generated classes declare no static
+  field other than `static final` primitive or `String` constants.
 - **`ecs`**: the SPI additions below; at engine build, filters and the layout check before any member is instantiated,
   then `requireGroups`; `EngineConfig.hostFilter`, `groupFilter`, `requireGroups`; the module descriptor (below). The
   factory registration chosen in Milestone 1 (`register-factories` or by hand) is kept; this milestone verifies it on
@@ -105,13 +106,14 @@ public abstract class ComponentDescriptor {      // plus:
     public abstract long layoutHash();            // returns the generated LAYOUT_HASH
 }
 
-public record MemberInfo(String method, boolean observer, @Nullable Class<? extends Annotation> group) {}
-                                                 // group: null for a standalone system or an observer
+public final class SystemInfo {                  // Milestones 1 to 11, plus; its constructor takes it too:
+    public @Nullable Class<? extends Annotation> groupType();  // the group's class literal (a phase system: the
+}                                                 // group its phase names); null for a standalone system
 public record LayoutUse(String method, String component, long layoutHash) {}   // binary name, hash compiled against
 
 public abstract class SystemContribution {       // Milestones 1, 6 and 8, plus (all read before any create):
     public abstract Class<?> hostType();
-    public abstract List<MemberInfo> members();   // every system and observer, declaration order
+    public abstract List<MemberInfo> members();   // every SystemInfo and ObserverInfo, declaration order
     public abstract List<LayoutUse> layouts();
 }
 
@@ -119,6 +121,12 @@ public interface EngineContext {                 // plus:
     boolean builds(String method);                // false for a member excluded by a filter: not instantiated
 }
 ```
+
+`members()` returns the very `SystemInfo` and `ObserverInfo` instances (Milestone 1's `MemberInfo` and its two
+subclasses) that `create` and `observers` later pass to the generated classes: the contribution builds them in its
+constructor. The group filter reads `groupType()` of each `SystemInfo`; an `ObserverInfo` has no group and passes
+the host filter only. Method names are unique across a class's systems and observers (Milestone 8), so `builds` and
+`LayoutUse` identify a member by its method name alone.
 
 Engine build, per contribution: the host filter on `hostType()` (an excluded host's contribution is never asked to
 create anything, and its value uses are ignored); the group filter on each grouped member; for each built member, its
@@ -299,7 +307,8 @@ void moveAppliesVelocity() {
 - **Milestone 6**: value descriptors, `SystemContribution.values()`, the provider checks that filters and conditions
   can trigger.
 - **Milestone 7**: `@Changed`/`@Added` uses recorded.
-- **Milestone 8**: observers, filtered by host and carrying recorded hashes; their creation in the factory method.
+- **Milestone 8**: observers and their `ObserverInfo`, filtered by host and carrying recorded hashes; their creation
+  in the factory method; method names unique across a class's systems and observers.
 - **Milestone 9**: `RelationStore<C>` uses recorded, the relation flag in the hash.
 - **Milestone 11**: worker threads (several engines each with workers; `TestEngine.close()` stops them).
 - **Milestone 12**: the isolated-compilation harness of `ecs-tests`.
@@ -332,13 +341,14 @@ server) cannot differ, and tests that vary properties race when run concurrently
 ## Test requirements
 
 **Processor tests** (gaia-processing-testing): `LAYOUT_HASH` equal for identical layouts in different compilations
-and different for each single change (field added, removed, renamed, reordered, retyped, `@EntityRef` toggled, tag to
-data, `@Relation` toggled); contributions list every member with its group (a phase system with the phase's group,
-`null` for standalone systems and observers) and one `LayoutUse` per component a member uses (parameters,
-`@Nullable`, aspects, `Store`, `RelationStore`, `Query`, `@Changed`/`@Added`, observed components); a component from
-an earlier compilation is recorded with its descriptor's constant; each member's instantiation is guarded by
-`builds`; conditioning annotations, with their values, are copied onto `$Host$$Systems`, others are not; generated
-classes declare only `static final` primitive or `String` static fields. This milestone adds no compile error.
+and different for each single change (field added, removed, renamed, reordered, retyped, `@EntityRef` toggled,
+tag to data, `@Relation` toggled); contributions list every member's `SystemInfo` or `ObserverInfo`, each
+`SystemInfo` with its `groupType()` (a phase system with the phase's group, `null` for a standalone system) and
+one `LayoutUse` per component a member uses (parameters, `@Nullable`, aspects, `Store`, `RelationStore`, `Query`,
+`@Changed`/`@Added`, observed components); a component from an earlier compilation is recorded with its descriptor's
+constant; each member's instantiation is guarded by `builds`; conditioning annotations, with their values, are
+copied onto `$Host$$Systems`, others are not; generated classes declare only `static final` primitive or `String`
+static fields. This milestone adds no compile error.
 
 **Runtime unit tests** (`ecs`):
 
@@ -395,8 +405,8 @@ churn); allocated bytes of both loop threads and all workers over 2 000 further 
 
 Layout checks and filters run at engine build, and `ecs-testing` is test code: no tick path changes.
 
-- Every earlier benchmark still meets its thresholds; Milestone 1's `IterationBenchmark` scores at least 0.98 × its
-  result before this milestone on the same machine.
+- Every earlier benchmark still meets its thresholds; Milestone 1's `IterationBenchmark` passes Milestone 1's
+  non-regression rule against the build before this milestone.
 - `SeveralEnginesBenchmark`: an abstract class with `library`, `flyweightBaseline` and `idiomaticBaseline` over a
   `Scope.Thread` state holding one engine (its own injector) of 100k entities in one table running Milestone 1's
   `move`, and the baselines over arrays of their own; two subclasses, `OneThread` (`@Threads(1)`) and `TwoThreads`

@@ -223,7 +223,7 @@ Compile errors, reported on the offending element:
 @PhaseAnnotation(group = Update.class, after = Render.class)   // Render is another group, not a phase of Update
 @Retention(RetentionPolicy.SOURCE)                             // and SOURCE retention hides it from other modules
 @Target(ElementType.METHOD)
-public @interface Broken {}
+public @interface MisplacedPhase {}
 
 public final class Mistakes {
     @Update void tick() {}
@@ -342,8 +342,8 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-Benchmarks in `ecs-benchmarks`; ratios against the flyweight-structured hand-written baseline, the idiomatic-baseline
-ratio reported with JVM, CPU and core count:
+Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `library` / `flyweightBaseline`;
+`library` / `idiomaticBaseline` reported:
 
 - `NoEntitySystemBenchmark`: a group of 64 no-entity systems, each incrementing a host counter, one tick per op.
   Flyweight baseline: an array of 64 hand-written final subclasses of an abstract class called in order. Idiomatic

@@ -21,5 +21,20 @@ prerequisites from gaia/inject, test requirements and acceptance criteria. The d
 | 13 | [Modularity and testing support](milestone-13.md) | modularity | separate-compilation checks, module path, `EngineConfig` filters, required non-empty groups, several engines, `ecs-testing` |
 
 Every milestone keeps steady-state zero allocation on the hot path and states its own throughput criteria against
-the flyweight-structured baseline ([benchmark-criteria](../decisions/benchmark-criteria.md)). If the Milestone 1
-spike selects accessor interfaces over flyweights, later milestones are updated before their plans are written.
+the flyweight-structured baseline ([benchmark-criteria](../decisions/benchmark-criteria.md)), under Milestone 1's
+harness rules (noise, non-regression and vectorizing-hardware reporting included). If the Milestone 1 spike selects
+accessor interfaces over flyweights, Milestones 1–3 are revised at the spike's gate and Milestones 4–13 before their
+plans are written.
+
+Milestone 1 is the largest: besides the path processor → generated system → `tick`, it carries every column kind,
+index retirement, the spike on two machines and six library benchmarks. Each is a foundation that every later
+milestone generates or measures against, and splitting them off would leave the first gate unable to judge the
+generated loop's speed over real component shapes.
+
+Example types keep one meaning across the documents: a component or host named in two milestones is the same
+declaration, which a later milestone may show using its own features (a phase instead of `@Simulation`, more
+parameters) but never gives another meaning; Milestone 12's evolved `Health` is that component as the game's code
+changed after a save, as its text says.
+
+Prerequisites from gaia and inject: one, per-injector condition properties in inject (Milestone 13, with its
+workaround); gaia candidates that are not prerequisites are noted in Milestone 1 (a primitive `int` map).

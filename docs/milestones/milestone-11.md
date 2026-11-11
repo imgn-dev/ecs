@@ -105,7 +105,7 @@ public record SystemAccess(List<String> reads, List<String> writes,   // keys by
                            boolean groupParallel,                     // the group's parallel declaration
                            boolean parallel) {}                       // @Parallel
 
-public final class SystemInfo {   // Milestones 1 to 5; its constructor takes this too, from generated constants
+public final class SystemInfo {   // Milestones 1 to 7; its constructor takes this too, from generated constants
     public SystemAccess access(); // read once at engine build; value access is added by the engine (Milestone 6)
 }
 
@@ -237,6 +237,9 @@ Resources for state the engine cannot see, and a no-entity system that is not ex
 public final class Scoring {
     private final ScoreBoard board;
 
+    @Inject
+    public Scoring(ScoreBoard board) { this.board = board; }
+
     @Update
     @Writes(ScoreBoard.class)
     void score(@Read Health health, @EntityId long entity) { board.recordAlive(entity); }
@@ -245,19 +248,27 @@ public final class Scoring {
 public final class ScorePublishing {           // another host: only the declarations relate it to Scoring
     private final ScoreBoard board;
 
+    @Inject
+    public ScorePublishing(ScoreBoard board) { this.board = board; }
+
     @Update
-    @Reads(ScoreBoard.class)                   // declared access: no longer exclusive; ordered after score
-    void publish() { board.publishTotal(); }   // (write/read conflict), concurrent with move and age
+    @After(Scoring.class)                      // the order; without it the tie-break puts publish first
+    @Reads(ScoreBoard.class)                   // declared access: no longer exclusive; the write/read conflict
+    void publish() { board.publishTotal(); }   // keeps it after score, concurrent with move and age
 }
 ```
+
+A conflict never reorders systems: its edge follows the defined order (vision §7.9, §7.11), whose tie-break is the
+host binary name, and `…ScorePublishing` sorts before `…Scoring`. The `@After` constraint is what places `publish`
+after `score`; the conflict only stops the two from overlapping.
 
 A system split across the workers, recording into its chunk's buffer:
 
 ```java
-public final class Decay {               // thread-safe for this method: no host state is written
+public final class Bleeding {            // thread-safe for this method: no host state is written
     @Update
     @Parallel
-    void decay(Health health, @EntityId long entity, Commands commands) {
+    void bleed(Health health, @EntityId long entity, Commands commands) {
         health.points--;
         if (health.points <= 0) {
             commands.destroy(entity);    // applied at the flush, in chunk order: same result as sequential
@@ -430,9 +441,8 @@ unless stated:
 - `breakEven`: `parallelLight` at 1k, 10k and 100k entities: reported, the smallest count where `S_e(4) > 1`.
 
 **Sequential paths unchanged**: with no `ThreadFactory`, Milestone 1's per-entity iteration benchmark and every
-earlier milestone's benchmark still meet their own thresholds. Milestone 1's per-entity iteration benchmark is also
-run against the build before this milestone in one session, forks of the two builds alternating (three each):
-ratio after / before ≥ 0.95.
+earlier milestone's benchmark still meet their own thresholds, and Milestone 1's per-entity iteration benchmark passes
+Milestone 1's non-regression rule against the build before this milestone.
 
 **`FalseSharingBenchmark`**: workloads `parallelLight` at 1M entities and `independentLight` (`independentSystems`
 with a light body: one field store per entity), at every gated P from 4. Variants: `asBuilt` (engine built and

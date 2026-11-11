@@ -273,8 +273,8 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-Benchmarks in `ecs-benchmarks`; ratios against the flyweight-structured hand-written baseline, the idiomatic-baseline
-ratio reported with JVM, CPU and core count:
+Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `library` / `flyweightBaseline`;
+`library` / `idiomaticBaseline` reported:
 
 - `ActivationBenchmark`: a group of 32 per-entity systems over 10k and 100k entities, with 0, 16 and 32 systems
   inactive. Baseline: the hand-written loops behind one `boolean` check per system. Gate: ≥ 0.95 at each size with 0

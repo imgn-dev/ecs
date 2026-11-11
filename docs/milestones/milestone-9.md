@@ -294,9 +294,10 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-`RelationshipBenchmark` in `ecs-benchmarks`; the flyweight-structured baseline implements the same intrusive lists
-and operations by hand over the same arrays, the idiomatic baseline without flyweights. Forests with `Local`,
-`Global` and `ChildOf`: 100k entities as 100 roots with fan-out 8, and 1M entities as 1,000 roots with fan-out 8.
+Milestone 1's harness rules apply. `RelationshipBenchmark` in `ecs-benchmarks`; the flyweight-structured baseline
+implements the same intrusive lists and operations by hand over the same arrays, the idiomatic baseline without
+flyweights. Forests with `Local`, `Global` and `ChildOf`: 100k entities as 100 roots with fan-out 8, and 1M entities
+as 1,000 roots with fan-out 8.
 
 - `walk`: the `propagate` system above over the whole forest, at 100k and 1M: ≥ 0.90 of the flyweight baseline.
 - `iterateWithRelation`: the Milestone 1 per-entity benchmark over the 100k and 1M forests with `@Read ChildOf` as

@@ -227,8 +227,9 @@ public final class Sprites {
 }
 ```
 
-The value lives in a typed slot owned by the engine, a final class per kind (`FloatValue` with a `float` field, likewise
-for every primitive type, and `ObjectValue<T>` for references), so neither the provider nor the consumers box it.
+The value lives in a typed slot held by the value's descriptor (an inject singleton), a final class per kind
+(`FloatValue` with a `float` field, likewise for every primitive type, and `ObjectValue<T>` for references), so neither
+the provider nor the consumers box it.
 
 **Parameters are resolved by type, except the delta and the entity handle, which are annotated**
 ([parameter-annotations](decisions/parameter-annotations.md)):
@@ -961,7 +962,7 @@ A `Template` is an immutable blueprint built at setup from component values, pos
 ```java
 var goblin = world.template()
         .with(position)                 // values copied in (references shallowly)
-        .with(new Health(30))
+        .with(health)                   // a Health whose points were set to 30
         .tag(Enemy.class)
         .build();
 var archer = goblin.derive().with(new Bow(5)).build();
@@ -1142,9 +1143,9 @@ declaration, a provider and a consumer.
 5. **Two baselines per benchmark** ([benchmark-criteria](decisions/benchmark-criteria.md)): an idiomatic hand-written
    SoA loop over the same arrays (which C2 may vectorize), and a hand-written loop with the same flyweight structure.
    Acceptance ratios are set against the flyweight baseline, which isolates what the library adds; the ratio to the
-   idiomatic loop is reported as the cost of plain classes, separately for vectorizing and non-vectorizing hardware
-   when they differ. Parallel features add a scaling benchmark (speed-up per worker count). Absolute numbers are
-   reported at every code review with the JVM, CPU and core count.
+   idiomatic loop is reported as the cost of plain classes, separately for vectorizing hardware (x86-64 with AVX2 or
+   wider) whenever such a machine is measured. Parallel features add a scaling benchmark (speed-up per worker count).
+   Absolute numbers are reported at every code review with the JVM, CPU and core count.
 6. **Setup may be slow.** Engine build, wiring, table creation, first transitions and query creation may allocate and
    compute; the first ticks warm caches.
 7. **No preview or incubator features** (section 2).
@@ -1164,7 +1165,8 @@ Published versions used: parent `2026-11-01`, gaia `0.1.2`, inject `0.1.1` (late
   `EngineConfig`), `@Singleton`, `@ExposeAs`, `@PreDestroy`, conditions, `Injector.builder()` overrides, and
   inject-processor processing the sources ecs-processor generates in a later round.
 
-**Prerequisites.** None known. Milestone documents record any they discover, with the missing feature, the reason,
+**Prerequisites.** None blocking. Milestone documents record what they discover (Milestone 13: inject has no
+per-injector condition properties, worked around with `EngineConfig` filters), with the missing feature, the reason,
 the proposed API and the workaround. Optional later improvement, not needed: once gaia releases its byte readers and
 writers (in its sources after 0.1.2), serialization could use them instead of `java.io.DataInput`/`DataOutput`.
 

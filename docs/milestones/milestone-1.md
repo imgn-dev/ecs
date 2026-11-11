@@ -114,8 +114,8 @@ public abstract class ComponentDescriptor {
     public abstract Object newInstance();                               // defaults: new C()
     public abstract void copyIn(Object value, Table table, int row);    // World.add; checked cast inside
     public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
-    // Milestone 12 adds serialized(), serializedFields(), enumConstants(column), writeColumns and readColumns;
-    // Milestone 13 adds layoutHash()
+    // Milestone 2 adds newStore(...); Milestone 12 serialized(), serializedFields(), enumConstants(column),
+    // writeColumns and readColumns; Milestone 13 layoutHash()
 }
 public enum ColumnKind { BOOLEAN, BYTE, SHORT, CHAR, INT, LONG, FLOAT, DOUBLE, REFERENCE }
 public final class Table {
@@ -124,23 +124,34 @@ public final class Table {
     public float[] floats(int column); /* ints, longs, doubles, booleans, bytes, shorts, chars */
     public Object[] references(int column);        // the typed array (String[], Layer[]); generated code casts it
 }
-public final class SystemInfo {                     // immutable class, not a record: later milestones extend it
+public abstract sealed class MemberInfo permits SystemInfo {   // Milestone 8 adds ObserverInfo to the permits
+    MemberInfo(String host, String method, int declarationIndex);  // binary names; immutable
+    public final String host(); public final String method(); public final int declarationIndex();
+}
+public final class SystemInfo extends MemberInfo {  // immutable class, not a record: later milestones extend it
     public SystemInfo(String host, String method, int declarationIndex, String group, String... components);
-}                                                   // binary names throughout; Milestone 2 adds the @Flush flag
+}   // Milestone 2 adds the @Flush flag; 3 the aspect; 4 phase, interval, constraints; 5 a nullable group;
+    // 7 the change filters; 11 the access; 13 the group's class literal
 public abstract class GeneratedSystem {
     protected GeneratedSystem(SystemInfo info);     // Milestone 5: (SystemInfo info, Object host), plus host()
     protected Table[] tables; protected int tableCount;  // read by run()
     public final void addTable(Table table);        // engine only: appends a matched table, growing the array
     public abstract void run(float delta);
-    // Milestone 7 adds begin() and since()
+    // Milestone 7 adds begin() and since(); Milestone 11 leading padding, openNode, prepareChunks, the chunk run
+    // and newWorkerInstance
 }
 public abstract class SystemContribution {          // Milestone 6 adds values()
     public abstract GeneratedSystem[] create(EngineContext context);
     // Milestone 8 adds observers(context); Milestone 13 adds hostType(), members() and layouts()
 }
-public interface EngineContext { int componentId(String binaryName); World world(); }  // Milestone 6: value(String);
-                                                                                     // Milestone 13: builds(method)
+public interface EngineContext { int componentId(String binaryName); World world(); }
+    // Milestone 2 adds stores() and commands(MemberInfo); 3 query(MemberInfo, ...); 6 value(String);
+    // 7 the change-filtered query(MemberInfo, ...); 13 builds(method)
 ```
+
+`MemberInfo` is the common metadata of a host's members: its systems here, its observers from Milestone 8. Every SPI
+call that hands a member its own state (its command buffer, its queries) takes a `MemberInfo`, so observers obtain
+them exactly as systems do. Its constructor is package-private and the class sealed: only the SPI subclasses it.
 
 The runtime creates every reference column through `newReferenceColumn`, so its runtime type is the field's type and
 the cast in generated code holds; growth with `Arrays.copyOf` keeps that type.
@@ -207,7 +218,7 @@ public final class Movement {                // no @Inject constructor: inject's
     }
 }
 
-public final class Targeting {
+public final class TargetCleanup {
     @Simulation
     void forget(Target target, @EntityId long self, World world) {
         if (target.entity == self || !world.isAlive(target.entity)) {
@@ -234,7 +245,7 @@ try (var injector = Injector.create()) {
         world.add(entity, velocity);
     }
     while (running) {
-        simulation.tick(delta);              // Movement.move, then Targeting.forget (host binary name order)
+        simulation.tick(delta);              // Movement.move, then TargetCleanup.forget (binary names)
         world.destroy(expired);              // between ticks: immediate, the index is recycled
     }
 }
@@ -286,8 +297,11 @@ inject-processor 0.1.1 has `PlanStage` default factories and depends on gaia-pro
 
 **Missing.** None blocking. gaia-core 0.1.2 has no primitive-keyed map; table transitions need an allocation-free
 `int`-to-`int` map, written in `be.imgn.ecs.internal` (open addressing). The class-to-id lookup uses a `ClassValue`
-per `World`, allocation-free once computed. Primitive maps would serve other projects too: a candidate for
-`be.imgn.gaia.core.collect`, not a prerequisite.
+per `World`, allocation-free once computed. Primitive maps would serve other projects too: a candidate for gaia,
+not a prerequisite. Proposed API: `be.imgn.gaia.core.collect.IntIntMap` (mutable, open addressing, no boxing) with
+`int get(int key)` (`NoSuchElementException` when absent), `int getOrDefault(int key, int defaultValue)`,
+`void put(int key, int value)` and `int size()`; the ecs-internal class has this shape, so adopting the gaia one
+later is a rename.
 
 ## Test requirements
 
@@ -365,6 +379,15 @@ decides. Every library benchmark has `gc.alloc.rate.norm` < 0.01 B/op under `-pr
 development machine; results from other machines are reported without a gate. Results are reported with JVM, CPU, core
 count and OS.
 
+- **Vectorizing hardware** (vision §8.5): whenever an x86-64 machine with AVX2 or wider is measured (the spike's,
+  when available), every benchmark's `library` / `idiomaticBaseline` ratio is reported for it separately from the
+  aarch64 one, at every milestone's code review; a run is never skipped because the two ratios happen to agree.
+- **Noise rule**: scores taken in different sessions drift by several percent (heat, turbo), so a gate comparing two
+  builds, or two sessions, is never finer than 0.95, and is measured only by the non-regression protocol below.
+- **Non-regression**: a benchmark that must not regress against the build before a milestone runs both builds in one
+  session on the gating machine, their forks alternating (three each); gate: after / before ≥ 0.95, with the ratio
+  error and the rerun rule above. Every milestone that states a non-regression gate uses this rule.
+
 **Spike** (`spike.ComponentModelSpike`, methods `flyweight`, `accessor`, `idiomatic`). The accessor shape: the
 component is an interface (`float x(); void x(float x);`), implemented by a final cursor class holding the column
 arrays and a `row` field, set per table and per row before the host call. Workloads, each at 10k, 100k and 1M entities
@@ -397,7 +420,8 @@ accessors most; each result states JVM, CPU, core count, OS and any virtualizati
 it is adopted. If they differ, a result is inconclusive, or no x86-64 machine is available (the record then says that
 case is unmeasured), the numbers go to the owner at a gate. Ratios to `idiomatic` are reported for both shapes. If
 flyweights win, the milestone continues and the numbers are part of its code review; if accessors win, the vision, the
-records and Milestones 1–3 are revised, and the work stops at a gate before any code generation.
+records and Milestones 1–3 are revised at the spike's gate, where the work stops before any code generation, and
+Milestones 4–13 (several hard-code flyweight shapes) are revised before their plans are written.
 
 **Library benchmarks** (thresholds: `library` / `flyweightBaseline`; `library` / `idiomaticBaseline` reported):
 

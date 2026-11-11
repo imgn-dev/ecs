@@ -116,8 +116,8 @@ public final class StoreSupport {                    // one per world, shared by
 }
 public interface EngineContext {                     // Milestone 1 methods, plus:
     StoreSupport stores();
-    Commands commands(SystemInfo system);            // the system's buffer, applied in system order
-}
+    Commands commands(MemberInfo member);            // the member's buffer: a system's applied in system order
+}                                                    // (an observer's, Milestone 8, in observer order)
 public abstract class ComponentDescriptor {          // Milestone 1 methods, plus:
     public abstract Store<?> newStore(StoreSupport support, int componentId);  // world-owned, for world.store
 }
@@ -170,8 +170,9 @@ public final class Enemy {}           // no instance fields: a tag
 public record Frozen() {}             // an empty record is a tag too
 ```
 
-Structural changes during a tick, with a provisional handle used again in the same buffer. `Decay` runs first (host
-binary name order); with points spread over 1–100 and reset to 100, 1 % of the entities respawn every tick:
+Structural changes during a tick, with a provisional handle used again in the same buffer. `Decay` runs before
+`Respawn` (host binary name order); with points spread over 1–100 and reset to 100, 1 % of the entities respawn every
+tick:
 
 ```java
 public final class Decay {
@@ -257,8 +258,9 @@ public final class Doubtful {
 ## Dependencies
 
 - **Milestone 1**: descriptors with static `load`/`store` and defaults, archetype tables and cached transitions, entity
-  records and handles, `World`, generated systems and contributions with `SystemInfo` and `EngineContext`, groups and
-  their defined order, `tick` with its re-entrancy and failure rules, the JMH harness and `ZeroAllocationTest`.
+  records and handles, `World`, generated systems and contributions with `MemberInfo`, `SystemInfo` and
+  `EngineContext`, groups and their defined order, `tick` with its re-entrancy and failure rules, the JMH harness and
+  `ZeroAllocationTest`.
 
 ## Prerequisites from gaia and inject
 

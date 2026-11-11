@@ -21,10 +21,17 @@
 - **Generated observer classes and contributions** (§4.1): one final `$Host$$method$$Observer extends
   GeneratedObserver` per observer method, with its flyweights, stores, command buffer and query pools as fields,
   and one batch entry point; the host's `$Host$$Systems` contribution creates them next to its systems, so a host may
-  define only observers. From Milestone 13, the factory creates each observer only when `context.builds(method)`
-  holds, and the contribution's `members()` lists it as a `MemberInfo` with `observer = true`. Two observer methods
-  of one class must have different names, since their generated classes would clash; a system and an observer may
-  share a name (`$$System` and `$$Observer` classes differ).
+  define only observers. Each observer is described by an `ObserverInfo`, the second subclass of Milestone 1's
+  `MemberInfo`, and its generated class obtains its state through the calls systems use: its command buffer from
+  `context.commands(info)`, its `Query` parameters from `context.query(info, ...)` (Milestone 7's form when filtered
+  by change), its stores from `context.stores()`, its value slots from `context.value(...)`. From Milestone 13, the
+  factory creates each observer only when `context.builds(method)` holds, and the contribution's `members()` lists
+  its `ObserverInfo`.
+- **Unique member names** (§3.2 "a class and a method name identify one system"): method names are unique across all
+  members of a class, systems and observers alike, extending Milestone 4's check (and Milestone 5's for standalone
+  systems); a system and an observer, or two observers, sharing a name are a compile error. A method name therefore
+  identifies one member of its host wherever the SPI names members by method: `builds(method)` and `LayoutUse.method`
+  (Milestone 13), `ValueUse.method` (Milestone 6).
 - **Rounds** (§7.8 *Semantics*): a round applies one buffer, one `World` structural call between ticks, or one
   immediate structural `Store` call between ticks (`add(entity, value)`, `add(entity)`, `remove(entity)`, on any
   store instance), in record order, then dispatches that round's events.
@@ -58,9 +65,11 @@
   throw `IllegalStateException`: structural `World` calls; the immediate structural `Store` calls, on parameter stores
   and `world.store` stores alike (Milestone 2's `checkStructural`); `SystemGroup.tick` and `SystemHandle.tick`;
   `world.commands()`; and a handle's `activate()`/`deactivate()` (observers toggle systems through
-  `commands.activate`/`deactivate`, applied as a further round). It is one observer-depth counter of the world,
-  checked off the hot path; Milestone 10 adds `world.template()` and `world.spawn` to these calls, and Milestone 12
-  the snapshot calls.
+  `commands.activate`/`deactivate`, applied as a further round); and the setup calls `world.query`, `world.store`
+  and `World.trim()`, so no observer builds a query (which may allocate stamp columns, Milestone 7) or reshapes
+  tables while rounds are being applied: an observer takes `Query` and `Store` parameters instead. It is one
+  observer-depth counter of the world, checked off the hot path; Milestone 10 adds `world.template()` and
+  `world.spawn` to these calls, Milestone 11 `Engine.close()`, and Milestone 12 the snapshot calls.
 - **Failures** (§4.3): an observer that throws stops the flush; rounds already applied stay applied, the rest of the
   flush (pending events, remaining buffers, observer buffers) is discarded, the in-tick state and the observer guard
   are reset, and the first throwable is rethrown to the caller (from `tick`, or from the `World` or `Store` call
@@ -93,7 +102,7 @@
   interception check; adds the checks below.
 - `ecs`: the annotations; rounds, event recording, side buffers, batch resolution, dispatch and passes in the flush
   and in `World` and `Store` calls; the observer guard; failure handling; `GeneratedObserver`, `ObserverInfo`,
-  `ObserverEvent`, `EventBatch` and the `SystemContribution` addition in the SPI.
+  `ObserverEvent`, `EventBatch`, the `SystemContribution` addition and `MemberInfo`'s second permit in the SPI.
 - `ecs-tests`: end-to-end observer tests; the exact zero-allocation test extended.
 - `ecs-benchmarks`: `ObserverBenchmark`.
 - `ecs-testing`: unchanged. No POM changes.
@@ -130,11 +139,15 @@ public abstract class SystemContribution {
 
 public enum ObserverEvent { ADD, REMOVE, CREATE, DESTROY }
 
-public final class ObserverInfo {                       // immutable; binary names throughout
+public abstract sealed class MemberInfo permits SystemInfo, ObserverInfo { ... }   // Milestone 1's, one more permit
+
+public final class ObserverInfo extends MemberInfo {    // immutable; binary names throughout
     public ObserverInfo(String host, String method, int declarationIndex, ObserverEvent event,
                         @Nullable String observed, String[] all, String[] none, String[] any,
                         String[] changed, String[] added, String[] captured);
 }
+// EngineContext is unchanged: commands(MemberInfo) and query(MemberInfo, ...) (Milestones 2, 3 and 7) take an
+// ObserverInfo as they take a SystemInfo; the engine applies observer buffers in observer order, keyed by it.
 
 public abstract class GeneratedObserver {
     protected GeneratedObserver(ObserverInfo info, Object host);
@@ -250,6 +263,7 @@ public final class Audio {
 
 public final class Freeze {
     private final Provider<Engine> engine;               // the engine depends on hosts (Milestone 5)
+    private @Nullable SystemHandle<Movement> move;
 
     @Inject
     public Freeze(Provider<Engine> engine) {
@@ -258,7 +272,9 @@ public final class Freeze {
 
     @OnAdd(Frozen.class)
     void freeze(Commands commands) {
-        var move = engine.get().system(Movement.class, "move");
+        if (move == null) {
+            move = engine.get().system(Movement.class, "move");   // first batch only: a lookup allocates a view
+        }
         commands.deactivate(move);                       // move.deactivate() here would throw
     }
 }
@@ -271,16 +287,19 @@ update.tick(updateDelta);              // during the tick: observers run at each
 ## Dependencies
 
 - Milestone 1: hosts, contributions and their factory, generated classes, flyweights and descriptors, the
-  interception check.
+  interception check, `MemberInfo`.
 - Milestone 2: `Commands`, flushes, the overwrite rule, tags, typed stores and their immediate structural calls with
-  `checkStructural`, provisional handles, failure semantics, `World` calls between ticks.
+  `checkStructural`, provisional handles, failure semantics, `World` calls between ticks, `commands(MemberInfo)`.
 - Milestone 3: aspect annotations and bit-set matching (reused for observer filters), `@Nullable` components,
-  `Query` parameters and their per-call pool reset, `world.commands()` applied at the last cursor close.
-- Milestone 4: `@Flush` barriers (flush points), the binary-name and declaration-index order.
+  `Query` parameters, `query(MemberInfo, ...)` and the per-call pool reset, `world.commands()` applied at the last
+  cursor close.
+- Milestone 4: `@Flush` barriers (flush points), the binary-name and declaration-index order, the unique-name check
+  extended here to observers.
 - Milestone 5: a system's own tick and its flush; handles and `commands.activate`/`deactivate`, the latter usable
   from observers.
 - Milestone 6: value slots, `ValueUse` and the consumer checks, extended to observers.
-- Milestone 7: stamps, the counter, `begin()` and change windows, extended to observer batches.
+- Milestone 7: stamps, the counter, `begin()` and change windows, extended to observer batches; the change-filtered
+  `query` and the windowed `Queries.begin`.
 
 ## Prerequisites from gaia and inject
 
@@ -299,7 +318,8 @@ Processor tests (gaia-processing-testing):
   observers); `@Delta`; a non-`void` observer; `@OnAdd`/`@OnRemove` with no component parameter and no `value`;
   `value` naming a non-component; the observed component as a `@Nullable` parameter; `value` naming a component that
   is also a `@Nullable` parameter; a component parameter without `@Read` in `@OnRemove`/`@OnDestroy`; an impossible
-  filter (observed component also excluded); two observer methods of one class with the same name; an intercepting
+  filter (observed component also excluded); two observer methods of one class with the same name; an observer and a
+  system of one class with the same name (in either declaration order, and with a standalone system); an intercepting
   annotation on an observer method, and on the class of a host with only observers, using the same real inject
   intercepting annotation as Milestone 1's test.
 
@@ -324,7 +344,11 @@ End-to-end tests (`ecs-tests`):
   throws; `commands.activate`/`deactivate` from an observer applied as a further round;
 - the observer guard, each case between ticks and during a tick: structural `World` calls, immediate structural
   calls on a parameter `Store` and on a `world.store` store, `SystemGroup.tick`, `SystemHandle.tick`,
-  `world.commands()`, and a handle's `activate()`/`deactivate()` all throw `IllegalStateException`;
+  `world.commands()`, a handle's `activate()`/`deactivate()`, `world.query`, `world.store` and `World.trim()` all
+  throw `IllegalStateException`;
+- observers obtain buffers and queries through `MemberInfo`: an observer's `Commands`, `Query` (change-filtered
+  included, with the batch's window) and `Store` parameters work as a system's, and observer buffers flush in
+  observer order;
 - an observer throwing mid-flush, during a cascade pass, and between ticks: earlier rounds applied, the rest
   discarded, the call rethrows, the world and engine work normally afterwards;
 - one `dispatch` call per observer per round and event, whatever the entity count;
@@ -341,12 +365,12 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-`ObserverBenchmark` in `ecs-benchmarks`. Workload: 100k entities with `Position` and `Health`; each tick, a system
-destroys 1 % of them and creates 1 % (create, add `Position` and `Health`) through `Commands`; observers
-`@OnAdd void scale(Health)` (writes back) and `@OnDestroy void died(@Read Position, @EntityId long)`. The
-flyweight-structured baseline applies the same operations to the same arrays by hand, captures `Position` into a side
-array, and calls the same user methods with flyweights in loops; the idiomatic baseline does the same without
-flyweights.
+Milestone 1's harness rules apply. `ObserverBenchmark` in `ecs-benchmarks`. Workload: 100k entities with `Position`
+and `Health`; each tick, a system destroys 1 % of them and creates 1 % (create, add `Position` and `Health`) through
+`Commands`; observers `@OnAdd void scale(Health)` (writes back) and `@OnDestroy void died(@Read Position, @EntityId
+long)`. The flyweight-structured baseline applies the same operations to the same arrays by hand, captures `Position`
+into a side array, and calls the same user methods with flyweights in loops; the idiomatic baseline does the same
+without flyweights.
 
 - `churnObserved`: ≥ 0.80 of the flyweight baseline.
 - `churnUnobserved`: the same churn with observers present only for components it never touches reaches ≥ 0.97 of

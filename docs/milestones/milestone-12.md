@@ -64,6 +64,11 @@ public interface World {
 public final class SnapshotFormatException extends IOException { ... }  // bad header, type change, unknown constant
 ```
 
+`writeSnapshot` only reads the world, which Milestone 3 allows under an open cursor, yet it throws there too: the
+records of a pending `world.commands()` are applied when the last cursor closes, so a snapshot taken under a cursor
+would capture a state the loop code is in the middle of changing. Writing after the cursors close keeps every
+snapshot a state between two complete sets of changes.
+
 SPI additions (`be.imgn.ecs.spi`), implemented by the generated `$Position$$Component`:
 
 ```java
@@ -171,14 +176,14 @@ public final class Health {
 }
 
 @Component
-public final class Sprite {
+public final class SpriteTexture {
     public String atlasKey;           // serialized
     public transient Texture texture; // not serialized: default (null) after a load, resolved again by a system
 }
 
 @Component(serialized = false)
-public final class PhysicsBody {
-    public Body body;                 // engine-side object, rebuilt after loading
+public final class PhysicsHandle {
+    public RigidBody body;            // physics-engine object, rebuilt after loading
 }
 ```
 
@@ -239,8 +244,8 @@ public final class Textures {
     }
 
     @Update
-    @Added(Sprite.class)
-    void resolve(Sprite sprite) {
+    @Added(SpriteTexture.class)
+    void resolve(SpriteTexture sprite) {
         sprite.texture = cache.get(sprite.atlasKey);
     }
 }
@@ -282,6 +287,7 @@ long entity = world.spawn(loaded);
 - **Milestone 1**: component descriptors, archetype tables, entity records, `World` between ticks.
 - **Milestone 2**: tags, structural `World` calls rejected during a tick, the add-overwrite rule, `World.trim()`.
 - **Milestone 3**: open cursors freezing the structure (loads throw while one is open).
+- **Milestone 4**: the shipped `@Update`/`@Render` groups of the examples and end-to-end tests (`Textures.resolve`).
 - **Milestone 6**: provided values, for the test that they are absent from snapshots.
 - **Milestone 7**: stamps for loaded rows, table latest stamps.
 - **Milestone 8**: rounds and observer dispatch between ticks; observers' commands as further rounds; observer

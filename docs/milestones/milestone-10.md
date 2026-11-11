@@ -49,11 +49,15 @@
     values before `world.spawn` returns; the recipe's immediate `positions.add` then overwrites in place, stamps
     `changed` and fires no event. Code whose add observers must see per-spawn values between ticks records the spawn
     and its adds into `world.commands()` under an open cursor, or runs in a system.
-- **Spawns and relationships** (§7.10, Milestone 9): each relationship component of the template links the new
-  entity into its target's list. `with` rejects a relationship value whose target is provisional or not alive at that
-  moment (`0L` included) with `IllegalArgumentException`, since a provisional handle is invalid past its flush and a
-  dead target can never become alive again. The target may die after `build()`, so each spawn checks it again (one
-  generation compare per relationship component of the template):
+- **Entity references in template values** (§7.3 *Provisional handles*, Milestone 9): `with` applies Milestone 9's
+  rule for values outside buffers to every `@EntityRef` field of the value, relationship or not: a provisional
+  handle throws `IllegalArgumentException`. Template rows are in no flush, so a provisional handle copied in would
+  never be remapped and would reach every spawned row. A plain `@EntityRef` field may hold a dead handle or `0L`, as
+  in `world.add`.
+- **Spawns and relationships** (§7.10, Milestone 9): each relationship component of the template links the new entity
+  into its target's list. `with` also rejects a relationship value whose target is not alive at that moment (`0L`
+  included) with `IllegalArgumentException`, since a dead target can never become alive again. The target may die
+  after `build()`, so each spawn checks it again (one generation compare per relationship component of the template):
   - `world.spawn` with a dead target throws `IllegalArgumentException` before any change: no entity, no event;
   - at a flush, Milestone 9's rule for an add with a dead target applies to the spawned row, in the same round:
     `REMOVE` drops the relationship (the row is inserted, then moved through the cached transition to the table
@@ -92,8 +96,9 @@ public final class Template {                      // immutable; no public const
 
     public interface Builder {
         Builder with(Object component);            // copies the fields in; replaces a value already present;
-                                                   // a tag instance adds the tag; IAE: not a component, or a
-                                                   // relationship whose target is provisional or not alive
+                                                   // a tag instance adds the tag; IAE: not a component, a
+                                                   // provisional handle in any @EntityRef field, or a
+                                                   // relationship whose target is not alive
         Builder tag(Class<?> tag);                 // IAE: a data component (use with) or not a component
         Template build();                          // ISE while a cursor opened between ticks is open
     }
@@ -116,6 +121,14 @@ public final class Commands {                      // Milestone 2's class, plus:
 Building templates at setup, one derived from another:
 
 ```java
+@Component
+public final class Bow {
+    public int damage;
+
+    public Bow() {}                       // required: defaults and descriptors use it (§3.2)
+    public Bow(int damage) { this.damage = damage; }
+}
+
 var health = new Health();
 health.points = 30;
 var goblin = world.template()
@@ -232,8 +245,9 @@ Runtime unit tests (`ecs`):
   spawns an entity with no component;
 - argument checks: a tag instance through `with` adds the tag; a data component (a relationship included) through
   `tag`, a non-component
-  class or value, a provisional handle or a dead target (`0L` included) in a relationship value, a template of
-  another world all throw `IllegalArgumentException`;
+  class or value, a provisional handle in a plain `@EntityRef` field (Milestone 9's `Owner`) and in a relationship
+  value, a dead target (`0L` included) in a relationship value, a template of another world all throw
+  `IllegalArgumentException`; a dead handle or `0L` in a plain `@EntityRef` field is accepted;
 - state checks: `world.template()` during a tick and from an observer, `build()` while a cursor is open, all throwing
   `IllegalStateException`.
 

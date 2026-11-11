@@ -36,11 +36,11 @@ All of vision §7.19 and [provided-values](../decisions/provided-values.md):
   a provision is one field store and a read one field load (vision §7.19 "Initial value", "Storage").
 - **Scope**: values are transient, not change-tracked, observed or serialized (vision §7.19 "Scope").
 
-**Refinement of the vision's slot creation.** The vision (§4.2 step 1, §7.19 "Storage") has the engine create the
-slots. Here each slot is a final field of its value descriptor, which inject creates as a `@Singleton` of the engine's
-injector, during engine build; since one injector holds one engine (§7.18), each engine still has exactly one slot per
-value. The reason: the descriptor's final class knows the slot's exact type (`ObjectValue<Camera>`), so neither the
-runtime nor generated code needs an unchecked cast to hand out a typed slot.
+**Why slots live in value descriptors** (vision §4.2 step 1, §7.19 "Storage"). Each slot is a final field of its
+value descriptor, which inject creates as a `@Singleton` of the engine's injector during engine build; since one
+injector holds one engine (§7.18), each engine has exactly one slot per value. The descriptor's final class knows the
+slot's exact type (`ObjectValue<Camera>`), so neither the runtime nor generated code needs an unchecked cast to hand
+out a typed slot.
 
 ## Non-goals
 
@@ -130,7 +130,8 @@ public final class $ActiveCamera$$Value extends ValueDescriptor {
 ```
 
 - Contributions override `values()` with one `ValueUse` per provided or consumed value of each system (and, from
-  Milestone 8, of each observer: `method` may name an observer method, for the same type check). Their factory
+  Milestone 8, of each observer: `method` may name an observer method, for the same type check; Milestone 8 makes
+  method names unique across a class's systems and observers, so `method` names one member). Their factory
   obtains a slot with a checked cast to the descriptor's final class,
   `(($ActiveCamera$$Value) context.value("com.example.ActiveCamera")).slot()`; engine build has already compared the
   kinds and types, so the cast and the `slot()` call cannot fail on a stale class (a `float` value recompiled as `int`
@@ -222,7 +223,10 @@ while (running) {
 
 - Milestone 1: generated system classes, contributions and their factories, `EngineContext`, `ColumnKind`, engine
   build, `@Read` and the parameter checks this milestone extends.
-- Milestone 3: jspecify `@Nullable` on parameters (here also on value parameters and provider return types).
+- Milestone 2: `Commands` and `Store` (types a value annotation may not name), the flushes the end-to-end groups
+  run with.
+- Milestone 3: jspecify `@Nullable` on parameters (here also on value parameters and provider return types); `Query`,
+  another type a value annotation may not name.
 - Milestone 4: no-entity and interval systems (providers are no-entity systems), the defined-order algorithm and phase
   nodes that provider edges join, compile-time and engine-build cycle reporting, and the retention check pattern this
   milestone applies to value annotations.
@@ -302,8 +306,8 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-Benchmarks in `ecs-benchmarks`; ratios against the flyweight-structured hand-written baseline, the idiomatic-baseline
-ratio reported with JVM, CPU and core count:
+Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `library` / `flyweightBaseline`;
+`library` / `idiomaticBaseline` reported:
 
 - `ProvidedValueBenchmark`: the vision's `Interpolation`/`Sprites` pair, a `@PreRender` float provider and a `@Render`
   per-entity consumer (`Sprite`, `@Read Position`, `@Read Previous`) over 10k, 100k and 1M entities. Baseline: the

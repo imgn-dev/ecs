@@ -123,7 +123,12 @@ public final class Queries {
     public static void end(Query query);              // after it: unusable, pool reset (one int store)
 }
 public interface EngineContext {                      // Milestone 2 methods, plus:
-    Query query(SystemInfo system, String[] all, String[] none, String[] any);  // a Query parameter
+    Query query(MemberInfo member, String[] all, String[] none, String[] any);  // a Query parameter
+}
+public final class SystemInfo {                       // Milestone 2's class; its constructor takes these too,
+    public List<String> all();                        // from constants of the generated class: the method's
+    public List<String> none();                       // aspect, binary names (components and @With in all)
+    public List<String> any();
 }
 ```
 
@@ -133,7 +138,8 @@ after that. The open-cursor count changes once per opening and once per return, 
 called. Recording into `world.commands()` while no cursor is open throws `IllegalStateException`; the buffer is
 applied, as one flush in record order, when the open-cursor count drops to zero. Pooled cursors inside systems do not
 freeze anything (the tick already does). A `Query`, `world.query(...)` and `world.commands()` obtained from `World`
-throw during a tick, so does `next()` on a dedicated cursor of a world query.
+throw during a tick, so does `next()` on a dedicated cursor of a world query. From Milestone 8, `world.query(...)` and
+`world.commands()` also throw when called from an observer, between ticks too (as do `world.store` and `trim`).
 
 **Generated:** system classes gain aspect constants (binary names of `all`, `none`, `any`), one `boolean` per
 `@Nullable` component set per table, the null-or-flyweight argument, and `Queries.begin`/`end` around each user call
@@ -345,8 +351,8 @@ Harness rules of Milestone 1. Ratios are `library` / `flyweightBaseline`; `libra
   selection) through `world.commands()`, applied at close, so the world's size stays constant. Flyweight baseline:
   the same scan over the same arrays, the same table moves (swap-remove and append) applied after the scan as in
   `CommandsBenchmark`. Threshold ≥ 0.70.
-- **Non-regression**: Milestone 2's `WorldChurnBenchmark` and `CommandsBenchmark`, rerun with this milestone's
-  open-cursor checks, each ≥ 0.95 of its Milestone 2 score on the same machine.
+- **Non-regression**: Milestone 2's `WorldChurnBenchmark` and `CommandsBenchmark`, with this milestone's
+  open-cursor checks, against the build before it: Milestone 1's non-regression rule (after / before ≥ 0.95).
 
 All benchmarks: `gc.alloc.rate.norm` < 0.01 B/op. Building queries (`world.query`, query parameters at engine build)
 is setup: no throughput criterion.

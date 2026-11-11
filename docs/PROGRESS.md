@@ -4,7 +4,8 @@
 (build scaffolding) and 2 (spike) are done. The owner's direction: components are whatever the user wants (fields,
 accessors, or both); the docs may guide towards the faster accessors but never force them; the only restriction is
 that the type is not `final`. The proposal: [component-shapes](decisions/component-shapes.md) (status proposed).
-The vision and milestones are as approved (an unapproved accessor-only revision was reverted).
+`vision.md` is restored to the text the owner approved (`main`). The milestones still carry Phase 2 details that
+conflict with it; they await the owner's decision, item by item, and the vision is not edited meanwhile.
 
 - Spike report: [benchmarks/milestone-1-spike.md](benchmarks/milestone-1-spike.md); implementation notes:
   [plans/milestone-1-notes.md](plans/milestone-1-notes.md)

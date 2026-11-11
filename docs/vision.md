@@ -107,9 +107,8 @@ public final class Enemy {}        // no fields: a tag
 public record Frozen() {}          // an empty record is a tag too
 ```
 
-Fields must be non-private and non-final, of a primitive, enum or reference type (parameterized ones such as
-`List<Item>` included). Serialized components accept only primitives, `String`, enums and entity references (section
-7.14). The class extends `Object` directly and needs an accessible no-argument
+Fields must be non-private and non-final, of a primitive, enum or reference type. Serialized components accept only
+primitives, `String`, enums and entity references (section 7.14). The class needs an accessible no-argument
 constructor, which also gives a new component its default values. Values are copied field by field everywhere
 (`world.add`, templates, commands), so reference fields are copied shallowly.
 
@@ -228,9 +227,8 @@ public final class Sprites {
 }
 ```
 
-The value lives in a typed slot held by the value's descriptor (an inject singleton), a final class per kind
-(`FloatValue` with a `float` field, likewise for every primitive type, and `ObjectValue<T>` for references), so neither
-the provider nor the consumers box it.
+The value lives in a typed slot owned by the engine, a final class per kind (`FloatValue` with a `float` field, likewise
+for every primitive type, and `ObjectValue<T>` for references), so neither the provider nor the consumers box it.
 
 **Parameters are resolved by type, except the delta and the entity handle, which are annotated**
 ([parameter-annotations](decisions/parameter-annotations.md)):
@@ -375,14 +373,11 @@ Like inject's processor, it claims no annotation.
   - *Value parameters*: the slot (a `FloatValue`, say, a final class) handed to the constructor; its field is read
     once per run into a local. *Providers*: the returned value stored into the slot's field.
   - *`@Parallel` systems*: a `run(table, fromRow, toRow)` entry point; the engine creates one instance of the system
-    class per worker, each with its own flyweights and stores, and one command buffer per chunk.
+    class per worker, each with its own flyweights, stores and command buffer.
 - **Observer class**, one per observer method: batch methods over the entities an event affects (section 7.8).
-- **Contribution** (`$Movement$$Systems`, public final, in the host's package): an `@Inject` constructor taking a
-  `Provider` of the host, `@IntoSet(SystemContribution.class)`, and a factory method that creates the host's system
-  and observer classes with `new` given the engine's component ids, so the engine never uses reflection. The factory
-  method obtains the host once, when the first of its members passes the engine's filters (section 7.18), and shares
-  it among them, so a host whose members are all filtered out is never created; its dependencies must still be bound,
-  because inject checks every binding when the injector is created. The host's conditioning
+- **Contribution** (`$Movement$$Systems`, public final, in the host's package): an `@Inject` constructor taking the
+  host, `@IntoSet(SystemContribution.class)`, and a factory method that creates the host's system and observer
+  classes with `new` given the engine's component ids, so the engine never uses reflection. The host's conditioning
   annotations (such as `@ConditionalOnProperty`) are copied onto it, so a host absent from the graph takes its systems
   with it.
 
@@ -403,26 +398,24 @@ class, a method carrying two group or phase annotations or one of them with `@St
 7.9), ordering and phase cycles within the compilation, value annotations (section 7.19), writes that `@Parallel` makes
 unsafe (section 7.11), and inject interception: an intercepting annotation on a system method, or on its class (whose
 class-level sweep would intercept the system methods), is an error, because interception allocates per call. The
-meta-annotations `@GroupingAnnotation`, `@PhaseAnnotation`, `@ValueAnnotation` and `@AspectAnnotation`, and
-`@Standalone`, are retained in class files, so the processor recognizes groups, phases, values, aspects and standalone
-systems declared in other modules, including the systems an ordering constraint names. A standalone system uses the same
-generated system class as a grouped one.
+meta-annotations `@GroupingAnnotation`, `@PhaseAnnotation`, `@ValueAnnotation` and `@Aspect`, and `@Standalone`, are
+retained in class files, so the processor recognizes groups, phases, values, aspects and standalone systems declared in
+other modules, including the systems an ordering constraint names. A standalone system uses the same generated system
+class as a grouped one.
 
 ### 4.2 Engine build
 
-`World` and `Engine` are `@Singleton` beans of the `ecs` runtime with `@Inject` constructors (the implementation classes
-`@ExposeAs` their interfaces). `World` depends only on the set of component descriptors and `EngineConfig`: building it
-assigns each component an `int` id, in a deterministic order (by binary name), and builds the layouts, the stores and
-the empty-table root. Hosts may inject `World` directly. `Engine` depends on `World`, the sets of `SystemContribution`s,
-phase descriptors and value descriptors, and `EngineConfig`; hosts that need it inject `Provider<Engine>`, since it
-depends on them. Its `@PreDestroy` method stops the workers when the injector closes; `Engine.close()` does the same.
-`EngineConfig` is a `@Default` binding that users override with `Injector.builder().bind(...)`, and the component,
-contribution and value-descriptor sets have `@Default` empty providers, so an application with no systems, components or
-provided values still builds (the phase set needs none: `ecs` always contributes its shipped phases). Building the
-engine:
+`World` and `Engine` are `@Singleton` beans of the `ecs` runtime with `@Inject` constructors (the implementation
+classes `@ExposeAs` their interfaces). `World` depends only on the set of component descriptors and `EngineConfig`:
+building it assigns each component an `int` id, in a deterministic order (by binary name), and builds the layouts,
+the stores and the empty-table root. Hosts may inject `World` directly. `Engine` depends on `World`, the set of
+`SystemContribution`s and `EngineConfig`; hosts that need it inject `Provider<Engine>`, since it depends on them. Its
+`@PreDestroy` method stops the workers when the injector closes; `Engine.close()` does the same. `EngineConfig` is a
+`@Default` binding that users override with `Injector.builder().bind(...)`, and the two sets have `@Default` empty
+providers, so an application with no systems or no components still builds. Building the engine:
 
-1. merges the phase and value descriptors, rejecting phase cycles and checking value types; each value's slot is a
-   field of its descriptor, a `@Singleton` bean created by inject during engine build (section 7.19);
+1. merges the phase and value descriptors, rejecting phase cycles and checking value types; creates one slot per
+   value (section 7.19);
 2. calls each contribution's factory method, given the component ids and the value slots, to create the system and
    observer instances;
 3. indexes every system by host class and method name, for handles (section 7.1); checks one provider per value and
@@ -485,13 +478,16 @@ stores keep C2 from vectorizing the loop. That is the price of plain classes
 ([flyweight-components](decisions/flyweight-components.md), section 10).
 
 **Failures.** If a system or observer throws, the tick stops starting systems; workers catch the `Throwable` into a
-preallocated slot and still leave the tick they joined, so nothing hangs. The command buffers recorded since the last
-flush are discarded (component values already written stay written, and anything an earlier `@Flush` applied stays
-applied; the structure is always consistent). If an observer throws during a flush (or between ticks), the rounds
-already applied stay applied and the rest of the flush is discarded, the in-tick state is reset, and the first throwable
-is rethrown on the loop thread with the others suppressed. Calling `tick` from inside a tick (a system or observer
-ticking a group or a single system) throws `IllegalStateException`, as does calling `tick` while a query cursor opened
-between ticks is still open.
+preallocated slot and still arrive at the barrier, so nothing hangs. The command buffers recorded since the last flush
+are
+discarded (component values already written stay written, and anything an earlier `@Flush` applied stays applied; the
+structure is always consistent). If an observer throws during a flush (or between ticks), the rounds already applied
+stay applied and the rest of
+the flush is discarded, the in-tick state is reset, and the first throwable is rethrown on the loop thread with
+the others
+suppressed. Calling `tick` from inside a tick (a system or observer ticking a group or a single system) throws
+`IllegalStateException`,
+as does calling `tick` while a query cursor opened between ticks is still open.
 
 ## 5. Module structure
 
@@ -628,16 +624,15 @@ The rule: while anything iterates, the world's structure is frozen, and structur
   dispatch.
 - **Provisional handles.** `commands.create()` returns a provisional handle: bit 63 set, then the buffer's id and a
   sequence number, so it is unique across the buffers of a flush and never equal to a real handle (real generations
-  stay below 2^31). It can be used, including as a value, in
-  any buffer of the same flush that is applied after the one that created it, or later in that same buffer; any
-  other use throws at the flush (one compare per handle): at the flush, provisional handles in `@EntityRef` columns of
+  stay below 2^31). It can be used in
+  any buffer of the same flush, including as a value: at the flush, provisional handles in `@EntityRef` columns of
   recorded values (such as `childOf.parent = commands.create()`) are remapped to the real handles, created in buffer
   order, so handles are deterministic even with workers. `Store` and `World` reject provisional handles (a one-bit
   test); keeping one past the flush is invalid.
 - **During a tick.** Tables neither gain nor lose rows, so no iteration can be corrupted. Systems record into their
-  own buffers (one per chunk for `@Parallel` systems). Buffers are applied at the end of the tick (of the group, or a
+  own buffers (one per worker for `@Parallel` systems). Buffers are applied at the end of the tick (of the group, or a
   system's own tick), in system
-  order, then in record order, chunk buffers in chunk order. A system annotated `@Flush` has everything recorded so
+  order, then in record order, worker buffers in chunk order. A system annotated `@Flush` has everything recorded so
   far applied right after it, as a barrier in the schedule. A structural call on `World` during a tick throws
   `IllegalStateException`.
 - **Between ticks.** `World` changes are immediate, except while a query cursor is open (section 7.5): then structural
@@ -646,8 +641,7 @@ The rule: while anything iterates, the world's structure is frozen, and structur
 - **Values.** Writing component values (`positions.write(entity, position)`) is not structural and is immediate; it
   counts as write access for scheduling. In a system, writing the current entity's component through a store while
   the same component is a writable parameter is overwritten by the parameter's write-back; that is documented, and
-  the processor emits a note (never a warning, which would fail builds under `-Werror`) when a system has both a
-  writable `C` parameter and a writable `Store<C>`.
+  the processor warns when a system has both a writable `C` parameter and a writable `Store<C>`.
 
 ### 7.4 Aspect definitions for entity filtering
 
@@ -662,11 +656,10 @@ system contribute to `all` (except `@Nullable` ones); method annotations add the
 void hurt(Health health) { ... }
 ```
 
-Reusable aspects are annotations marked `@AspectAnnotation` (not `@Aspect`, which would clash with the `Aspect` value
-type of `world.query`, [aspect-annotation-name](decisions/aspect-annotation-name.md)):
+Reusable aspects are annotations marked `@Aspect`:
 
 ```java
-@AspectAnnotation(with = Enemy.class, without = {Frozen.class, Dead.class})
+@Aspect(with = Enemy.class, without = {Frozen.class, Dead.class})
 @Target({ElementType.METHOD, ElementType.PARAMETER})
 public @interface ActiveEnemy {}
 
@@ -742,27 +735,19 @@ query can carry the same annotations.
 
 - **Stamps.** A tracked component has two `int[]` columns per table, `changed` and `added`, one stamp per row (per
   component, not per field), moved with the row.
-- **Counter.** The world's change counter advances when a system starts (atomically, so systems starting concurrently
-  get distinct values), at every flush, and at the end of every tick, of a group or of one system, completed or failed;
-  an observer batch advances it after its batch, even when the batch throws. A system's writes stamp the value it
-  started with; writes outside systems (between ticks, at flushes, by observers' flush) stamp the current value. Because
-  the counter advances at the end of every tick, a change made between ticks is always newer than the start of every
-  system that already ran.
-- **Seeing changes.** A system sees rows stamped after its previous start and before its current one
-  (`since < stamp < start`), so it never sees its own writes, even within a run. On its first run, it sees every
-  existing row as changed and added. A query built with `world.query` sees changes in passes: a pass starts when a
-  cursor opens while none of that query's cursors is open, and sees rows stamped after the previous pass started and
-  before this one; building the query advances the counter, so its first pass sees earlier writes. Within one
-  `@Changed({A, B})` or `@Added({A, B})`, an entity passes when any listed component changed (or was added), as with
-  `@WithAny`; separate annotations must all pass.
+- **Counter.** The world's change counter advances when a system starts (atomically, so systems starting
+  concurrently get distinct values), at every flush, and at the end of every tick, of a group or of one system.
+  A system's writes stamp the value it started with; writes outside systems (between ticks, at flushes, by observers'
+  flush) stamp the current value. Because the counter advances at the end of every tick, a change made between ticks
+  is always newer
+  than the start of every system that already ran.
+- **Seeing changes.** A system sees rows stamped after its previous start. On its first run, it sees every existing
+  row as changed and added.
 - **Who stamps.** A flyweight write-back stamps `changed` when a field's bits differ. Stores stamp the value they
-  carry: the engine gives each system and observer its own store instances, which carry its start value and write only
-  during its run (`IllegalStateException` otherwise; reads stay allowed), and `world.store(...)` returns stores that
-  stamp the current value, for code outside systems. Adds stamp `added` and `changed`.
+  carry: the engine gives each system (and each worker) its own store instances, which carry the system's start
+  value, and `world.store(...)` returns stores that stamp the current value. Adds stamp `added` and `changed`.
 - **Wrap-around.** Stamps are compared with wrap-around arithmetic. When the counter has advanced 2^30 steps since the
-  last clamp, the next single-threaded check point (the start of a `tick`, of a `world.query` pass, or of a
-  between-ticks round) first clamps stamps and the last-start values of systems, queries and observers older than 2^29
-  steps (a pass over the stamp
+  last clamp, the next `tick` first clamps stamps and last-start values older than 2^29 steps (a pass over the stamp
   columns, once every 2^30 steps, allocation-free), so an old stamp never reads as new.
 - **Cost.** Tracking is enabled for exactly the components that some system or query observes: at engine build for
   systems, and by a query built later when it is built (a setup-time operation that allocates the stamp columns; the
@@ -853,12 +838,11 @@ at engine build.
 
 **The defined order** is a topological sort of the group's constraint edges (explicit, phase and provider constraints)
 that, among the systems ready to run next, always picks the lowest (host binary name, declaration index); the graph's
-phase entry and exit nodes (section 7.11) carry no key and are released as soon as they are ready; a `@Flush` system is
-sorted by its own key like any system, and its barrier edges follow from the resulting order. Declaration order and
-class names are only this tie-break, so systems of different classes can interleave when constraints say so. There are
-no numeric priorities: numbers chosen independently in separately built modules collide and drift. A cycle is a compile
-error within one compilation and an engine-build error across modules, naming the cycle. Section 7.11 explains how
-parallel execution keeps the order's semantics.
+barrier nodes (section 7.11) carry no key and are released as soon as they are ready. Declaration order and class names
+are only this tie-break, so systems of different classes can interleave when constraints say so. There are no numeric
+priorities: numbers chosen independently in separately built modules collide and drift. A cycle is a compile error
+within one compilation and an engine-build error across modules, naming the cycle. Section 7.11 explains how parallel
+execution keeps the order's semantics.
 
 ### 7.10 Entity relationships
 
@@ -879,7 +863,7 @@ list threaded through per-entity `int[]` arrays (first source per target, next a
 are O(1) and churn allocates nothing. It applies the policy (`REMOVE` the relationship, `DESTROY_SOURCE`, or `NONE`)
 when a target is destroyed; whatever the policy, destroying a target unlinks its list, and `firstSource` checks the
 target's generation, so a recycled index never inherits old sources. The store of a relationship component is a
-`RelationStore<C>` (a system parameter, or `world.relationStore(C.class)` between ticks), which walks the index
+`RelationStore<C>`, which walks the index
 without cursors, so walks nest and recurse freely:
 
 ```java
@@ -897,10 +881,10 @@ pairs), which keeps relationships ordinary components in ordinary tables.
 
 ### 7.11 Parallelism
 
-**Access.** Each system declares its access from its signature: component parameters and `Store<C>` are writes unless
-`@Read`; aspect-only, `@Changed`, `@Added` and `Query` components are reads; `Commands` never conflicts (buffers are per
-system, and per chunk for `@Parallel` systems). State outside components (injected services) is invisible to the engine,
-so a system declares it as a resource: `@Reads(ScoreBoard.class)` or `@Writes(ScoreBoard.class)`, with any class as the
+**Access.** Each system declares its access from its signature: component parameters and `Store<C>` are writes
+unless `@Read`; aspect-only, `@Changed`, `@Added` and `Query` components are reads; `Commands` never conflicts
+(buffers are per system and per worker). State outside components (injected services) is invisible to the engine, so
+a system declares it as a resource: `@Reads(ScoreBoard.class)` or `@Writes(ScoreBoard.class)`, with any class as the
 resource key. A no-entity system is exclusive (it conflicts with every system) unless it declares its access with
 `@Reads`/`@Writes` on components or resources. Two systems of the same host always conflict, since they share host
 state. A provider writes its value and a consumer reads it, as a resource keyed by the value annotation; this implicit
@@ -924,27 +908,27 @@ every group and every `@Parallel` system on the loop thread. With it, every grou
 unless declared `@GroupingAnnotation(parallel = false)`, as the shipped `@Render` is; `EngineConfig.parallel(group,
 boolean)` overrides a declaration, for shipped groups especially.
 
-**Running the graph.** A parallel group runs its graph on the workers: each node has a predecessor count in an
-`AtomicIntegerArray`, reset each tick from a preallocated `int[]`; a system that finishes decrements its successors'
-counts, and the ones that reach zero go to the ready queue. Each node enters it once per tick, so the queue is an
-`AtomicIntegerArray` sized to the node count (systems and barrier nodes), with an atomic tail that producers claim slots
-from and an atomic head that workers advance only over published slots (spinning, then parking, while none is): no lock
-and no allocation. A counter of remaining nodes ends the tick, and a tick waits only for the workers that joined it
-(Milestone 11 specifies the protocol). An empty barrier node completes inline, on the thread that brought its count to
-zero, without passing through the queue. An inactive system, or an interval system that does not fire, completes at once
-and releases its successors. Other groups run the defined order, which is a topological order of the same graph, one
-system after the other on the loop thread. The contract: systems share mutable state only through components and
-declared resources. Under it, the result equals sequential execution in the defined order. Explicit constraints are
-edges even between systems that do not conflict, so they also order state the engine cannot see.
+**Running the graph.** A parallel group runs its graph on the workers: each
+node has a predecessor count in an `AtomicIntegerArray`, reset each tick from a preallocated `int[]`; a system that
+finishes decrements its successors' counts, and the ones that reach zero go to the ready queue. Each node enters it
+once per tick, so the queue is an `AtomicIntegerArray` sized to the node count (systems and barrier nodes), with an
+atomic tail that producers claim slots from and an atomic head that workers take from, waiting (spin, then park) on a
+slot not yet published: no lock and no allocation. An empty barrier node completes inline, on the thread that
+brought its count to zero, without passing through the queue. An inactive system, or an interval
+system that does not fire, completes at once and releases its successors. Other groups run the defined order, which is
+a topological order of the same graph, one system after the other on the loop thread. The contract: systems share
+mutable state only through components and declared resources. Under it, the result equals sequential execution in the
+defined order. Explicit constraints are edges even between systems that do not conflict, so they also order state the
+engine cannot see.
 
 **Inside a system.** A per-entity system annotated `@Parallel` has its matching rows split into chunks across the
-workers, in any group (opting a group in only concerns running different systems concurrently). The host method is then
-called concurrently, so the host must be thread-safe for that method; each worker uses its own instance of the generated
-system class, with its own flyweights and stores, and records into one command buffer per chunk. Chunks could touch the
-same other entities, so the processor rejects, on a `@Parallel` system, writable `Store` parameters and `@Read Store`
-parameters of components the system writes; writes to other entities go through `Commands`. Chunk boundaries are fixed
-per tick and command buffers are merged in chunk order, so the result is deterministic. Without worker threads, a
-`@Parallel` system runs on the loop thread in one chunk.
+workers, in any group (opting a group in only concerns running different systems concurrently). The host method is
+then called concurrently, so the host must be thread-safe for that method; each worker uses its own instance of the
+generated system class, with its own flyweights, stores and command buffer. Chunks could touch the same other
+entities, so the processor rejects, on a `@Parallel` system, writable `Store` parameters and `@Read Store`
+parameters of components the system writes; writes to other entities go through `Commands`. Chunk boundaries are
+fixed per tick and command buffers are merged in chunk order, so the result is deterministic.
+Without worker threads, a `@Parallel` system runs on the loop thread in one chunk.
 
 **False sharing.** Per-worker state is written for every entity, so it must not share cache lines between workers.
 Each worker allocates its system instances, flyweights and buffers itself, on its own thread, at engine build, so they
@@ -972,7 +956,7 @@ A `Template` is an immutable blueprint built at setup from component values, pos
 ```java
 var goblin = world.template()
         .with(position)                 // values copied in (references shallowly)
-        .with(health)                   // a Health whose points were set to 30
+        .with(new Health(30))
         .tag(Enemy.class)
         .build();
 var archer = goblin.derive().with(new Bow(5)).build();
@@ -1125,8 +1109,7 @@ declaration, a provider and a consumer.
 - **Initial value.** Until the first provision, the slot holds the type's default (`0`, `false`, `null`). A
   reference-typed parameter is non-null unless declared `@Nullable`, so a non-`@Nullable` consumer that runs before
   the first provision throws `IllegalStateException` (one check per run, not per entity).
-- **Storage.** One slot per value, held by the value's descriptor (a `@Singleton` bean) and created at engine build
-  (section 4.2): `FloatValue`, `IntValue` and
+- **Storage.** The engine owns one slot per value, created at engine build (section 4.2): `FloatValue`, `IntValue` and
   the other primitive kinds, or `ObjectValue<T>`, all final classes of `be.imgn.ecs.spi`. Generated systems receive
   their slots at construction, so a provision is one field store and a read one field load, monomorphic and without
   boxing; no `Provider<Float>` or other wrapper is involved. A reference value is stored as is, not copied.
@@ -1153,9 +1136,9 @@ declaration, a provider and a consumer.
 5. **Two baselines per benchmark** ([benchmark-criteria](decisions/benchmark-criteria.md)): an idiomatic hand-written
    SoA loop over the same arrays (which C2 may vectorize), and a hand-written loop with the same flyweight structure.
    Acceptance ratios are set against the flyweight baseline, which isolates what the library adds; the ratio to the
-   idiomatic loop is reported as the cost of plain classes, separately for vectorizing hardware (x86-64 with AVX2 or
-   wider) whenever such a machine is measured. Parallel features add a scaling benchmark (speed-up per worker count).
-   Absolute numbers are reported at every code review with the JVM, CPU and core count.
+   idiomatic loop is reported as the cost of plain classes, separately for vectorizing and non-vectorizing hardware
+   when they differ. Parallel features add a scaling benchmark (speed-up per worker count). Absolute numbers are
+   reported at every code review with the JVM, CPU and core count.
 6. **Setup may be slow.** Engine build, wiring, table creation, first transitions and query creation may allocate and
    compute; the first ticks warm caches.
 7. **No preview or incubator features** (section 2).
@@ -1167,16 +1150,14 @@ Published versions used: parent `2026-11-01`, gaia `0.1.2`, inject `0.1.1` (late
 **Used as they are.**
 
 - gaia-processing: `StepProcessor` and `Step` (rounds, deferral, meta-annotations for `@GroupingAnnotation` and
-  `@AspectAnnotation`), `AnnotationReader`, `Diagnostics`, the `source` code model with `JavaFile` and
-  `ClassName.generatedName`, `GeneratedSources`, `MoreElements`/`MoreTypes` (accessibility checks);
-  gaia-processing-testing for processor tests.
+  `@Aspect`), `AnnotationReader`, `Diagnostics`, the `source` code model with `JavaFile` and `ClassName.generatedName`,
+  `GeneratedSources`, `MoreElements`/`MoreTypes` (accessibility checks); gaia-processing-testing for processor tests.
 - gaia-core: `Preconditions` for input checks.
 - inject: `@Inject`, `@IntoSet` (contributions and descriptors), `@Provides` with `@Default` (empty sets,
   `EngineConfig`), `@Singleton`, `@ExposeAs`, `@PreDestroy`, conditions, `Injector.builder()` overrides, and
   inject-processor processing the sources ecs-processor generates in a later round.
 
-**Prerequisites.** None blocking. Milestone documents record what they discover (Milestone 13: inject has no
-per-injector condition properties, worked around with `EngineConfig` filters), with the missing feature, the reason,
+**Prerequisites.** None known. Milestone documents record any they discover, with the missing feature, the reason,
 the proposed API and the workaround. Optional later improvement, not needed: once gaia releases its byte readers and
 writers (in its sources after 0.1.2), serialization could use them instead of `java.io.DataInput`/`DataOutput`.
 
@@ -1231,17 +1212,13 @@ Choices that shape everything and are cheap to change only now:
      ecs-processor leave `@Inject`, `@Component` and the rest unclaimed, and javac's `processing` lint is fatal under
      `-Werror`.
    - *Visibility, an override.* Component fields are public and mutable by design, which Checkstyle's
-     `VisibilityModifier` rejects (test sources included). For `ChildOf` in `ecs`, the parent's documented hook suffices
-     and is not an override: `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`. For component classes in
-     the test sources of `ecs` and in the main and test sources of `ecs-tests` and `ecs-benchmarks` (two unpublished
-     modules), whose fields carry no annotation, the plan is a module-level suppressions file that restates the parent's
-     entries and adds `VisibilityModifier` for component source files only (by path pattern), as performance-driven code
-     (the flyweight model). It is needed only if the flyweight model wins point 1.
+     `VisibilityModifier` rejects (test sources included). For `ChildOf` in `ecs`, the parent's documented hook
+     suffices and is not an override: `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`. For component
+     classes in the test sources of `ecs`, `ecs-tests` and `ecs-benchmarks`, whose fields carry no annotation, the plan
+     is a module-level suppressions file that restates the parent's entries and adds `VisibilityModifier` for
+     component source files only (by path pattern), as performance-driven code (the flyweight model). It is needed
+     only if the flyweight model wins point 1.
    - *Generated code.* Everything ecs-processor generates compiles without warnings under the parent's
-     `-Xlint:all -Werror` with no raw casts and one kind of unchecked cast: the typed view of a reference column whose
-     field type is parameterized (`(List<Item>[]) column`, Java having no generic array creation), confined to a
-     private one-line helper annotated `@SuppressWarnings("unchecked")` in the generated class. It is sound because
-     only generated code stores into that column, from the typed field. Nothing in the public API or in user code
-     needs a suppression. `ecs-tests` compiles user code with those flags.
+     `-Xlint:all -Werror` (no raw or unchecked casts); `ecs-tests` compiles user code with those flags.
    - *Benchmarks.* The parent already excludes generated sources from Error Prone; any further exclusion JMH needs
      is verified in Milestone 1 and declared there with its reason.

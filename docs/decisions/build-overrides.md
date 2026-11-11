@@ -1,4 +1,4 @@
-# Two parent-setting overrides in the ecs POMs
+# Parent-setting overrides in the ecs POMs
 
 **Status:** accepted (approved by the owner at the vision gate)
 
@@ -24,6 +24,12 @@ inject-processor; component classes in tests and benchmarks have public mutable 
   `VisibilityModifier` for component source files only (by path pattern): test sources in `ecs`, main and test
   sources in the unpublished `ecs-tests` and `ecs-benchmarks` (widened by the owner at the Phase 2 milestones gate).
   Needed only if the flyweight model is chosen ([flyweight-components](flyweight-components.md)).
+- In `ecs` (approved by the owner at the Milestone 1 plan gate): `VisibilityModifier` suppressed for
+  `spi/GeneratedSystem.java` alone, whose `protected` fields `tables` and `tableCount` the generated `run` reads
+  (the parent sets `protectedAllowed=false`).
+- In `ecs-benchmarks` (same approval): `ParameterNumber` suppressed for main sources in packages named `spike` or
+  `baseline`, which hand-write the generated static `load`/`store` helpers, one parameter per column
+  (`load(Wide, 16 columns, row)` has 18).
 - `ChildOf` in `ecs` uses the parent's documented hook, `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`
   (not an override).
 

@@ -30,6 +30,6 @@ One line per design decision; each links to its record.
 - [templates](decisions/templates.md) — Templates are private one-row tables of their target archetype; per-spawn values by overwriting adds.
 - [serialization](decisions/serialization.md) — Binary snapshots with a field catalogue and generated codecs; load fires observers as one round.
 - [module-structure](decisions/module-structure.md) — `ecs-processor`, `ecs`, `ecs-testing`, plus unpublished `ecs-tests` and `ecs-benchmarks`.
-- [build-overrides](decisions/build-overrides.md) — `-Xlint:-processing` appended and a component-only `VisibilityModifier` suppression in the processor-using modules (approved by the owner).
+- [build-overrides](decisions/build-overrides.md) — `-Xlint:-processing` appended, a component-only `VisibilityModifier` suppression in the processor-using modules, `VisibilityModifier` for `GeneratedSystem` and `ParameterNumber` for hand-written load/store helpers in benchmarks (approved by the owner).
 - [benchmark-criteria](decisions/benchmark-criteria.md) — Throughput ratios against a flyweight-structured baseline (idiomatic baseline reported); allocation < 0.01 B/op plus an exact zero test; scaling benchmarks for parallelism.
 - [no-preview-features](decisions/no-preview-features.md) — No preview or incubator JDK features.

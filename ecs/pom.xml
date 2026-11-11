@@ -14,4 +14,34 @@
 
     <name>imgn ecs</name>
     <description>Runtime and public API of imgn ecs, an entity-component-system library for Java.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!-- inject-processor reads every annotation and claims none, so other processors still see them;
+                         javac's processing lint reports those as unclaimed (approved override, build-overrides). -->
+                    <compilerArgs combine.children="append">
+                        <arg>-Xlint:-processing</arg>
+                    </compilerArgs>
+                    <annotationProcessorPaths combine.children="append">
+                        <path>
+                            <groupId>be.imgn.inject</groupId>
+                            <artifactId>inject-processor</artifactId>
+                            <version>${inject.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

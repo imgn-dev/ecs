@@ -14,4 +14,103 @@
 
     <name>imgn ecs benchmarks</name>
     <description>JMH benchmarks of imgn ecs, with hand-written baselines (not published).</description>
+
+    <properties>
+        <!-- Arguments of exec:exec@jmh, for instance -Djmh.args="Iteration -prof gc". -->
+        <jmh.args></jmh.args>
+        <!-- Arguments of exec:exec@report: the benchmarks to run and the Markdown file to write. -->
+        <report.args></report.args>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.openjdk.jmh</groupId>
+            <artifactId>jmh-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
+
+        <!-- Only for the reactor order: ecs-processor is on the processor path below. -->
+        <dependency>
+            <groupId>be.imgn.ecs</groupId>
+            <artifactId>ecs-processor</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!-- inject-processor and ecs-processor read every annotation and claim none, so other processors
+                         still see them; javac's processing lint reports those as unclaimed (approved override,
+                         build-overrides). -->
+                    <compilerArgs combine.children="append">
+                        <arg>-Xlint:-processing</arg>
+                    </compilerArgs>
+                    <annotationProcessorPaths combine.children="append">
+                        <path>
+                            <groupId>be.imgn.ecs</groupId>
+                            <artifactId>ecs-processor</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>be.imgn.inject</groupId>
+                            <artifactId>inject-processor</artifactId>
+                            <version>${inject.version}</version>
+                        </path>
+                        <path>
+                            <groupId>org.openjdk.jmh</groupId>
+                            <artifactId>jmh-generator-annprocess</artifactId>
+                            <version>${jmh.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-checkstyle-plugin</artifactId>
+                <configuration>
+                    <!-- Replaces the parent's suppressions file; see the file for what it restates. -->
+                    <suppressionsLocation>${project.basedir}/checkstyle-suppressions.xml</suppressionsLocation>
+                </configuration>
+            </plugin>
+            <!-- exec:exec and not exec:java: JMH forks inherit java.class.path, which exec:java's class loader does
+                 not set. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>jmh</id>
+                        <configuration>
+                            <executable>${java.home}/bin/java</executable>
+                            <commandlineArgs>-classpath %classpath org.openjdk.jmh.Main ${jmh.args}</commandlineArgs>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <configuration>
+                            <executable>${java.home}/bin/java</executable>
+                            <commandlineArgs>-classpath %classpath be.imgn.ecs.benchmarks.report.BenchmarkReport ${report.args}</commandlineArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

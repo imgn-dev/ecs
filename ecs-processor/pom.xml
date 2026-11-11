@@ -14,4 +14,15 @@
 
     <name>imgn ecs processor</name>
     <description>Annotation processor of imgn ecs: generates component storage, system loops and their wiring.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>be.imgn.gaia</groupId>
+            <artifactId>gaia-processing</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
+    </dependencies>
 </project>

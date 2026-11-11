@@ -2,7 +2,7 @@
 
 **Status:** accepted (Phase 1, vision); operations superseded by [accessor-components](accessor-components.md):
 `get` returns a view instead of `read`/`write` copying into and from an instance, adds return a view on the added
-values, and the write-back note is gone
+values, `@Read` stores record, immediate adds belong to world-owned stores; the Decision below is the current state
 
 ## Context
 
@@ -20,21 +20,24 @@ per entity, and avoidable by generated code.
 
 ## Decision
 
-- `Store<C>` offers `read(entity, into)`, `write(entity, from)`, `has(entity)`, `read(cursor, into)`,
-  `add(commands, entity, value)`, `add(commands, entity)` for tags, `remove(commands, entity)`, and between ticks
-  `add(entity, value)`, `add(entity)` and `remove(entity)`. Relationship components get `RelationStore<C>`, adding
-  `firstSource`/`nextSource`.
-- The processor generates `$C$$Store` implementing them with static calls into the component's descriptor.
-- Systems receive stores as parameters (`Store<C>` writes, `@Read Store<C>` reads; tag stores are legal); the engine
-  creates one instance per system and observer (and per worker, read-only), carrying the member's change stamp; a
-  parameter store writes only during its owner's run and throws `IllegalStateException` otherwise; between ticks its
-  `read`, `has` and the immediate `add`/`remove` stay allowed (adds stamp the current counter). Other code gets them
-  from `world.store(C.class)`, once; those stores throw when used during a tick, so every access inside systems is
-  declared and stamped with the system's value. `world.store` returns the descriptor's `Store<?>` as `Store<C>`
-  through one private helper annotated `@SuppressWarnings("unchecked")`, whose invariant is that the descriptor of
-  `C` creates a `Store<C>` (approved by the owner at the Phase 2 milestones gate; not user-facing).
-- `World`'s generic methods (`world.add(entity, value)`) remain for setup code between ticks; they cannot be called
-  during a tick, so they are never on the hot path.
+- `Store<C>` offers `get(entity)` and `get(cursor)`, which return the store's view on the row (re-pointed by every
+  call), `has(entity)`, `add(commands, entity)`, which returns a view on the buffered values, `remove(commands,
+  entity)`, and, on stores the world owns, the immediate `add(entity)` (returning a view on the row) and
+  `remove(entity)` between ticks. Relationship components get `RelationStore<C>`, adding `add(commands, source,
+  target)` and `firstSource`/`nextSource`.
+- The processor generates `$C$$Store` implementing them with its own generated views and direct calls into the
+  component's descriptor.
+- Systems receive stores as parameters (`Store<C>` writes through its views, `@Read Store<C>` hands out read views;
+  both record adds and removes, which are structural; tag stores are legal); the engine creates one instance per
+  system and observer (and per worker), carrying the member's change stamp. A parameter store hands out writable views
+  only during its owner's run (its read view otherwise), records only into its owner's buffer, and has no immediate
+  adds or removes. Other code gets stores from `world.store(C.class)`, once; those stores throw when used during a
+  tick, so every access inside systems is declared and stamped with the system's value. `world.store` returns the
+  descriptor's `Store<?>` as `Store<C>` through one private helper annotated `@SuppressWarnings("unchecked")`, whose
+  invariant is that the descriptor of `C` creates a `Store<C>` (approved by the owner at the Phase 2 milestones gate;
+  not user-facing).
+- `World`'s generic `add(entity, Class<C>)` remains for setup code between ticks; it cannot be called during a tick,
+  so it is never on the hot path.
 
 ## Reasons
 
@@ -42,6 +45,5 @@ Monomorphic call sites at every use, no per-entity type resolution, and a readab
 
 ## Consequences
 
-- Adding a component during a tick reads `positions.add(commands, entity, value)`, not `commands.add(entity, value)`.
-- Writing the current entity's component through a store while it is also a writable parameter is overwritten by the
-  write-back; documented, and the processor emits a note about that combination.
+- Adding a component during a tick reads `positions.add(commands, entity).x(3)`, not `commands.add(entity, value)`.
+- A store hands out one view at a time: code comparing two entities reads properties into locals.

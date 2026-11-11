@@ -40,18 +40,24 @@ through queries; code between ticks queries the world with cursors that freeze i
    user call (one `int` store; from Milestone 11 the in-use bitmask lives in a padded internal object, still one store
    through a held reference). `newCursor()` gives dedicated cursors kept by code between ticks.
 8. **Frozen structure between ticks** (§7.3, §7.5): while a cursor opened between ticks is open, `World.create`,
-   `destroy`, both `add`s, `remove` and `trim` throw ISE, as do the immediate `add`/`remove` of every store; reads,
-   `has`, `isAlive`, `entityCount`, `Store.write` (through a `world.store` store: a parameter store writes only during
-   its owner's run, Milestone 2), recording into `world.commands()`, `world.store`, `world.query` and
-   `world.commands()` stay legal. `world.commands()` records changes, applied when the last open cursor closes; `tick`
-   throws while such a cursor is open (§4.3), after the delta and running-tick checks (Milestone 5 fixes the order).
+   `destroy`, `add`, `remove` and `trim` throw ISE, as do the immediate `add`/`remove` of world-owned stores; reads,
+   `has`, `isAlive`, `entityCount`, writes through the views `get` returns (writable only on a `world.store` store: a
+   parameter store hands out its read view outside its owner's run, Milestone 2), recording into `world.commands()`,
+   `world.store`, `world.query` and `world.commands()` stay legal. `world.commands()` records changes, applied when the
+   last open cursor closes; `tick` throws while such a cursor is open (§4.3), after the delta and running-tick checks
+   (Milestone 5 fixes the order).
 9. **`Store.get(cursor)`** (§7.5, [typed-stores](../decisions/typed-stores.md)): returns the store's view (as
    Milestone 2's `get(entity)` chooses it) on the cursor's current row, without an entity lookup. A table's column
    arrays live in an immutable holder (`Columns`), and every change of its arrays (growth, `World.trim()`, from
    Milestone 7 stamp columns added to an existing table) builds a new holder; Milestone 1's `Table` accessors read
-   through it, so generated loops are unchanged. The store remembers the holder its view was last attached to and
-   re-attaches the view only when the cursor's holder differs: one reference compare per call, whose key changes
-   whenever the arrays do, across scans, flushes and `trim`. While consecutive calls stay in one table, no call does a
+   through it, so generated loops are unchanged. `ComponentView.attachView` becomes final in the SPI: it records the
+   table's current holder in the view and calls the generated `attachColumns(Columns, int)`, so every attach, whatever
+   made it (`get(entity)`, an add attaching to a new row or a buffer slot, a generated loop, Milestone 7's tracked
+   view), updates that view's own record. `get(cursor)` picks the view as `get(entity)` does, and re-attaches it only
+   when the view's recorded holder differs from the cursor's: one reference compare per call, whose key changes
+   whenever the arrays do, across scans, flushes and `trim`, and whenever the view was attached elsewhere. On a tag
+   store, `get(cursor)` returns the property-less view after the positioned and presence checks, with nothing to
+   attach. While consecutive calls stay in one table, no call does a
    column lookup; calls alternating between cursors in different tables (the pairwise loop of §7.5) re-attach on each
    switch, which `QueryBenchmark` measures. A pairwise loop reads the properties it needs into locals, since both
    calls return the same view.
@@ -111,9 +117,11 @@ public final class Cursor implements AutoCloseable {
 }
 
 public abstract class Store<C> {                      // Milestone 2 methods, plus:
-    public abstract C get(Cursor cursor);            // the store's view on the cursor's row, valid until the next
-                                                     // call on this store; ISE unless positioned; IAE if the
-                                                     // row's table lacks C
+    public abstract C get(Cursor cursor);            // the store's view on the cursor's row, valid as get(entity)'s
+                                                     // (until the next call on this store or, between ticks, the
+                                                     // next structural change, including the world.commands()
+                                                     // flush when the last open cursor closes); ISE unless
+                                                     // positioned; IAE if the row's table lacks C
 }
 
 public interface World {                              // Milestone 2 methods, plus:
@@ -128,6 +136,11 @@ public final class EngineConfig {                     // plus:
 // be.imgn.ecs.spi (generated code only)
 public final class Table {                            // Milestone 1's class, plus:
     public Columns columns();                         // the current holder; a new one whenever the arrays change
+}
+public abstract class ComponentView {                 // Milestone 1's class, now:
+    public final void attachView(Table table, int column);  // records table.columns(), then attachColumns
+    public final Columns attached();                  // the holder of the last attach (null before the first)
+    protected abstract void attachColumns(Columns columns, int column);  // generated; a reserved name too
 }
 public final class Columns {                          // immutable; Table's floats(column), ... read through it
     public float[] floats(int column); /* ints, longs, doubles, booleans, bytes, shorts, chars, references */
@@ -166,8 +179,9 @@ ticks too (as do `world.store` and `trim`).
 **Generated:** system classes gain aspect constants (binary names of `all`, `none`, `any`), one `boolean` per
 `@Nullable` component set per table, the null-or-view argument, and for each `Query` parameter
 `Queries.begin` once before the loop, `Queries.reset` after each user call and `Queries.end` once after the loop, in
-a `finally` (so a throwing system leaves the query unusable). `$C$$Store` gains `get(Cursor)` with its cache (the
-`Columns` holder its view was last attached to), re-attaching when `Cursors.columns(cursor)` is another holder.
+a `finally` (so a throwing system leaves the query unusable). Views implement `attachColumns` instead of `attachView`.
+`$C$$Store` gains `get(Cursor)`, re-attaching the chosen view when its `attached()` holder is not
+`Cursors.columns(cursor)`.
 
 ## Usage examples
 
@@ -293,10 +307,11 @@ public final class Impossible {
 ## Dependencies
 
 - **Milestone 1**: tables, matching hooks on table creation, generated system classes, `SystemInfo`,
-  `EngineConfig`, the harness.
-- **Milestone 2**: `Store<C>` (extended with `get(cursor)`), `Commands`, its recording flag and buffer
-  application (behind `world.commands()`), the frozen-structure guards, `World.trim()`, `EngineContext` additions,
-  tags (used in aspects).
+  `EngineConfig`, the harness; views (`ComponentView.attachView`, `pointAt`, `$C$$ReadView`), which the `@Nullable`
+  argument and `Store.get(cursor)` use.
+- **Milestone 2**: `Store<C>` (extended with `get(cursor)`) and its two views chosen per call, `Commands`, its recording
+  flag and buffer application (behind `world.commands()`), the frozen-structure guards, `World.trim()`, `EngineContext`
+  additions, tags (used in aspects).
 
 ## Prerequisites from gaia and inject
 
@@ -337,7 +352,13 @@ meta-annotation has `CLASS` retention) and `AnnotationReader.types(...)` for the
   dedicated-cursor `next()` rejected during a tick; a `Query` parameter retained by its host rejected outside the
   run, also after its system threw, and its `newCursor()` rejected inside it; `Store.get(cursor)` on a
   positioned and an unpositioned cursor, on a table lacking `C`, and across a table change; the view it returns is the
-  one `get(entity)` returns (re-pointed, a read view on a `@Read` store). The store cache after
+  one `get(entity)` returns (re-pointed, a read view on a `@Read` store); `get(cursor)` on a tag store. Exact values
+  after interleaved attaches: `get(cursor)` in table A, `get(entity)` in table B, `get(cursor)` in A again; the same
+  with a recorded add and with a world-owned store's immediate add in between; a writable parameter store read by
+  cursor during its run, then between ticks through a `world.query` cursor in the same table (the read view returned,
+  correct values, its setter throws); two cursors over different tables, and over the same table, read alternately
+  through one store, with `get(a) == get(b)` (one instance). While a cursor is open between ticks, writes through a
+  `get(entity)` view and a `get(cursor)` view of a world-owned store work. The store cache after
   array replacement, each reading exact values: read through a cursor, grow the same table past its capacity (through
   `world.commands()` applied at close), read again in a new scan; the same after `World.trim()`; a store read through
   a `Query` parameter's cursor by a system before a `@Flush` whose buffer grows the same table past its capacity,
@@ -347,7 +368,7 @@ meta-annotation has `CLASS` retention) and `AnnotationReader.types(...)` for the
   and tables that do not; a writable `@Nullable` component written on tables that have it, `null` elsewhere; a `break`
   out of a pooled loop leaks nothing over 10,000 ticks; nested pooled loops; the between-ticks example.
 - **`ZeroAllocationTest`** extended: the five systems above in the group; between ticks, a `world.query` scan (the
-  query built at setup) with nested pooled cursors, `Store.get(cursor)`, and `Frozen` toggled on 1 % of the
+  query built at setup) with nested pooled cursors, `Store.get(cursor)`, and `Frozen` toggled on a rotating 1 % of the
   scanned entities through `world.commands()` while a cursor is open. Exactly 0 bytes after warm-up.
 
 ## Acceptance criteria
@@ -366,28 +387,37 @@ Harness rules of Milestone 1. Ratios are `library` / `accessorBaseline`; `librar
 - **`OptionalComponentBenchmark`**: `drift` over 100k / 1M entities in two equal tables, one with `Velocity`; the
   accessor baseline has the same per-table presence local. Threshold ≥ 0.95.
 - **`QueryBenchmark`**: a `Query` parameter of a per-entity system over 1k entities, each call scanning the query's 1k
-  entities (over 4 tables) with `Store.get(cursor)`, 1M reads per tick. Accessor baseline: a hand-written nested loop
-  whose inner loop attaches a view to each table once and runs a counted loop over its rows, re-pointing it. Threshold ≥
-  0.70: the library's inner loop advances a cursor (row increment, table switch) and compares the cached holder per
-  read, which the JIT cannot turn into a counted, unrolled loop as it does the baseline's. Method `pairs` (vision §7.5's
-  pairwise loop): a per-entity system matching one entity runs two nested pooled cursors over the same `Query` parameter
-  (1k entities over 4 tables) and reads `Position` through one store at both cursors per inner row, 2M reads per tick,
-  so three quarters of the reads follow a read in another table; baseline as above, the columns of both tables held in
-  locals. `pairs` / its baseline is reported, without a threshold: it measures the single-entry cache's re-attachments,
-  and a ratio below 0.50 is raised at the milestone's code review with a per-cursor cache as the proposed fix.
+  entities (over 4 tables) with `Store.get(cursor)`, 1M reads per tick; each read takes `x()` and `y()` and applies a
+  data-dependent distance test (as `hits` does), which vectorizes in neither loop. Accessor baseline: a hand-written
+  nested loop whose inner loop attaches a hand-written view to each table once and runs a counted loop over its rows,
+  re-pointing it. Threshold ≥ 0.70, provisional until the plan's first measurement (set from the flyweight model; the
+  milestone's code review confirms or revises it with the numbers): the library's inner loop advances a cursor (row
+  increment, table switch), checks the positioned cursor, the store's world access and owner flags, and compares the
+  view's holder per read, which the JIT cannot turn into a counted, unrolled loop as it does the baseline's. Method
+  `pairs` (vision §7.5's pairwise loop): a per-entity system matching one entity runs two nested pooled cursors over the
+  same `Query` parameter (1k entities over 4 tables) and reads `Position` through one store at both cursors per inner
+  row (`get(a)`, `x` and `y` into locals, then `get(b)`, compare), 2M reads per tick, so three quarters of the reads
+  follow a read in another table; baseline: two hand-written views, one per cursor, each attached once per table and
+  re-pointed per row. `pairs` / its baseline is reported, without a threshold: it measures the view's re-attachments,
+  and a ratio below 0.50 is raised at the milestone's code review with one view per pool slot as the proposed fix (it
+  would change "one view per store", vision §7.5).
 - **`QueryLookupBenchmark`**: 100k entities over 64 tables, a query matching 32 of them; `@Param`s select the
   operation and the setting. `count()`: baseline a hand-written sum of the sizes of the matching tables;
   `contains(entity)` on random live handles: baseline the same handle decode, record lookup and per-table-id flag,
   hand-written. Settings: `parameter`, a `Query` parameter of a per-entity system over the 100k entities calling the
   operation once per entity (the run-flag check); `world`, a `world.query` query between ticks called 100k times per
-  operation (the in-tick check). Threshold ≥ 0.90 for each of the four combinations.
+  operation (the in-tick check). No component is read, so the accessor and idiomatic baselines are the same code.
+  Threshold ≥ 0.90 for each of the four combinations.
 - **`CursorScanBenchmark`**: between ticks, one scan of 100k entities with `Temperature` with
   `Store.get(cursor)`, toggling `Frozen` on 1 % of them (added if absent, removed if present, a rotating selection)
-  through `world.commands()`, applied at close, so the world's size stays constant. Accessor baseline:
-  the same scan over the same arrays, the same table moves (swap-remove and append) applied after the scan as in
-  `CommandsBenchmark`. Threshold ≥ 0.70.
-- **Non-regression**: Milestone 2's `WorldChurnBenchmark` and `CommandsBenchmark`, with this milestone's
-  open-cursor checks, against the build before it: Milestone 1's non-regression rule (after / before ≥ 0.95).
+  through `world.commands()`, applied at close, so the world's size stays constant. Accessor baseline: the same scan
+  through a hand-written `Temperature` view attached per table and re-pointed per row, the same table moves
+  (swap-remove and append) applied after the scan as in `CommandsBenchmark`; idiomatic baseline: the same, indexing the
+  `float[]` directly. Threshold ≥ 0.70. Its allocation check warms up over at least one full rotation of the 1 %
+  selection, so both tables have reached their capacities.
+- **Non-regression**: Milestone 2's `WorldChurnBenchmark`, `CommandsBenchmark` and `StoreAccessBenchmark`, and Milestone
+  1's `IterationBenchmark`, with this milestone's open-cursor checks and the `Columns` holder, against the build
+  before it: Milestone 1's non-regression rule (after / before ≥ 0.95).
 
 All library methods join `BenchmarkAllocationTest` (exactly 0 bytes per operation); `gc.alloc.rate.norm` is reported.
 Building queries (`world.query`, query parameters at engine build)

@@ -128,13 +128,21 @@ public interface Enemy {}          // no properties: a tag
 ```
 
 A property is a getter `T name()` and a setter `void name(T value)` of the same type, a primitive, an enum or another
-reference type (parameterized ones such as `List<Item>` included); every abstract method belongs to one property.
-Serialized components accept only primitives, `String`, enums and entity references (section 7.14). Default, static
-and private methods are allowed; the interface is not generic and extends no interface. New components start at the
-zero values (`0`, `false`, `null`) or at the values the optional `@Defaults` method sets; a reference property not
-declared `@Nullable` must be non-null once it has run. Values are never passed as instances: systems receive *views*
-(generated classes implementing the interface over the columns, section 4.3), and every add (`world.add`, stores,
-commands, templates) returns a view on the new values to set them through. References are stored as they are.
+reference type (parameterized ones such as `List<Item>` included, raw ones rejected); every abstract method belongs to
+one property, declares no checked exception and is not varargs. Property annotations (`@Nullable`, `@EntityRef`,
+`@NotSerialized`) go on the getter, and the setter parameter's nullness must agree with the getter's. A few names
+are reserved: those of `Object`'s methods, and those of the members generated views inherit from `ComponentView`
+(section 4.1), so a property never clashes with them. Serialized components serialize primitives, `String`, enums and
+entity references; other reference properties are marked `@NotSerialized` (section 7.14). Default, static and private
+methods are allowed; the interface is not generic and extends no interface. New components start at the zero values
+(`0`, `false`, `null`) or at the values the optional `@Defaults` method sets; a reference property not declared
+`@Nullable` must be non-null after it (without `@Defaults`, it fails the world's build), while setters do not check.
+Default reference values are shared by every component created from them, so they should be immutable (a mutable
+`List` is better `@Nullable` and set per entity). Values are never passed as instances: systems receive *views*
+(generated classes implementing the interface over the columns, section 4.3), every add (`world.add`, store adds,
+recorded or immediate) returns a view on the new values to set them through, and templates pass one to a consumer.
+References are stored as they are. Copying a component between entities reads its properties into locals, since a
+store hands out one view at a time (section 7.5).
 
 **Groups** are defined by annotations marked with the meta-annotation `@GroupingAnnotation`. The annotation is both
 the marker of a system method and the key of its group, following the `@ScopingAnnotation` / `@SubscribingAnnotation`
@@ -376,11 +384,16 @@ Like inject's processor, it claims no annotation.
   the views and the typed store.
 - **Views** (`$Position$$View`, `$Position$$ReadView` and, with change detection, `$Position$$TrackedView`; public
   final, in the component's package, implementing `Position` and extending `ComponentView`): fields holding the
-  component's column arrays, taken once per table, and the current row, set once per entity; each accessor is one
-  array access (a tracked setter adds a bit compare and a stamp), small enough to inline at the user's call site
+  component's column arrays, taken once per table by `attachView(table, column)`, and the current row, set once per
+  entity by `pointAt(row)`; each accessor is one array access (a tracked setter adds a bit compare and a stamp), small
+  enough to inline at the user's call site. The view remembers the column holder it was attached to, so a store
+  re-attaches it only when that changes. `ComponentView`'s member names are reserved: the processor rejects a
+  property that would clash with one. The `@EntityRef` setters of views on live rows reject provisional handles (one
+  bit test), which only command buffers may hold (section 7.3)
   ([accessor-components](decisions/accessor-components.md)).
 - **Typed store** (`$Position$$Store extends Store<Position>`, final): every operation (`get`, `has`, `add` and
-  `remove` through `Commands`, cursor access) implemented with its own views and direct calls into the descriptor. A
+  `remove` through `Commands`, cursor access, and, on stores the world owns, immediate adds and removes) implemented
+  with its own views and direct calls into the descriptor. A
   user call site such as `positions.get(entity)` always sees this one receiver class, so it is monomorphic
   ([typed-stores](decisions/typed-stores.md)). The engine creates one store instance per system (and per worker), each
   carrying the system's change stamp (section 7.7); they are all the same final class.
@@ -478,11 +491,11 @@ public final class $Movement$$move$$System extends GeneratedSystem {
             var table = tables[t];
             int n = table.size();
             if (n == 0) { continue; }                      // churn leaves empty tables: skip them first
-            position.attach(table, table.column(positionId));   // column lookups once per table
-            velocity.attach(table, table.column(velocityId));
+            position.attachView(table, table.column(positionId));   // the component's first column: the view takes
+            velocity.attachView(table, table.column(velocityId));   // one array per property, once per table
             for (int row = 0; row < n; row++) {
-                position.row(row);
-                velocity.row(row);
+                position.pointAt(row);
+                velocity.pointAt(row);
                 host.move(position, velocity, delta);      // monomorphic; inlined unless the method is large
             }                                              // nothing to write back: setters wrote the columns
         }
@@ -638,9 +651,13 @@ The rule: while anything iterates, the world's structure is frozen, and structur
   system) are preallocated and laid out like tables: per component, one typed array per property, plus `int`/`long`
   arrays for the operations. Adds go through the typed store, with no dispatch: `positions.add(commands, entity)`
   records the add and returns a view on its buffered values, which start at the defaults (`positions.add(commands,
-  entity).x(3)`); `enemies.add(commands, entity)` adds a tag. Adding a component the entity already has (at that point
-  of the flush, or between ticks) replaces its value in place with the added one, without a table move; adding a tag
-  it already has does nothing.
+  entity).x(3)`); `enemies.add(commands, entity)` adds a tag. Recording is structural, not a write of the component's
+  columns, so a `@Read Store<C>` records adds and removes too (its recorded add returns a writable view on the
+  buffer), and recording never counts as access for scheduling; a store handed to a system records only into that
+  system's buffer. Adding a component the entity already has (at that point of the flush, or between ticks) replaces
+  its value in place, without a table move, with the added one: the component's defaults, then what was set through
+  the view (not the previous values); it stamps `changed` (section 7.7) and is not an add event (section 7.8). Adding
+  a tag it already has does nothing.
 - **Applying.** The flush walks the operations in order; an add or spawn is a row move plus one `System.arraycopy`
   per property column from the buffer's column, which needs no per-type code, so applying a buffer has no per-entity
   dispatch.
@@ -650,16 +667,19 @@ The rule: while anything iterates, the world's structure is frozen, and structur
   created it, or later in that same buffer; any other use throws at the flush (one compare per handle): at the flush,
   provisional handles in `@EntityRef` columns of recorded values (such as the target of `children.add(commands, child,
   commands.create())`) are remapped to the real handles, created in buffer order, so handles are deterministic even with
-  workers. `Store` and `World` reject provisional handles (a one-bit test); keeping one past the flush is invalid.
+  workers. `Store` and `World` reject provisional handles (a one-bit test), and so do the `@EntityRef` setters of views
+  on live rows, so a provisional handle never reaches a table; keeping one past the flush is invalid.
 - **During a tick.** Tables neither gain nor lose rows, so no iteration can be corrupted. Systems record into their
   own buffers (one per chunk for `@Parallel` systems). Buffers are applied at the end of the tick (of the group, or a
   system's own tick), in system
   order, then in record order, chunk buffers in chunk order. A system annotated `@Flush` has everything recorded so
   far applied right after it, as a barrier in the schedule. A structural call on `World` during a tick throws
   `IllegalStateException`.
-- **Between ticks.** `World` changes are immediate, except while a query cursor is open (section 7.5): then structural
-  calls throw, and code that must change the structure while iterating records into `world.commands()`, which is
-  applied when the last open cursor closes.
+- **Between ticks.** `World` changes, and the immediate adds and removes of stores the world owns, are immediate,
+  except while a query cursor is open (section 7.5): then structural calls throw, and code that must change the
+  structure while iterating records into `world.commands()`, which is applied when the last open cursor closes. Stores
+  handed to systems have no immediate adds or removes (`IllegalStateException`): between ticks, code changes the world
+  through `World` and `world.store(...)`.
 - **Values.** Writing component values (`positions.get(entity).x(3)`) is not structural and is immediate; it counts
   as write access for scheduling. Views and stores write the columns directly, so a system writing the current
   entity's component through both its parameter and a store sees one consistent value.
@@ -719,8 +739,10 @@ public final class Combat {
 ```
 
 `Store.get` on an entity that lacks the component throws `IllegalArgumentException`; `has` checks first. A store
-re-points its own views at every call, so the view one `get` returns is valid until the next call on that store; code
-comparing two entities of one store (a pairwise loop) reads the properties it needs into locals first. `query.cursor()`
+re-points its own views at every call, so the view one `get` returns is valid until the next call on that store or,
+between ticks, the next structural change; a view from a store the world owns (or from `World.add`) is valid at most
+until the next tick starts. Keeping a view longer is a documented misuse, unchecked on the hot path. Code comparing two
+entities of one store (a pairwise loop) reads the properties it needs into locals first. `query.cursor()`
 hands out a cursor from a small preallocated pool owned by the query (one pool per worker for `@Parallel` systems, which
 get their own `Query` instances); a cursor returns to the pool when `next()` returns `false`, when it is closed, or, in
 a system, when the user method returns (the generated loop resets each `Query` parameter's pool after every call, one
@@ -768,8 +790,11 @@ query can carry the same annotations.
   `@WithAny`; separate annotations must all pass.
 - **Who stamps.** A tracked view's setter stamps `changed` when the new value's bits differ from the old. Stores stamp
   the value they carry: the engine gives each system and observer its own store instances, which carry its start value
-  and write only during its run (`IllegalStateException` otherwise; reads stay allowed), and `world.store(...)` returns
-  stores that stamp the current value, for code outside systems. Adds stamp `added` and `changed`.
+  and hand out writable views only during its run (outside it, `get` returns the read view, whose setters throw
+  `UnsupportedOperationException`), and `world.store(...)` returns stores that stamp the current value, for code
+  outside systems. The tracked views of stores and observers reach rows in any order, so their setters also raise the
+  table's latest stamp on each change; generated loops raise it once per table. Adds stamp `added` and `changed`; a
+  replacing add (section 7.3) stamps `changed`.
 - **Wrap-around.** Stamps are compared with wrap-around arithmetic. When the counter has advanced 2^30 steps since the
   last clamp, the next single-threaded check point (the start of a `tick`, of a `world.query` pass, or of a
   between-ticks round) first clamps stamps and the last-start values of systems, queries and observers older than 2^29
@@ -821,7 +846,10 @@ order, then dispatches the events of that round.
 - *Dispatch* is batched: one call to the observer's generated batch method per observer per round and event, which
   loops over the recorded entities with views and calls the user method directly; never one virtual call per
   entity. Observers of one event run in host binary name order, then declaration order.
-- *Timing.* Between ticks, observers run before the `World` call returns. During a tick, they run at the flush.
+- *Timing.* Between ticks, observers run before the `World` call returns, except for adds that return a view (an
+  immediate add through `World` or a world-owned store): their round's events are dispatched when the next call on the
+  world, one of its stores or queries, or the next tick begins, so observers see the values set through the view, and
+  the view is not moved under the caller by the observers' own changes. During a tick, they run at the flush.
   Their own structural changes go through `Commands` and are applied as further rounds of the same flush (between
   ticks, before the triggering `World` call returns), until none is left; a bound on the number of rounds fails fast
   on livelock. A structural `World` call made from an observer throws, between ticks too: observers use `Commands`.
@@ -903,10 +931,11 @@ void visit(long node, RelationStore<ChildOf> children) {
 ```
 
 The target has no setter, since changing it in place would bypass the index: `RelationStore.add(commands, source,
-target)` (or its immediate form between ticks) sets it and returns the view for any other property, and re-targeting
-is structural (adding the relationship again). Generic adds (`world.add(entity, ChildOf.class)`) reject relationship
-components, which need a target. `ChildOf` ships with `ecs`
-as the hierarchy relationship. An entity has at most one instance of a relationship component (no multi-target
+target)` (or its immediate form between ticks) sets it and returns the view for any other property, and re-targeting is
+structural (adding the relationship again). Adds without a target reject relationship components: `world.add(entity,
+ChildOf.class)` throws `IllegalArgumentException`, and a `RelationStore`'s inherited target-less adds throw
+`UnsupportedOperationException`. Templates reject relationship components for the same reason. `ChildOf` ships with
+`ecs` as the hierarchy relationship. An entity has at most one instance of a relationship component (no multi-target
 pairs), which keeps relationships ordinary components in ordinary tables.
 
 ### 7.11 Parallelism
@@ -999,7 +1028,10 @@ match. Spawning resolves the target table once (cached in the template) and inse
 column: no transition lookups and no allocation. Templates can be serialized (section 7.14).
 
 **Per-spawn values.** A template holds defaults; values that differ per entity are written right after the spawn by
-adding the component again, which replaces it in place (section 7.3). A named, parameterized recipe is a plain
+adding the component again, which replaces it in place (section 7.3): the replacement starts from the component's
+defaults, not from the template's values, so a recipe sets every property it cares about. A template's reference
+values are shared by every spawn, like defaults. In a derived template, `with(C, consumer)` on a component of the base
+starts from the base's values. A named, parameterized recipe is a plain
 method of an injected class; the calling system passes its stores, so the scheduler sees every access:
 
 ```java
@@ -1067,7 +1099,8 @@ write per property, in declaration order), and the runtime writes and reads worl
   entity references marked `@EntityRef`. Any other reference property must be marked `@NotSerialized` on its getter
   (Java's `transient` applies only to fields), or the component marked
   `@Component(serialized = false)`; otherwise the processor reports an error. User codecs for other types are not
-  provided.
+  provided. A load rejects `null` in a property that is not `@Nullable` (it may have been when the snapshot was
+  written).
 - **Evolution.** On load, properties are matched by name: a property missing from the snapshot gets the component's
   default, a property missing from the interface is skipped, and a property whose type changed is an error unless it is
   a widening primitive conversion.
@@ -1081,11 +1114,11 @@ Section 7.11.
 ### 7.16 Low allocation and low garbage pressure
 
 Covered by construction: reusable views instead of per-entity objects, values set through views rather than passed as
-instances, preallocated columnar command buffers with values
-copied in, growable arrays that keep their capacity, reusable cursors and handles, batched observers with
-preallocated side buffers, intrusive relationship lists, preallocated worker coordination, no lambdas or iterators on
-the hot path, and no boxing (generated code is specialized per property type). Every milestone's benchmarks
-assert zero allocation per tick in steady state (section 8).
+instances, preallocated columnar command buffers whose values are set in place through views, growable arrays that keep
+their capacity, reusable cursors and handles, batched observers with preallocated side buffers, intrusive relationship
+lists, preallocated worker coordination, no lambdas or iterators on the hot path, and no boxing (generated code is
+specialized per property type). Every milestone's benchmarks assert zero allocation per tick in steady state (section
+8).
 
 ### 7.17 Dependency injection through inject
 
@@ -1163,7 +1196,8 @@ declaration, a provider and a consumer.
 2. **No reflection, boxing or lambdas on the hot path**; generated code is specialized per type.
 3. **No per-entity virtual dispatch.** One virtual call per system per tick (scheduler → generated system) and per
    observer per round; one monomorphic call per entity (generated loop → user method), usually inlined; the accessor
-   calls inside it see one view class per call site (two where tracked and untracked tables alternate), so C2 inlines
+   calls inside it, once it is inlined into the generated loop, see one view class per call site (two where tracked and
+   untracked tables alternate; user code shared by several systems and not inlined may see up to three), so C2 inlines
    them behind a type guard; typed stores keep user call sites monomorphic; command buffers are applied with
    type-agnostic array copies.
 4. **Loop-invariant decisions outside the loop.** Column lookups once per table, when the views are attached; one
@@ -1218,12 +1252,14 @@ Choices that shape everything and are cheap to change only now:
    the common case, flyweight loops 0.29 to 0.41, because only the accessor loop vectorizes. No x86-64 machine with
    AVX2 was reachable; **the owner decided on the aarch64 result alone** at the spike gate. The spike stays in
    `ecs-benchmarks`, so x86-64 can still be measured. Choices that come with the model, made in this revision and
-   submitted with it: properties as `T name()` / `void name(T)` pairs (the shape measured); defaults from an optional
-   `@Defaults` method run once per world, with non-null reference properties checked after it; `@Read` views whose
-   setters throw `UnsupportedOperationException`; values always set through views (`Store.get` replaces
-   `read`/`write`, every add returns a view on the added values, templates take `with(Class, Consumer)`); tags as
-   empty interfaces only; a relationship's target as a getter-only property set by `RelationStore.add(commands,
-   source, target)`; `@NotSerialized` in place of `transient`.
+   submitted with it: properties as `T name()` / `void name(T)` pairs (the shape measured), with reserved names and
+   no raw types; defaults from an optional `@Defaults` method run once per world, with non-null reference properties
+   checked after it; `@Read` views whose setters throw `UnsupportedOperationException`; values always set through
+   views (`Store.get` replaces `read`/`write`, every add returns a view on the added values, templates take
+   `with(Class, Consumer)`); recording adds and removes allowed on `@Read` stores, immediate adds and removes only on
+   stores the world owns; the events of an immediate add dispatched at the next call, after the caller set the values;
+   tags as empty interfaces only; a relationship's target as a getter-only property set by
+   `RelationStore.add(commands, source, target)`; `@NotSerialized` in place of `transient`.
 2. **Decided by the owner:** the delta and the entity handle are annotated parameters, `@Delta float` and
    `@EntityId long` ([parameter-annotations](decisions/parameter-annotations.md)), and the delta stays a `tick`
    argument. Also decided: one handle type per system from the engine, typed by its host, with `bean()`, an optional
@@ -1259,7 +1295,9 @@ Choices that shape everything and are cheap to change only now:
      `GeneratedSystem`'s `protected` fields and the spike's long `load`/`store` parameter lists
      ([build-overrides](decisions/build-overrides.md)).
    - *Generated code.* Everything ecs-processor generates compiles without warnings under the parent's
-     `-Xlint:all -Werror` with no raw casts and one kind of unchecked cast: the typed view of a reference column whose
+     `-Xlint:all -Werror` (explicit constructors in every generated public class, `@Deprecated` copied onto the
+     overrides of deprecated accessors, no cast where a column is already `Object[]`) with no raw types and one kind
+     of unchecked cast: the typed view of a reference column whose
      property type is parameterized (`(List<Item>[]) column`, Java having no generic array creation), confined to a
      private one-line helper annotated `@SuppressWarnings("unchecked")` in the generated class. It is sound because
      only generated code stores into that column, from the typed setter. Nothing in the public API or in user code

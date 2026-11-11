@@ -1,8 +1,9 @@
 # Progress
 
-**Phase 1 – Vision: approved by the owner. Project skeleton added (POMs, Maven wrapper, license); `./mvnw verify`
-passes. Next: fold the history into the root commit (owner's git plan), then Phase 2.**
+**Phase 2 – Milestones, step 1: drafting the milestone documents in `docs/milestones/`.** Phase 1 (vision) approved
+by the owner; the project skeleton (POMs, Maven wrapper, license) builds with `./mvnw verify`.
 
+- Milestones: [index](milestones/index.md) (13 milestones, drafts in progress)
 - Vision: [vision.md](vision.md); points for the owner: [§10](vision.md#10-points-for-the-vision-gate)
 - Decisions: [DECISIONS.md](DECISIONS.md)
 - Reviews: [round 1](reviews/vision-review-1.md), [round 2](reviews/vision-review-2.md), [round
@@ -29,12 +30,6 @@ Milestone 1 (§10.1); structural changes apply at tick end or user-placed `@Flus
 approved (§10.5); parallelism switched on by a user-provided `ThreadFactory` (§10.4); templates take per-spawn values
 by overwriting adds.
 
-**Git plan (owner):** when the vision is approved, replace the empty root commit on `main` with one commit holding
-the project skeleton (POMs, Maven wrapper) and the docs, instead of the per-step history of `ecs-design`; this
-touches `main`, so confirm the exact commands with the owner first. `INITIAL_PROMPT.md` stays untracked unless the
-owner says otherwise.
-
-**Next after approval:** Phase 2 – milestone documents in `docs/milestones/`.
-
 **Git:** repository `ecs/`, work on worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; `main` holds
-only an empty root commit.
+one root commit with the skeleton and the vision (the owner chose to fold Phase 1 into it); later steps commit on
+`ecs-design`.

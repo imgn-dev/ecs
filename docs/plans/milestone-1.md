@@ -6,7 +6,9 @@ the plan, and the points to verify first. Section numbers (§) refer to the [vis
 
 ## Order of work
 
-Each step ends with `./mvnw verify` green and a commit on `ecs-design`.
+Each step ends with `./mvnw verify` green and a commit on `ecs-design`. Every compile dependency is added in the step
+whose code first uses it, since the parent's `analyze-only` fails on unused declared ones; the lists below are the
+end state.
 
 1. **Build scaffolding** (all modules): dependencies, processor paths, Checkstyle suppressions, an empty
    `StepProcessor` in `ecs-processor`, a placeholder benchmark. Proves the two build risks below before any real code.
@@ -30,16 +32,20 @@ Each step ends with `./mvnw verify` green and a commit on `ecs-design`.
 - **`ecs-processor`**: `gaia-processing` (compile); `gaia-processing-testing`, `junit-jupiter`, `assertj-core` (test).
   `module-info`: `module be.imgn.ecs.processor { requires java.compiler; requires be.imgn.gaia.processing; provides
   javax.annotation.processing.Processor with be.imgn.ecs.processor.EcsProcessor; }`, plus the
-  `META-INF/services` file for the class path. Step 1 ships `EcsProcessor` with no step doing anything.
+  `META-INF/services` file for the class path. Step 1 ships an `EcsProcessor` whose only behaviour is a `NOTE` on
+  `@Component` classes, used by the risk-1 check and replaced in step 4.
 - **`ecs`**: `inject`, `gaia-core` (only if the code uses `Preconditions`; an unused one fails `analyze`), `jspecify`;
   test: `junit-jupiter`, `assertj-core`. `inject-processor` appended to `annotationProcessorPaths`
   (`combine.children="append"`), `-Xlint:-processing` appended to `compilerArgs` (approved override, §10.5). No
   `ecs-processor` on its path (Milestone 4).
-- **`ecs-tests`**: `ecs` (compile); test: `ecs-processor` (for reactor order and `TestCompiler`), `inject-processor`,
-  `gaia-processing-testing`, `junit-jupiter`, `assertj-core`. `ecs-processor` and `inject-processor` appended to
-  `annotationProcessorPaths` for main and test compilation; `-Xlint:-processing` appended.
-- **`ecs-benchmarks`**: `ecs`, `jmh-core` (compile); test: `junit-jupiter`, `assertj-core`. Processor path:
-  `ecs-processor`, `inject-processor`, `jmh-generator-annprocess`. Two `exec-maven-plugin` executions, bound to no
+- **`ecs-tests`**: `ecs` and `inject` (compile: generated descriptors, contributions and inject factories in its main
+  sources use inject types directly, so `analyze` needs it declared); test: `ecs-processor` (for reactor order and
+  `TestCompiler`), `inject-processor`, `gaia-processing-testing`, `junit-jupiter`, `assertj-core`. `ecs-processor` and
+  `inject-processor` appended to `annotationProcessorPaths` for main and test compilation; `-Xlint:-processing`
+  appended.
+- **`ecs-benchmarks`**: `ecs`, `inject`, `jmh-core` (compile; `inject` for the same reason); test: `junit-jupiter`,
+  `assertj-core`. Processor path: `ecs-processor`, `inject-processor`, `jmh-generator-annprocess`, appended;
+  `-Xlint:-processing` appended. Two `exec-maven-plugin` executions, bound to no
   phase: `jmh` (`exec:exec@jmh`, `java -classpath %classpath org.openjdk.jmh.Main ${jmh.args}`) and `report`
   (`exec:exec@report`, the report tool of step 6). `exec:exec` and not `exec:java`: JMH forks inherit
   `java.class.path`, which `exec:java`'s class loader does not set.
@@ -74,16 +80,18 @@ profiles do not leak between workloads), harness rules of the milestone (`@Fork(
   with `Float.floatToRawIntBits`, stamp and per-table flag) and the plain one on the other; W4 marks the host method
   `@CompilerControl(DONT_INLINE)`.
 - **Accessor shape**: interfaces `PositionView` (`x()`, `x(float)`, …), final cursor classes `PlainCursor` and
-  `StampingCursor` holding column arrays and `row`, a value-holder class implementing each interface; `@Setup` calls
-  all three through the measured call sites before the first iteration, so the profile and class hierarchy match a
-  real engine.
+  `StampingCursor` holding column arrays and `row`, a value-holder class implementing each interface. `@Setup` loads
+  and instantiates all three (calling the unused ones through a separate, unmeasured call site), so class-hierarchy
+  analysis sees several implementors, as in a real engine; the measured call sites receive only the receivers the
+  workload really uses: the plain cursor in W1, W2 and W4, both cursors in W3.
 - **Check**: a JUnit test (`SpikeEquivalenceTest`) runs each shape and `idiomatic` once on 1,000 entities and
   compares every column bit for bit, W3's stamp columns included.
 - **Run**: through the report tool's runner (step 6 brings its library part forward: it runs JMH through
-  `org.openjdk.jmh.runner.Runner`, reads `RunResult` scores and errors, and writes Markdown), with `-prof gc`.
-  Output: `docs/benchmarks/milestone-1-spike.md` with every cell, r with its interval, G with its interval,
-  `gc.alloc.rate.norm`, and the machine (JVM, CPU, cores, OS, virtualization: this is an OrbStack Linux VM on
-  Apple silicon, 10 vCPUs, which the report states).
+  `org.openjdk.jmh.runner.Runner`, reads `RunResult` scores and errors, and writes Markdown), with `-prof gc`. Output:
+  `docs/benchmarks/milestone-1-spike.md` with every cell, r with its interval, G with its interval, the W1-cells test of
+  the decision rule, the ratios of both shapes to `idiomatic`, `gc.alloc.rate.norm` per cell with the fix-or-disqualify
+  rule applied, the statement that the x86-64 case is unmeasured, and the machine (JVM, CPU, cores, OS, virtualization:
+  this is an OrbStack Linux VM on Apple silicon, 10 vCPUs, which the report states).
 - **Spike gate.** No x86-64 machine with AVX2 is reachable from this environment, so by the decision rule the
   numbers go to the owner whatever the aarch64 result. The report gives the aarch64 verdict and asks the owner for
   either x86-64 numbers (the spike runs from the `ecs-benchmarks` jar with one command, given in the report) or a
@@ -97,7 +105,8 @@ profiles do not leak between workloads), harness rules of the milestone (`@Fork(
 As sketched: `@Component`, `@GroupingAnnotation` (both `CLASS` retention), `@Read`, `@Delta`, `@EntityId`
 (`CLASS` retention, `PARAMETER` target), `Engine`, `SystemGroup`, `World`, `EngineConfig` (final, private constructor,
 `defaults()` returns one shared instance). Javadoc on every public type and member, stating the exceptions of the
-sketch.
+sketch; `World`'s also states that structural calls from a running system are unsupported until Milestone 2 (the
+milestone's non-goals).
 
 ### SPI (`be.imgn.ecs.spi`)
 
@@ -109,7 +118,7 @@ As sketched. Choices left open by the milestone:
   generated code calls these once per table per run. Engine-only mutators (`append`, `swapRemove`, `moveRow`,
   `grow`) are public, documented as engine-only, as the milestone allows.
 - `GeneratedSystem`: `protected Table[] tables` (initial length 8, doubling in `addTable`), `protected int
-  tableCount`, the `SystemInfo`, and a package-private `long[] mask` the engine sets from `info.components()`.
+  tableCount`, and the `SystemInfo`. System masks live in the engine, in an array parallel to its systems.
 - `EngineContext.componentId(String)` returns `-1` for a component the `World` does not know; after `create`, the
   engine checks every `SystemInfo.components()` and fails engine build naming the component and the system
   (`Host#method`). The generated constructor only stores ids, so a `-1` never reaches a loop.
@@ -125,15 +134,18 @@ As sketched. Choices left open by the milestone:
   after the first; binary-name lookup through a `HashMap<String, ComponentType>` built once (engine build only).
 - `EntityRecords`: `int[] generation`, `int[] table`, `int[] row`, an `int[]` free stack, grown by doubling.
   Handle = `(long) generation << 32 | index`, generation in 1…2^31−1 (starting at 1, so `0L` is never issued; bit 63
-  never set). Destroy increments the generation; at 2^31−1 the index is retired (not pushed on the free stack).
+  never set). Destroying an entity frees its index (`table = -1`) and increments the generation; destroying an entity of
+  generation 2^31−1 retires its index instead (`table = -2`, never pushed on the free stack). `isAlive`, `has` and
+  `destroy` check both the generation and that the index is in use, so a forged handle carrying a freed index's
+  next generation, or a retired index, is never alive.
   A package-private hook sets an index's generation for the retirement test.
 - `Tables`: the table list (id = position), the empty-table root, a `HashMap<MaskKey, Table>` consulted only on a
   transition-cache miss (new combinations, setup only). A new table gets `firstColumn`, its columns (primitive arrays
   by `ColumnKind`, reference arrays through `newReferenceColumn`), initial capacity 16, and is offered to the
   table listener (the engine) once.
 - Row moves: for each component of the source table present in the target, one `System.arraycopy` of one element per
-  column; then `swapRemove` in the source, which moves the last row into the hole, updates the moved entity's record
-  and nulls the vacated reference cells.
+  column; then `swapRemove` in the source, which moves the last row into the hole, nulls the vacated reference cells
+  and returns the moved entity's handle (or `0L`), so `WorldImpl` updates that entity's record.
 - `WorldImpl` (`@Singleton`, `@ExposeAs({World.class, WorldImpl.class})`, `@Inject (Set<ComponentDescriptor>,
   EngineConfig)`): the `World` contract of the sketch; `add` throws IAE when the component is present (Milestone 2
   makes it an overwrite); `add` with a non-component class throws IAE through the sentinel.
@@ -151,16 +163,21 @@ As sketched. Choices left open by the milestone:
 - **Factories on the module path (risk 3).** `module-info` lists the factories inject-processor generates for
   `WorldImpl`, `EngineImpl` and `Wiring` in `provides be.imgn.inject.context.Factory with …`, by hand, from the
   processor's note. If javac rejects a `provides` naming a class generated in the same compilation, the
-  `register-factories` goal of `inject-maven-plugin` (version `${inject.version}`) is used instead. Exercised on the
-  module path only in Milestone 13; here the class path, plus a unit test that the service file lists them.
+  `register-factories` goal of `inject-maven-plugin` (version `${inject.version}`) is used instead. inject's own
+  `inject-examples-module` (v0.1.1) lists generated factories this way. `ecs` has a `module-info`, so its unit tests run
+  on the module path, where `META-INF/services` entries are ignored: a unit test checks the module descriptor's
+  `provides` instead, and the runtime tests construct `WorldImpl` and `EngineImpl` directly; injector-based behaviour is
+  tested in `ecs-tests`.
 
 ### Unit tests
 
 The milestone's runtime list, with test components and their descriptors hand-written in the generated shape
-(`src/test/java/.../components`, covered by the `ecs` Checkstyle suppression); `newInstance()` defaults. Here the
-`List<Item>` round-trip reads its column through a `List<?>[]` view, so `ecs` sources carry no `@SuppressWarnings`
-other than the approved one in `world.store` (Milestone 2); the typed view through the generated helper is tested
-in `ecs-tests`.
+(`src/test/java/.../components`, covered by the `ecs` Checkstyle suppression); `newInstance()` defaults. The
+`List<Item>` round-trip needs no suppression: the value goes in through `world.add` (the descriptor's `store`
+direction, `items[row] = c.items`, which compiles without a warning), and the hand-written test system reads the
+`List<?>[]` column directly, with no typed flyweight load, asserting that it finds the same instance. The typed load
+through the generated helper is tested in `ecs-tests`. `ecs` sources thus carry no `@SuppressWarnings` (Milestone 2
+adds the approved one in `world.store`).
 
 ## Step 4: processor (`ecs-processor`)
 
@@ -173,13 +190,14 @@ in `ecs-tests`.
   descriptor is the milestone's compile error. Components seen by `ComponentStep` in any round are remembered, so a
   host compiled in the same round as its components never looks for a descriptor that is not written yet.
 - **Checks**: every check of the milestone's processor test list, each reported with `Diagnostics` on the offending
-  element. The interception check looks for any annotation on the method or its class (and their meta-annotations)
-  that is itself annotated `be.imgn.inject.InterceptingAnnotation`; `@Nullable` is matched as the type-use annotation
-  `org.jspecify.annotations.Nullable` on the parameter type.
+  element. The interception check matches what inject 0.1.1 intercepts: an annotation present on the method or its class
+  whose type is directly annotated `be.imgn.inject.InterceptingAnnotation`; `@Nullable` is matched as the type-use
+  annotation `org.jspecify.annotations.Nullable` on the parameter type.
 - **Correction to the milestone**: the slot limit counts `load(C, columns..., row)`: one slot for `C`, one per column
   (an array is one slot whatever its element type) and one for `row`, so 253 fields compile and 254 do not for every
   field type. The milestone's "126 and 127 `long` fields" would hold only for `long` values, not `long[]` columns;
-  the test uses 253/254 `long` fields instead. Recorded as a deviation at the code gate.
+  the test uses 253/254 `long` fields instead (checked with javac 25: 254 array parameters fail with "too many
+  parameters"). Put to the owner at the plan gate.
 - **Generation** with gaia's `JavaFile` and `GeneratedSources`, names from `ClassName.generatedName`:
   - `$C$$Component`: as the milestone states; `copyIn` casts `value` once to `C`; `newReferenceColumn` switches on the
     column index (`new String[capacity]`, `new List<?>[capacity]`); for every reference column `store` compares
@@ -192,7 +210,9 @@ in `ecs-tests`.
     calls `get()` once and builds one `SystemInfo` and one system per method in declaration order.
 - **Tests**: gaia-processing-testing, the milestone's list. The fixtures need `be.imgn.ecs` annotations and the SPI
   types the generated code references; as the milestone states, they are declared in `ecs-processor`'s test sources
-  (stubs with the real signatures, in `src/test/resources/stubs`, compiled with each fixture). Drift between stubs
+  (stubs with the real signatures, in `src/test/resources/stubs`, compiled with each fixture), together with
+  `inject` as a test dependency of `ecs-processor` for `@Inject`, `@IntoSet`, `Provider` and
+  `InterceptingAnnotation` (non-compile scopes are ignored by `analyze`). Drift between stubs
   and `ecs` is caught by `ecs-tests`, which compiles the same shapes against the real `ecs` under `-Werror`.
 
 ## Step 5: end to end (`ecs-tests`)
@@ -201,25 +221,28 @@ in `ecs-tests`.
   `Target`, a `List<Item>` component) and the `@Simulation` group annotation; `src/test/java`: hosts and tests.
 - Tests of the milestone's end-to-end list. inject behaviours: the generated factories exist; `TargetCleanup` (no
   `@Inject` constructor, reached only through `Provider<TargetCleanup>`) gets inject's default factory (**risk 4**:
-  if inject-processor 0.1.1 does not create a default factory for a type reached only through `Provider<T>`, the
-  generated contribution falls back to depending on `Host` itself and the owner is told, since decision 5 of the
-  milestones gate then needs inject support).
+  inject-processor 0.1.1's `GatherStage` seeds default factories from `Provider<T>` targets, so this is expected to
+  hold; if it does not, the work stops and the owner is asked, since `Provider<Host>` is the owner's decision).
 - The interception compile error: `TestCompiler` with both processors and a fixture intercepting annotation.
 - `ZeroAllocationTest` exactly as the milestone states.
-- Engine build and injector creation time for this fixture, measured in a test and written to the report (no gate).
+- Engine build and injector creation time for this fixture: a single-shot JMH benchmark (`EngineBuildBenchmark`,
+  `Mode.SingleShotTime`) in `ecs-benchmarks` over the same fixture shape, reported with the step 6 results (no gate).
 
 ## Step 6: library benchmarks and report
 
 - One group annotation per benchmark class (`@IterationGroup`, …), so the single injector of a benchmark builds every
   host of the module but ticks only its own systems. Components in `benchmarks.components`.
-- `IterationBenchmark`, `FragmentationBenchmark`, `FieldKindsBenchmark`, `EntityIdBenchmark`,
-  `GroupOverheadBenchmark` (8 hosts × 8 methods, the 15 empty tables made by adding and removing a marker), and
-  `WorldChurnBenchmark` (`generic` only), each with the milestone's workloads, methods and `@Param` sizes.
+- `IterationBenchmark`, `FragmentationBenchmark`, `FieldKindsBenchmark`, `EntityIdBenchmark`, `GroupOverheadBenchmark`
+  (8 hosts × 8 methods; four marker components, whose 15 non-empty subsets give the 15 empty matching tables, created
+  and emptied in setup), and `WorldChurnBenchmark` (`generic` only), each with the milestone's workloads, methods and
+  `@Param` sizes.
 - **Report tool** (`be.imgn.ecs.benchmarks.report.BenchmarkReport`, main class run by `exec:exec@report`): runs the
   selected benchmarks through JMH's `Runner` with `-prof gc`, computes each ratio, its relative error and the rerun
   rule, and writes Markdown to a file named on the command line (no `System.out`, so Error Prone's `SystemOut` stays
   an error without a suppression). The spike uses its weighted geometric mean.
-- Results in `docs/benchmarks/milestone-1.md`: every cell against its threshold, `gc.alloc.rate.norm`, machine.
+- Results in `docs/benchmarks/milestone-1.md`: every cell's `library` / `flyweightBaseline` ratio against its
+  threshold, the `library` / `idiomaticBaseline` ratio, `WorldChurnBenchmark`'s throughput, `EngineBuildBenchmark`'s
+  times, `gc.alloc.rate.norm`, machine.
 - `JmhSmokeTest`: every benchmark through `Runner` with 0 forks, one 100 ms iteration, the smallest size.
 
 ## Decisions taken by this plan
@@ -228,7 +251,8 @@ in `ecs-tests`.
 - The report tool runs JMH through its API rather than parsing JSON (no JSON dependency).
 - Column order of another compilation's component comes from its descriptor's `load` signature.
 
-None changes the vision or a record; they are listed in the code-gate summary.
+None changes the vision or a record; they are listed in the code-gate summary. The parameter-slot correction is
+the one change to the milestone, put to the owner at the plan gate.
 
 ## Exit
 

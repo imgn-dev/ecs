@@ -1,7 +1,6 @@
 # Templates are one-row tables of their target archetype
 
-**Status:** accepted (Phase 1, vision); per-spawn values confirmed by the owner at the vision gate; values are set
-through views (`with(Class)`, `with(Class, Consumer)`) per [accessor-components](accessor-components.md)
+**Status:** accepted (Phase 1, vision); per-spawn values confirmed by the owner at the vision gate
 
 ## Context
 

@@ -1,7 +1,6 @@
 # Observers are dispatched per batch, with capture-at-change for removals
 
-**Status:** accepted (Phase 1, vision); batch methods pass views instead of flyweights
-([accessor-components](accessor-components.md))
+**Status:** accepted (Phase 1, vision)
 
 ## Context
 

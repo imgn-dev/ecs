@@ -1,9 +1,7 @@
 # Plain component classes, accessed through flyweights
 
-**Status:** superseded by [accessor-components](accessor-components.md): the Milestone 1 spike found accessors
-faster (weighted geometric mean of accessor / flyweight 3.44 on aarch64,
-[milestone-1-spike](../benchmarks/milestone-1-spike.md)), and the owner adopted them at the spike gate. Kept as the
-record of the alternative.
+**Status:** the owner chose "the more performant model": flyweights or accessor interfaces, decided by a benchmark
+spike at the start of Milestone 1 (vision §10.1)
 
 ## Context
 

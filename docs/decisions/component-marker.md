@@ -1,7 +1,6 @@
 # Components carry a @Component marker
 
-**Status:** accepted (Phase 1, vision); the marked type is an interface of accessors
-([accessor-components](accessor-components.md))
+**Status:** accepted (Phase 1, vision)
 
 ## Context
 

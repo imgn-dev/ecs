@@ -1,8 +1,7 @@
 # Change detection with per-row added/changed stamps
 
 **Status:** accepted (Phase 1, vision); counter advance extended to a system's own tick by
-[unified-system-handles](unified-system-handles.md); write-back stamping replaced by the setters of tracked views
-([accessor-components](accessor-components.md))
+[unified-system-handles](unified-system-handles.md)
 
 ## Context
 

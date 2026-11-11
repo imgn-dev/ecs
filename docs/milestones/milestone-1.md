@@ -2,34 +2,30 @@
 
 A user component and a user system go through `ecs-processor` and `inject-processor`, the engine is wired by inject,
 and `tick` runs the generated loop over archetype tables, with the JMH harness measuring it. The milestone opens with
-the component-model spike of vision §10.1, which decided how components are written before any code was generated:
-interfaces of accessors, implemented by generated views ([accessor-components](../decisions/accessor-components.md);
-this document was revised for them at the spike gate).
+the component-model spike of vision §10.1, which decides how components are written before any code is generated.
 
 ## Scope
 
-1. **Component-model spike** (§10.1, done): hand-written loops in the exact shape each model would generate, the
-   workloads, the decision rule and the record updates below. Accessors won on aarch64 and the owner adopted them
-   ([accessor-components](../decisions/accessor-components.md),
-   [milestone-1-spike](../benchmarks/milestone-1-spike.md)).
+1. **Component-model spike** (§10.1, [flyweight-components](../decisions/flyweight-components.md)): hand-written loops
+   in the exact shape each model would generate, the workloads, the decision rule and the record updates below. The
+   rest of this document assumes flyweights; if the spike selects accessor interfaces, it is revised first.
 2. **Build** (§5, §10.5, [build-overrides](../decisions/build-overrides.md)): module dependencies,
-   `-Xlint:-processing` and processor paths appended, the spike's two suppressions in `ecs-benchmarks` and
-   `GeneratedSystem`'s in `ecs`, reactor `ecs-processor` on `annotationProcessorPaths` verified (done).
-3. **`@Component` interfaces** (§3.2, §4.1): one column per property, for all eight primitive types, enums and other
-   references; a descriptor (`$C$$Component`, contributed with `@IntoSet`) and two views (`$C$$View` reading and
-   writing, `$C$$ReadView` whose setters throw `UnsupportedOperationException`); the optional `@Defaults` method, run
-   once per world on a view of the component's defaults row when the world is built, and the check that every
-   reference property not declared `@Nullable` is non-null after it. A property of a parameterized type (`List<Item>`)
-   gets its typed column view through a suppressed one-line helper (see *Component property types and declaration*
-   below).
+   `-Xlint:-processing` and processor paths appended, the component-only `VisibilityModifier` suppression (if flyweights
+   win), reactor `ecs-processor` on `annotationProcessorPaths` verified.
+3. **`@Component` descriptors** (§3.2, §4.1): one column per instance field, `transient` ones included (Milestone 12
+   counts them in `SerializedField.column`), for all eight primitive types, enums and other references; static
+   `load`/`store`; default values from `new C()`; `@IntoSet` contribution. A field of a parameterized type
+   (`List<Item>`) gets its typed column view through a suppressed one-line helper, and the class extends `Object`
+   directly (see *Component field types and superclass* below). A component whose `load`/`store` would exceed the JVM's
+   255 parameter slots is a compile error naming the class.
 4. **Storage** (§6, [entity-handles](../decisions/entity-handles.md)): archetype SoA tables, dense rows with
    swap-remove, entity records, handles with a 32-bit index and a 31-bit generation, index recycling and retiring,
    cached table transitions, matching of tables against systems with bit sets.
-5. **`World` between ticks** (§3.2 engine setup, §7.17): immediate `create`, `destroy`, `add(entity, Class)` (a view on
-   the new row, holding the defaults), `remove`, `has`, `isAlive`, `entityCount`.
-6. **Per-entity systems** (§3.2 parameter table, system kinds): component parameters (views; read views with
-   `@Read`), `@Delta float`, `@EntityId long`, `World`; generated system classes (§4.3, untracked tables) and
-   `$Host$$Systems` contributions (§4.1).
+5. **`World` between ticks** (§3.2 engine setup, §7.17): immediate `create`, `destroy`, `add(entity, value)`,
+   `remove`, `has`, `isAlive`, `entityCount`.
+6. **Per-entity systems** (§3.2 parameter table, system kinds): component parameters, `@Read`, `@Delta float`,
+   `@EntityId long`, `World`; generated system classes (§4.3, stamp-free variant) and `$Host$$Systems` contributions
+   (§4.1).
 7. **Groups** (§3.2, §7.9 tie-break): user annotations marked `@GroupingAnnotation`; systems of a group run
    sequentially, ordered by host binary name, then declaration index; `engine.systems(G)` and `SystemGroup.tick`.
 8. **Engine wiring** (§4.2 steps 2–3, [inject-wiring](../decisions/inject-wiring.md)): `World` and `Engine` as inject
@@ -41,9 +37,7 @@ this document was revised for them at the spike gate).
 10. **Processor checks** (§3.2, §4.1) for components, the parameters above, hosts, group annotations on methods, and
     inject interception on system methods and their classes.
 11. **Measurement** (§8, [benchmark-criteria](../decisions/benchmark-criteria.md)): the `ecs-benchmarks` JMH harness
-    with both baselines, the benchmarks below, a smoke test, and the exact zero-allocation tests
-    ([benchmark-gates](../decisions/benchmark-gates.md)): `ZeroAllocationTest` in `ecs-tests` and
-    `BenchmarkAllocationTest` in `ecs-benchmarks`.
+    with both baselines, the benchmarks below, a smoke test, and the exact zero-allocation test in `ecs-tests`.
 
 ## Non-goals
 
@@ -53,14 +47,14 @@ this document was revised for them at the spike gate).
 - Aspects, `@Nullable` components, `Query`, cursors: Milestone 3.
 - No-entity and interval systems, the unique-name check, `@Before`/`@After`, phases, the shipped `@Update`/`@Render`
   lifecycle, retention checks: Milestone 4. Until then a system needs at least one component parameter.
-- `SystemHandle<H>`, `engine.system`, `@Standalone`: Milestone 5. Provided values: Milestone 6. Change detection,
-  `$C$$TrackedView` and stamping: Milestone 7 (the spike measured stamping by hand only). Observers: Milestone 8.
-- `ecs-processor` on the processor path of `ecs` itself: Milestone 4. `@EntityRef`, getter-only relationship targets
-  and `ChildOf`: Milestone 9. Templates: Milestone 10.
+- `SystemHandle<H>`, `engine.system`, `@Standalone`: Milestone 5. Provided values: Milestone 6. Change detection and
+  the stamping loop variant: Milestone 7 (the spike measures stamping by hand only). Observers: Milestone 8.
+- `ecs-processor` on the processor path of `ecs` itself: Milestone 4. `@EntityRef` and `ChildOf`: Milestone 9.
+  Templates: Milestone 10.
 - Worker threads, `Engine.close()` and `@PreDestroy`, access declarations: Milestone 11; the `parallel` element of
-  `@GroupingAnnotation` is declared in Milestone 4 and read in Milestone 11. Codecs, `@Component(serialized)` and
-  `@NotSerialized`: Milestone 12. Layout hashes, conditions copied onto contributions, `EngineConfig` filters,
-  `ecs-testing`: Milestone 13.
+  `@GroupingAnnotation` is declared in Milestone 4 and read in Milestone 11. Codecs and `@Component(serialized)`:
+  Milestone 12. Layout hashes, conditions copied onto contributions, `EngineConfig` filters, `ecs-testing`:
+  Milestone 13.
 
 ## Modules
 
@@ -81,22 +75,22 @@ this document was revised for them at the spike gate).
 - **`ecs-benchmarks`**: depends on `ecs`, `jmh-core`; test scope JUnit, AssertJ (the smoke test); `ecs-processor`,
   `inject-processor` and `jmh-generator-annprocess` on the processor path; an `exec-maven-plugin` execution (managed
   by the parent) running `org.openjdk.jmh.Main` on the module's class path. Benchmark state fields are initialized at
-  their declaration and replaced in `@Setup`, so NullAway needs no option. The spike landed first: JMH's generated
-  sources pass `-Xlint:all -Werror` with no exclusion.
-- **Checkstyle** ([build-overrides](../decisions/build-overrides.md)): `ecs-benchmarks` keeps a module-level
-  suppressions file restating the parent's entries and adding `VisibilityModifier` for the spike's flyweight
-  classes (`[\\/]src[\\/]main[\\/].*[\\/]spike[\\/]components[\\/][^\\/]+\.java$`) and `ParameterNumber` for the
-  spike package (`[\\/]src[\\/]main[\\/].*[\\/]spike[\\/][^\\/]+\.java$`); `ecs` suppresses `VisibilityModifier` for
-  `spi/GeneratedSystem.java` alone. `ecs-tests` needs no suppression (components are interfaces): the file added for
-  flyweights before the spike gate is removed.
+  their declaration and replaced in `@Setup`, so NullAway needs no option. The spike lands first; whether JMH's
+  generated sources pass `-Xlint:all -Werror` is known then; any exclusion it needs is submitted for approval, with
+  its reason, before use.
+- **Checkstyle** (`ecs`, `ecs-tests`, `ecs-benchmarks`, flyweights only): a module-level suppressions file restating
+  the parent's entries and adding `VisibilityModifier` for component files, which live in packages named
+  `components`. In `ecs` the pattern matches test sources only
+  (`[\\/]src[\\/]test[\\/].*[\\/]components[\\/][^\\/]+\.java$`); in `ecs-tests` (separately compiled components)
+  and `ecs-benchmarks`, which keep components in `src/main/java`, it matches main and test sources
+  (`[\\/]src[\\/](main|test)[\\/].*[\\/]components[\\/][^\\/]+\.java$`), as §10.5 approves.
 - **`ecs-testing`**: untouched.
 
 ## API sketch
 
 ```java
 // be.imgn.ecs
-@Retention(CLASS) @Target(TYPE) public @interface Component {}        // on interfaces only
-@Retention(CLASS) @Target(METHOD) public @interface Defaults {}        // on one default method of a component
+@Retention(CLASS) @Target(TYPE) public @interface Component {}
 @Retention(CLASS) @Target(ANNOTATION_TYPE) public @interface GroupingAnnotation {}   // parallel: Milestone 4
 @Target(PARAMETER) public @interface Read {}
 @Target(PARAMETER) public @interface Delta {}
@@ -112,9 +106,7 @@ public interface SystemGroup {
 public interface World {
     long create();
     void destroy(long entity);                      // IAE if not alive
-    <C> C add(long entity, Class<C> component);     // the defaults, and the world's view on the new row, valid until
-                                                    // the next call on this world; IAE if not alive, not a
-                                                    // component, or present
+    void add(long entity, Object component);       // copies the fields; IAE if not alive, not a component, present
     void remove(long entity, Class<?> component);  // IAE if not alive or not a component; absent: no effect
     boolean has(long entity, Class<?> component);  // false for a dead or stale handle; IAE if not a component
     boolean isAlive(long entity);
@@ -126,20 +118,14 @@ public final class EngineConfig {
 
 // be.imgn.ecs.spi (generated code only; non-generic so @IntoSet keys are plain Set<X>)
 public abstract class ComponentDescriptor {
-    protected ComponentDescriptor(Class<?> type, String[] properties, ColumnKind[] columns,
-                                  boolean[] nonNull);  // per column: the property name, its kind, whether a
-                                                       // reference property must be non-null after @Defaults
-    public abstract void defaults(Table defaults);     // runs @Defaults on a view of row 0 (nothing without one)
-    public abstract ComponentView newView();           // a $C$$View, for World.add
+    protected ComponentDescriptor(Class<?> type, ColumnKind... columns);
+    public abstract Object newInstance();                               // defaults: new C()
+    public abstract void copyIn(Object value, Table table, int column, int row);  // World.add; column: the
+                                                                        // component's first; checked cast inside
     public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
-    // Milestone 2 adds newStore(...); Milestone 12 serialized(), serializedProperties(), enumConstants(column),
-    // writeColumns and readColumns; Milestone 13 layoutHash(); Milestone 9 a second constructor,
+    // Milestone 2 adds newStore(...); Milestone 12 serialized(), serializedFields(), enumConstants(column),
+    // writeColumns, readColumns and fillDefaults; Milestone 13 layoutHash(); Milestone 9 a second constructor,
     // entityRef(column), relationTarget() and onTargetDestroyed()
-}
-public abstract class ComponentView {                  // every generated view extends it
-    protected ComponentView();
-    public abstract void attach(Table table, int column);  // takes the component's column arrays; column: its first
-    public abstract void row(int row);
 }
 public enum ColumnKind { BOOLEAN, BYTE, SHORT, CHAR, INT, LONG, FLOAT, DOUBLE, REFERENCE }
 public final class Table {
@@ -181,102 +167,62 @@ public interface EngineContext { int componentId(String binaryName); World world
 call that hands a member its own state (its command buffer, its queries) takes a `MemberInfo`, so observers obtain
 them exactly as systems do. Its constructor is package-private and the class sealed: only the SPI subclasses it.
 
-The runtime creates every reference column through `newReferenceColumn`, so its runtime type is the property's type
-and the cast in generated code holds; growth with `Arrays.copyOf` keeps that type.
+The runtime creates every reference column through `newReferenceColumn`, so its runtime type is the field's type and
+the cast in generated code holds; growth with `Arrays.copyOf` keeps that type.
 
-**Defaults.** Building the `World` gives each component a private one-row defaults table (not a table of the world:
-never matched, never counted), runs `defaults` on it, then checks every column flagged `nonNull` and fails, naming
-the component and the property, if one holds `null`. Every add copies the defaults row into the new row with one
-`System.arraycopy` per column, then returns the view. `World.add` casts the descriptor's view with
-`component.cast(view)`, a checked cast, so no unchecked conversion is needed.
+**Component field types and superclass** (settled by the owner at the Phase 2 milestones gate; vision §3.2, §10.5,
+[flyweight-components](../decisions/flyweight-components.md), [build-overrides](../decisions/build-overrides.md)):
 
-**Component property types and declaration** (vision §3.2, §10.5,
-[accessor-components](../decisions/accessor-components.md), [build-overrides](../decisions/build-overrides.md)):
-
-- *A property whose type is not reifiable* (JLS §4.7: `List<Item>`, `List<? extends Item>`, `List<Item>[]`) is
+- *A field whose type is not reifiable* (JLS §4.7: `List<Item>`, `List<? extends Item>`, `List<Item>[]`) is
   accepted. Its column is created as an array of the erasure (`new List<?>[capacity]`, `new List<?>[][capacity]`),
-  and each generated view of it gets its typed view of the column through one private static helper,
+  and each generated class that loads it gets its typed view through one private static helper,
   `@SuppressWarnings("unchecked") private static List<Item>[] items(Object[] column) { return (List<Item>[]) column; }`,
   the only suppressed statement in generated code. The cast is sound because only generated code stores into the
-  column, from the typed setter. It costs one `checkcast` against the erasure per table change, like any reference
-  column, and C2 inlines the helper. A raw property type (`List items()`) is reifiable: its column is declared in the
-  unbounded-wildcard form (`List<?>[]`), which a raw getter returns and a raw setter stores without a warning (checked
-  with javac 25 under `-Xlint:all -Werror` by the plan, arrays of raw types included), so it needs no helper. A type
-  variable cannot occur: generic components and generic accessors are rejected.
-- *A superinterface* is a compile error: inherited accessors may come from another compilation, and the column layout
-  would depend on another type. Default methods that call accessors cover shared behaviour.
-- *Methods that are not properties*: default, static and private methods are allowed and generate nothing; an
-  abstract method that is not one half of a property, including one redeclaring a public `Object` method
-  (`int hashCode()`), is a compile error.
+  column, from the typed field. It costs one `checkcast` against the erasure per table change, like any reference
+  column, and C2 inlines the helper. A raw field type (`List items`) is reifiable: its column is declared in the
+  unbounded-wildcard form (`List<?>[]`), which loads into and stores from a raw field without a warning (checked
+  with javac 25 under `-Xlint:all -Werror`, arrays of raw types included), so it needs no helper. A type variable
+  cannot occur: generic, inner and local component classes are rejected.
+- *A superclass other than `Object`* is a compile error: inherited fields may be inaccessible from the descriptor's
+  package, and the column layout would depend on another class, possibly from another compilation.
 
 `World`, `Engine` and `SystemGroup` are plain interfaces; nothing requires sealing them. (Sealed types whose
 implementations sit in an internal package are fine: `ecs` is compiled as a named module, and the JVM accepts public
 permitted subclasses in another package of the same run-time module, the unnamed one included.)
 
-**Generated:** `$C$$Component` (public final, extends `ComponentDescriptor`, `@IntoSet`, `@Inject` constructor);
-`$C$$View` and `$C$$ReadView` (public final, extend `ComponentView`, implement `C`; one field per column array, an
-`int row`, a public no-argument constructor; a getter returns `column[row]`, a setter stores `column[row] = value`, a
-read view's setter throws `UnsupportedOperationException` naming the component and the property);
-`$Host$$method$$System` (final, the loop of §4.3 without stamps, one view per component parameter as a final field,
-views attached once per table and re-pointed once per row, never a column lookup per entity); `$Host$$Systems`
-(public final, `@IntoSet(SystemContribution.class)`, `@Inject` constructor taking `Provider<Host>`, vision §4.1;
-`create` calls `get()` once and passes the instance to every system it creates; Milestone 13 skips the call when the
-filters exclude every member). Milestone 7 adds `$C$$TrackedView`; Milestone 9 the getter-only target of relationship
-components.
+**Generated:** `$C$$Component` (public final, extends `ComponentDescriptor`, `@IntoSet`, `@Inject` constructor, static
+`load(C, columns..., row)` and `store(C, columns..., row)`, at most 255 parameter slots; `store` compares a reference
+before writing it); `$Host$$method$$System` (final, the loop of §4.3 without stamps, flyweights as final fields, column
+arrays fetched once per table, never per entity); `$Host$$Systems` (public final, `@IntoSet(SystemContribution.class)`,
+`@Inject` constructor taking `Provider<Host>`, vision §4.1; `create` calls `get()` once and passes the instance to
+every system it creates; Milestone 13 skips the call when the filters exclude every member). Milestone 9 adds
+`storeBack` (and `storeChanged`) for flyweight write-backs of relationship components; `store` stays complete for every
+add.
 
 ## Usage examples
 
-Components, with several column kinds, a helper and defaults (`byte`, `short`, `char` and `double` columns appear in
-the processor tests and `PropertyKindsBenchmark`):
+Components, with several column kinds and a default (`byte`, `short`, `char` and `double` columns appear in the
+processor tests and `FieldKindsBenchmark`):
 
 ```java
 @Component
-public interface Position {
-    float x();
-    void x(float x);
-    float y();
-    void y(float y);
-
-    default void translate(float dx, float dy) {   // a helper, not a property
-        x(x() + dx);
-        y(y() + dy);
-    }
-}
+public final class Position { public float x; public float y; }
 
 @Component
-public interface Velocity {
-    float dx();
-    void dx(float dx);
-    float dy();
-    void dy(float dy);
-}
+public final class Velocity { public float dx; public float dy; }
 
 public enum Layer { WORLD, UI }            // a plain enum: the type of an enum column
 
 @Component
-public interface Sprite {
-    Layer layer();                          // enum column
-    void layer(Layer layer);
-    String name();                          // reference column, non-null: @Defaults must set it
-    void name(String name);
-    int frame();
-    void frame(int frame);
-    boolean visible();
-    void visible(boolean visible);
-
-    @Defaults                               // run once per world; every new Sprite starts from these values
-    default void defaults() {
-        layer(Layer.WORLD);
-        name("");
-        visible(true);
-    }
+public final class Sprite {
+    public Layer layer = Layer.WORLD;       // enum column, default from new Sprite()
+    public String name = "";                // reference column
+    public int frame;
+    public boolean visible = true;
 }
 
 @Component
-public interface Target {                   // another entity's handle; 0L for none
-    long entity();
-    void entity(long entity);
-}
+public final class Target { public long entity; }   // another entity's handle; 0L for none
 ```
 
 A user group (the shipped lifecycle arrives in Milestone 4) and per-entity systems:
@@ -296,15 +242,16 @@ public final class Movement {                // the vision's host, reduced to mo
 
     @Simulation
     void move(Position position, @Read Velocity velocity, @Delta float delta) {
-        position.translate(velocity.dx() * delta, velocity.dy() * delta);
+        position.x += velocity.dx * delta;
+        position.y += velocity.dy * delta;
     }
 }
 
 public final class TargetCleanup {           // no @Inject constructor: inject's default factory
     @Simulation
     void forget(Target target, @EntityId long self, World world) {
-        if (target.entity() == self || !world.isAlive(target.entity())) {
-            target.entity(0L);               // 0L is never a live handle
+        if (target.entity == self || !world.isAlive(target.entity)) {
+            target.entity = 0L;              // 0L is never a live handle
         }
     }
 }
@@ -317,10 +264,14 @@ try (var injector = Injector.create()) {
     var engine = injector.getInstance(Engine.class);
     var world = engine.world();
     var simulation = engine.systems(Simulation.class);
+    var position = new Position();
+    var velocity = new Velocity();
     for (int i = 0; i < 10_000; i++) {
+        position.x = i;
+        velocity.dx = 1;
         long entity = world.create();
-        world.add(entity, Position.class).x(i);   // a view on the new row, valid until the next World call
-        world.add(entity, Velocity.class).dx(1);
+        world.add(entity, position);         // copies the fields; the instance is not kept
+        world.add(entity, velocity);
     }
     while (running) {
         simulation.tick(delta);              // Movement.move, then TargetCleanup.forget (binary names)
@@ -339,13 +290,7 @@ public final class Spawner {
     @Inject
     public Spawner(World world) { this.world = world; }
 
-    public long spawn(float x, float y) {
-        long entity = world.create();
-        var position = world.add(entity, Position.class);
-        position.x(x);
-        position.y(y);
-        return entity;
-    }
+    public long spawn(Position at) { long e = world.create(); world.add(e, at); return e; }
 }
 ```
 
@@ -358,20 +303,6 @@ public final class Broken {
     @Simulation @Logged void c(Position p) {}           // @Logged intercepts (inject): allocates per call
     @Simulation void d(@Read World world) {}            // @Read on a non-component; no component parameter
 }
-
-@Component
-public interface Half {
-    float x();                                          // a getter without its setter
-}
-
-@Component
-public interface Mixed {
-    float x();
-    void x(double x);                                   // getter and setter of different types
-}
-
-@Component
-public final class Old { public float x; }              // a class: components are interfaces
 ```
 
 ## Dependencies
@@ -403,26 +334,23 @@ later is a rename.
 
 ## Test requirements
 
-- **Spike** (done): each shape checked against the idiomatic loop for identical results on a small world before
-  measuring, W3's stamp columns included; each shape's exact allocation per tick (`SpikeAllocationTest`).
+- **Spike:** each shape checked against the idiomatic loop for identical results on a small world before measuring,
+  W3's stamp columns included.
 - **Processor** (`ecs-processor`, gaia-processing-testing, annotations declared in test sources): generated sources for
-  each column kind, for raw and unbounded-wildcard property types (columns in the `List<?>[]` form), for
-  parameterized, bounded-wildcard and generic-array property types (`List<Item>`, `List<? extends Item>`,
-  `List<Item>[]`: one suppressed typed-view helper per such column and generated class, and no other
-  `@SuppressWarnings` in any generated source), for a component with default, static and private methods (no code
-  generated for them), for `@Defaults`, for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a static
-  nested host and a nested component; a read view's setters throw (assertion on the generated source); every generated
-  source compiles under `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with message and line,
-  for each check: `@Component` on a class, enum, record or annotation; a generic, sealed or local interface; a
-  component not accessible from the top level of its package (a `private` nested interface); a superinterface; no
-  property (until tags); an abstract method that is no half of a property (two parameters, a `void` getter, a setter
-  returning a value, a generic method, a redeclared `Object` method such as `int hashCode()`); a getter without its
-  setter or a setter without its getter (until Milestone 9's relationship targets); getter and setter of different
-  types; a property type not accessible from the component's package (a `private` member type); `@Defaults` on an
-  abstract, static or private method, on one with parameters or a return value, twice in one component, or outside
-  a component; at a system, a component parameter whose interface is not accessible from the host's package; a
-  parameter that is not a component, `World`, `@Delta float` or `@EntityId long`; a primitive without
-  `@Delta`/`@EntityId`; `@Delta` on a non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`;
+  each column kind, for a `transient` field (it gets a column), for raw and unbounded-wildcard field types (columns in
+  the `List<?>[]` form), for parameterized, bounded-wildcard and generic-array field types (`List<Item>`, `List<?
+  extends Item>`, `List<Item>[]`: one suppressed typed-view helper per such column and generated class, and no other
+  `@SuppressWarnings` in any generated source), for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a
+  static nested host; `store` compares a reference before writing it (assertion on the generated source); every
+  generated source compiles under `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with message
+  and line, for each check: `@Component` on an interface, enum, annotation or record; an abstract, inner, local or
+  generic class; a component class not accessible from the top level of its package (a `private` nested class); no
+  accessible no-argument constructor; a superclass other than `Object`; no instance field (until tags); a private or
+  final instance field; `load`/`store` beyond 255 parameter slots (253 `int` fields compile, 254 do not; likewise 126
+  and 127 `long` fields); a field whose type is not accessible from the descriptor (a `private` member type); at a
+  system, a field type of a component parameter not accessible from the host's package (a package-private enum of
+  another package); a parameter that is not a component, `World`, `@Delta float` or `@EntityId long`; a primitive
+  without `@Delta`/`@EntityId`; `@Delta` on a non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`;
   `@Read` on a non-component; a `@Nullable` component (until Milestone 3); one component or `World` twice; no component
   parameter; a static, private, abstract or generic system method, a non-`void` one, one declaring checked exceptions;
   two group annotations on one method; an abstract, generic, inner or private host; an intercepting annotation on a
@@ -430,39 +358,28 @@ later is a rename.
   `ecs-processor`).
 - **Runtime unit tests** (`ecs`): handle packing; `0L` never issued; recycling; an index retired at generation
   2^31 − 1 (set through a package-private hook); stale handles rejected; swap-remove updates the moved entity's record
-  and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the property's array
-  type (the erasure for a parameterized property type) after creation and growth; a `List<Item>` property round-trips
+  and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the field's array
+  type (the erasure for a parameterized field type) after creation and growth; a `List<Item>` field round-trips
   through `world.add` and a system; a repeated transition reuses the cached target; component ids independent of set
   iteration order; tables created before engine build matched at build, later ones on creation; the `World`
-  contracts of the API sketch (`has` with a non-component class included); the view `world.add` returns holds the
-  defaults (the zero values without `@Defaults`, the values `@Defaults` set with it), writes through it reach the
-  row, and the next `World` call re-points it; `@Defaults` runs once per world; world build fails, naming the component
-  and the property, when a non-`@Nullable` reference property is `null` after `@Defaults` (or has no `@Defaults`), and
-  succeeds when the property is `@Nullable`; engine build with empty sets; engine build fails, naming the component and
-  the system, when a system uses a component whose descriptor is absent from the set; group order; an unknown key
-  gives an empty group; re-entrant `tick`; `tick` with a negative, NaN or infinite delta throws IAE; a throwing system
-  stops the tick, the throwable propagates unchanged and the next tick runs normally.
-- **End-to-end** (`ecs-tests`): exact results of `move` and `forget` over several tables; a setter called on a `@Read`
-  view throws `UnsupportedOperationException` naming the component and the property, and the row is unchanged;
-  `@EntityId` matches the created handles; ordering across hosts; the inject behaviours of §9 (factories for generated
-  classes, a default factory for a host only a generated contribution depends on, `@Default` empty sets beside
-  contributions), a `@Singleton` host shared with application code, `World` injected into a host, `Provider<Engine>`
-  in a host; a host dependency replaced through an `Injector.builder()` override (§7.17), the system seeing the
-  replacement; the interception compile error with a real inject intercepting annotation, through `TestCompiler` with
-  both processors.
+  contracts of the API sketch (`has` with a non-component class included); `newInstance()` returns the field
+  initializers' values and `world.add` of it stores them; engine build with empty sets; engine build fails, naming
+  the component and the system, when a system uses a component whose descriptor is absent from the set; group order;
+  an unknown key gives an empty group; re-entrant `tick`; `tick` with a negative, NaN or infinite delta throws IAE; a
+  throwing system stops the tick, the throwable propagates unchanged and the next tick runs normally.
+- **End-to-end** (`ecs-tests`): exact results of `move` and `forget` over several tables; `@Read` values are not
+  written back; `@EntityId` matches the created handles; ordering across hosts; the inject behaviours of §9 (factories
+  for generated classes, a default factory for a host only a generated contribution depends on, `@Default` empty sets
+  beside contributions), a `@Singleton` host shared with application code, `World` injected into a host,
+  `Provider<Engine>` in a host; a host dependency replaced through an `Injector.builder()` override (§7.17), the
+  system seeing the replacement; the interception compile error with a real inject intercepting annotation, through
+  `TestCompiler` with both processors.
 - **`ZeroAllocationTest`** (`ecs-tests`): reads `com.sun.management.ThreadMXBean.getCurrentThreadAllocatedBytes()`;
   fails (never passes vacuously) unless `isThreadAllocatedMemorySupported()` and `isThreadAllocatedMemoryEnabled()`
   are both true; asserts that two consecutive readings differ by 0; builds 10,000 entities over at least four
   tables and a group of `move` and `forget`; warms up with 20,000 iterations of tick plus between-tick churn
-  (destroy 100 entities, create 100 with recycled indices, `world.add` with values set through the returned view and
-  `world.remove` on existing transitions); then expects exactly 0 bytes over 2,000 further iterations. Later
-  milestones extend this test.
-- **`BenchmarkAllocationTest`** (`ecs-benchmarks`, [benchmark-gates](../decisions/benchmark-gates.md)): for every
-  library benchmark and every `@Param` combination at the smallest entity count, builds the benchmark's state as its
-  `@Setup` does, runs each library method (`library`, or the methods stated for a benchmark without baselines, such
-as `WorldChurnBenchmark`'s) 20,000 times on the test thread, then expects exactly 0 bytes over 2,000
-  further operations, with the same counter and the same never-vacuous checks as `ZeroAllocationTest`. Later
-  milestones' benchmarks join it.
+  (destroy 100 entities, create 100 with recycled indices, `world.add` and `world.remove` on existing transitions);
+  then expects exactly 0 bytes over 2,000 further iterations. Later milestones extend this test.
 - **JMH smoke test** (`ecs-benchmarks`): a JUnit test running every benchmark through JMH's `Runner` with 0 forks, one
   100 ms iteration and the smallest entity count, failing on any benchmark error; part of `./mvnw verify`.
 
@@ -474,30 +391,25 @@ as `WorldChurnBenchmark`'s) 20,000 times on the test thread, then expects exactl
   NullAway and `-Xlint:all -Werror` included, on hand-written and generated code, which proves the reactor
   `ecs-processor` resolves on `annotationProcessorPaths`. If it cannot, that is a structural blocker raised at once.
 - Every check of the processor has its compile-error test; every test of the section above passes.
-- The spike's outcome is recorded (done at the spike gate): [accessor-components](../decisions/accessor-components.md)
-  supersedes [flyweight-components](../decisions/flyweight-components.md) with the numbers,
-  [DECISIONS.md](../DECISIONS.md) and vision §10.1 state the result, and
-  [build-overrides](../decisions/build-overrides.md) states which suppressions remain.
+- The spike's outcome is recorded: [flyweight-components](../decisions/flyweight-components.md) gets the numbers and
+  its final status (or a new record superseding it), [DECISIONS.md](../DECISIONS.md) and vision §10.1 state the
+  result, and [build-overrides](../decisions/build-overrides.md) states whether the suppression is active.
 
 ### Performance
 
-**Harness rules** for every milestone ([benchmark-gates](../decisions/benchmark-gates.md)): each benchmark class has
-`library`, `accessorBaseline` and `idiomaticBaseline` methods over the same workload, except benchmarks with no
-hand-written equivalent (such as `WorldChurnBenchmark`), whose methods and ratios are stated with them, and the spike
-(`flyweight`, `accessor`, `idiomatic`); throughput mode, one operation = one tick; `@Fork(3)` with `-Xms2g -Xmx2g
--XX:+AlwaysPreTouch`, 5 warm-up and 5 measurement iterations of 1 s, fixed in the class; JDK 25, G1. Baselines use
-arrays of the same lengths and element types; the accessor baseline reproduces §4.3 exactly (hand-written final view
-classes implementing the same interfaces, attached per table and re-pointed per row, a monomorphic host call), the
-idiomatic one indexes the arrays directly. Like the spike, every benchmark loads at least three implementations of each
-component interface it uses before measuring (`$C$$View`, `$C$$ReadView` and the baseline's view), so class-hierarchy
-analysis cannot devirtualize the accessor calls without a type guard, as in a real application. A ratio is mean score /
-mean score. Its relative error is √((e₁/s₁)² + (e₂/s₂)²), where s is a score and e its JMH error (the half-width of
-JMH's 99.9 % confidence interval); a weighted geometric mean of ratios has the relative error √(Σ (wᵢ·εᵢ)²) over the
-ratios' relative errors εᵢ and weights wᵢ. When a ratio misses its threshold by less than its error, the benchmark is
-rerun once and the rerun decides. Every library method allocates exactly 0 bytes per operation in steady state, as
-`BenchmarkAllocationTest` checks; `gc.alloc.rate.norm` from `-prof gc` is reported, not gated (it counts JMH's own
-threads too). Thresholds gate on the aarch64 development machine; results from other machines are reported without a
-gate. Results are reported with JVM, CPU, core count and OS.
+**Harness rules** for every milestone: each benchmark class has `library`, `flyweightBaseline` and `idiomaticBaseline`
+methods over the same workload, except benchmarks with no hand-written equivalent (such as `WorldChurnBenchmark`), whose
+methods and ratios are stated with them, and the spike (`flyweight`, `accessor`, `idiomatic`); throughput mode, one
+operation = one tick; `@Fork(3)` with `-Xms2g -Xmx2g -XX:+AlwaysPreTouch`, 5 warm-up and 5 measurement iterations of 1
+s, fixed in the class; JDK 25, G1. Baselines use arrays of the same lengths and element types; the flyweight baseline
+reproduces §4.3 exactly (flyweight fields, static load/store helpers, a monomorphic host call), the idiomatic one
+indexes the arrays directly. A ratio is mean score / mean score. Its relative error is √((e₁/s₁)² +
+(e₂/s₂)²), where s is a score and e its JMH error (the half-width of JMH's 99.9 % confidence interval); a weighted
+geometric mean of ratios has the relative error √(Σ (wᵢ·εᵢ)²) over the ratios' relative errors εᵢ and
+weights wᵢ. When a ratio misses its threshold by less than its error, the benchmark is rerun once and the rerun
+decides. Every library benchmark has `gc.alloc.rate.norm` < 0.01 B/op under `-prof gc`. Thresholds gate on the aarch64
+development machine; results from other machines are reported without a gate. Results are reported with JVM, CPU, core
+count and OS.
 
 - **Vectorizing hardware** (vision §8.5): whenever an x86-64 machine with AVX2 or wider is measured (the spike's,
   when available), every benchmark's `library` / `idiomaticBaseline` ratio is reported for it separately from the
@@ -543,19 +455,13 @@ flyweights win, the milestone continues and the numbers are part of its code rev
 records and Milestones 1–3 are revised at the spike's gate, where the work stops before any code generation, and
 Milestones 4–13 (several hard-code flyweight shapes) are revised before their plans are written.
 
-**Outcome** (spike gate, [milestone-1-spike](../benchmarks/milestone-1-spike.md)): on aarch64, G = 3.44 (interval
-[3.27, 3.61]) and no W1 cell favours flyweights: accessors win. x86-64 was unmeasured; the owner decided on the
-aarch64 result alone and adopted accessors. The allocation rule was applied by `SpikeAllocationTest`'s exact count
-(0 bytes for every shape and workload), since `-prof gc` cannot resolve 0.01 B/op for slow cells; the owner made the
-exact count the allocation gate of every benchmark ([benchmark-gates](../decisions/benchmark-gates.md)).
-
-**Library benchmarks** (thresholds: `library` / `accessorBaseline`; `library` / `idiomaticBaseline` reported):
+**Library benchmarks** (thresholds: `library` / `flyweightBaseline`; `library` / `idiomaticBaseline` reported):
 
 - **`IterationBenchmark`**: W1's `move` over 10k / 100k / 1M entities in one table. Threshold ≥ 0.90 / 0.95 / 0.95.
 - **`FragmentationBenchmark`**: `move` over 100k / 1M entities spread evenly over 64 tables (six one-`byte` marker
   components). Threshold ≥ 0.90.
-- **`PropertyKindsBenchmark`**: `MIXED`, one property of each primitive type, an enum and a `String`, numbers updated
-  and references only read; `WIDE`, workload W2 (one property of 16 read); 100k / 1M. Threshold ≥ 0.95.
+- **`FieldKindsBenchmark`**: `MIXED`, one field of each primitive type, an enum and a `String`, numbers updated and
+  references unchanged; `WIDE`, workload W2; 100k / 1M. Threshold ≥ 0.95.
 - **`EntityIdBenchmark`**: `forget` (`Target`, `@EntityId long`, `World`) over 100k / 1M entities in one table, a
   quarter of the targets dead; the baselines read the same entities column and call `isAlive` through the same `World`
   instance. Threshold ≥ 0.95.
@@ -563,8 +469,7 @@ exact count the allocation gate of every benchmark ([benchmark-gates](../decisio
   tables left by churn; the baseline calls 64 hand-written loop classes through one abstract method, each walking the
   same 16 tables (15 of them empty), so the ratio includes skipping empty tables. Threshold ≥ 0.90.
 - **`WorldChurnBenchmark`**: between ticks, 100k entities; per operation, destroy one entity, create one, two
-  `world.add` with one property set through each returned view. One method, `generic`; no ratio (no hand-written
-  equivalent): throughput reported.
+  `world.add`. One method, `generic`; no ratio (no hand-written equivalent): throughput reported.
 
 Engine build and injector creation are setup (§8.6): no throughput criterion; their time for the `ecs-tests` fixture
-is reported. The exact zero-allocation criteria are `ZeroAllocationTest` and `BenchmarkAllocationTest` above.
+is reported. The exact zero-allocation criterion is `ZeroAllocationTest` above.

@@ -1,8 +1,6 @@
 # Random access and command recording through generated typed stores
 
-**Status:** accepted (Phase 1, vision); operations superseded by [accessor-components](accessor-components.md):
-`get` returns a view instead of `read`/`write` copying into and from an instance, adds return a view on the added
-values, and the write-back note is gone
+**Status:** accepted (Phase 1, vision)
 
 ## Context
 

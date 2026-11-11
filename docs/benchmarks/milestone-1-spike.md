@@ -6,9 +6,6 @@ development machine. Everything from *Machine* onwards is written by the report 
 
 ## Spike gate
 
-- **Decision (the owner, at this gate):** accessors, on the aarch64 result alone
-  ([accessor-components](../decisions/accessor-components.md)); allocation is gated by exact per-thread counts, JMH's
-  `-prof gc` reported only ([benchmark-gates](../decisions/benchmark-gates.md)).
 - **aarch64: accessors win.** G = 3.44, interval [3.27, 3.61]; every W1 cell favours accessors (r 1.90 to 3.27).
   W2 weighs heavily (r ≈ 50 to 175: a flyweight loads all 16 columns of `Wide`, accessors and the idiomatic loop
   touch 2), but without W2 (weights W1 0.4, W3 0.2, W4 0.2, renormalized) G is still about 1.59. Flyweights win only

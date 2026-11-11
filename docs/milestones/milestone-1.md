@@ -71,10 +71,11 @@ the component-model spike of vision §10.1, which decides how components are wri
   AssertJ. Both processors on the processor path (`ecs-processor` from the reactor). Components and group annotations
   in `src/main/java`, hosts in `src/test/java`, so separate compilation is exercised from the start.
 - **`ecs-benchmarks`**: depends on `ecs`, `jmh-core`; test scope JUnit, AssertJ (the smoke test); `ecs-processor`,
-  `inject-processor` and `jmh-generator-annprocess` on the processor path; an `exec-maven-plugin` execution (managed by the parent) running
-  `org.openjdk.jmh.Main` on the module's class path. Benchmark state fields are initialized at their declaration and
-  replaced in `@Setup`, so NullAway needs no option. The spike lands first; whether JMH's generated sources pass
-  `-Xlint:all -Werror` is known then; any exclusion it needs is submitted for approval, with its reason, before use.
+  `inject-processor` and `jmh-generator-annprocess` on the processor path; an `exec-maven-plugin` execution (managed
+  by the parent) running `org.openjdk.jmh.Main` on the module's class path. Benchmark state fields are initialized at
+  their declaration and replaced in `@Setup`, so NullAway needs no option. The spike lands first; whether JMH's
+  generated sources pass `-Xlint:all -Werror` is known then; any exclusion it needs is submitted for approval, with
+  its reason, before use.
 - **Checkstyle** (`ecs`, `ecs-tests`, `ecs-benchmarks`, flyweights only): a module-level suppressions file restating
   the parent's entries and adding `VisibilityModifier` for component files, which live in packages named
   `components`. In `ecs` the pattern matches test sources only
@@ -345,13 +346,13 @@ later is a rename.
 - **Runtime unit tests** (`ecs`): handle packing; `0L` never issued; recycling; an index retired at generation
   2^31 − 1 (set through a package-private hook); stale handles rejected; swap-remove updates the moved entity's record
   and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the field's array
-  type after creation and growth; a repeated transition reuses the cached
-  target; component ids independent of set iteration order; tables created before engine build matched at build,
-  later ones on creation; the `World` contracts of the API sketch (`has` with a non-component class included);
-  `newInstance()` returns the field initializers' values and `world.add` of it stores them; engine build with empty
-  sets; engine build fails, naming the component and the system, when a system uses a component whose descriptor is
-  absent from the set; group order; an unknown key gives an empty group; re-entrant `tick`; `tick` with a negative, NaN or infinite delta throws
-  IAE; a throwing system stops the tick, the throwable propagates unchanged and the next tick runs normally.
+  type after creation and growth; a repeated transition reuses the cached target; component ids independent of set
+  iteration order; tables created before engine build matched at build, later ones on creation; the `World`
+  contracts of the API sketch (`has` with a non-component class included); `newInstance()` returns the field
+  initializers' values and `world.add` of it stores them; engine build with empty sets; engine build fails, naming
+  the component and the system, when a system uses a component whose descriptor is absent from the set; group order;
+  an unknown key gives an empty group; re-entrant `tick`; `tick` with a negative, NaN or infinite delta throws IAE; a
+  throwing system stops the tick, the throwable propagates unchanged and the next tick runs normally.
 - **End-to-end** (`ecs-tests`): exact results of `move` and `forget` over several tables; `@Read` values are not
   written back; `@EntityId` matches the created handles; ordering across hosts; the inject behaviours of §9 (factories
   for generated classes, a default factory for a host only a generated contribution depends on, `@Default` empty sets

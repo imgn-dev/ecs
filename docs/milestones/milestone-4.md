@@ -45,7 +45,7 @@ its contribution. Each failure names both systems, or the system and the phase:
 
 | Case | Outcome |
 |---|---|
-| Target host absent (module missing, host excluded by a condition) | no effect |
+| Target host absent (module missing, host excluded by a condition or, from Milestone 13, by an `EngineConfig` filter) | no effect |
 | Present host; the `method` names no system of it | error |
 | Present host; the precise target is in another group | error |
 | Present host; a host-level target has no system in the constraining system's group and phase | error |

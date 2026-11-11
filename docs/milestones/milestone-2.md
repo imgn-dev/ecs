@@ -51,9 +51,9 @@ components through generated typed stores, and use tags. The world's structure i
     `Commands`, `Store<C>`, `@Read Store<C>` and `@Flush` accepted by the host step. Checks (compile errors): a tag as
     a component parameter; a record with components; `Store` raw, with a wildcard or with a non-component argument;
     `Store<C>` whose `C` comes from another compilation without `$C$$Store`; `Store<C>` twice for one `C` (a
-    `@Read Store<C>` beside a `Store<C>` counts as twice); `Commands`
-    twice; `@Read` on `Commands`; `@Flush` on a method that is not a system; a system whose only parameters are
-    `Commands` or stores (no component parameter, until Milestone 4). A writable `C` beside a writable `Store<C>`
+    `@Read Store<C>` beside a `Store<C>` counts as twice); `Commands` twice; `@Read` on `Commands`; `@Flush` on a
+    method that is not a system; a system whose only parameters are `Commands` or stores (no component parameter,
+    until Milestone 4). A writable `C` beside a writable `Store<C>`
     gives a note (`Diagnostic.Kind.NOTE`), never a warning, so `-Werror` builds pass (§7.3 values; documented).
 
 ## Non-goals
@@ -126,6 +126,7 @@ public final class StoreSupport {                    // one per world, shared by
     public Table table(int tableId);                 // unchecked: the id comes from locate
     public int add(long entity, int componentId);    // immediate: moves, or keeps a present row; returns the row
     public void remove(long entity, int componentId);
+    // recording (ISE unless the buffer's owner is running):
     public int record(Commands commands, long entity, int componentId);      // an add; returns its buffer slot
     public Table buffer(Commands commands, int componentId);                 // the buffer's columns for C
     public void recordRemove(Commands commands, long entity, int componentId);
@@ -157,7 +158,8 @@ It needs either a single `@SuppressWarnings("unchecked")` on a private helper, w
 of `C` creates a `Store<C>`, or approval of another shape; the guardrails require asking first.
 
 **Generated:** `$C$$Store` (public final, in the component's package, extends `Store<C>`, every operation a direct
-static call into `$C$$Component`). The generated contribution `$Host$$Systems` creates one per system parameter,
+static call into `$C$$Component`; `read` and `write` decode and validate the handle once, through `locate`). The
+generated contribution `$Host$$Systems` creates one per system parameter,
 `new $C$$Store(context.stores(), id, readOnly, false)`, takes the system's buffer from `context.commands(info)`, and
 passes both to the generated system's constructor, which passes them straight to the host call. The contribution
 records `@Flush` as the `flush` flag of the system's `SystemInfo`; the engine applies the buffers after a system
@@ -287,26 +289,33 @@ public final class Doubtful {
 
 ## Test requirements
 
-- **Processor**: generated `$C$$Store` for a data component, for a component with every column kind and for a tag;
-  generated systems with `Commands`, `Store<C>` and `@Read Store<C>` parameters; all compile with no warning under
-  `-Xlint:all,-processing -Werror`. The note: emitted for a writable `C` beside a writable `Store<C>`, the compilation
-  succeeding under `-Xlint:all,-processing -Werror`; none with `@Read Store<C>` or `@Read C`. A compile-error test,
-  with message and line, for each check of scope item 11 (the record check keeps Milestone 1's test, message updated).
+- **Processor**: generated `$C$$Store` for a data component, for a component with every column kind, for a tag class
+  and for an empty-record tag; generated systems with `Commands`, `Store<C>` and `@Read Store<C>` parameters; all
+  compile with no warning under `-Xlint:all,-processing -Werror`. Tags accepted by the component step (a class without
+  instance fields and an empty record): this replaces Milestone 1's "no instance field" compile-error test. The note:
+  emitted for a writable `C` beside a writable `Store<C>`, the compilation succeeding under
+  `-Xlint:all,-processing -Werror`; none with `@Read Store<C>` or `@Read C`. A compile-error test, with message and
+  line, for each check of scope item 11 (the record check keeps Milestone 1's test, message updated; `Store<C>` twice
+  covers `@Read Store<C>` beside `Store<C>`).
 - **Runtime unit tests** (`ecs`): provisional handle layout (bit 63, buffer id, sequence), uniqueness across buffers,
-  rejection by `Store` and `World`; sequences continuing across flushes; a buffer exhausting its sequences (set close
-  to the limit through a package-private hook) takes a fresh id; a stale provisional handle (kept from the previous
-  tick, or from a discarded buffer) rejected with IAE; buffer growth keeps capacity; buffer reference cells null after
-  apply and after discard; apply order (system order, then record order); a provisional handle created in one buffer
-  and used in a later one; create then destroy of the same provisional handle in one buffer; ops on an entity
-  destroyed earlier in the flush are skipped; overwrite of a present component without a table move (same table, same
-  row); present tag add (class and instance) is a no-op; absent remove is a no-op; value-less add gives the defaults;
-  a recorded value is copied at record time (a later mutation of the instance has no effect); `remove` through
-  `Commands`; `Commands.destroy` and recording adds on a dead real handle throw IAE; `Store.read` throws IAE on a dead,
-  provisional or `C`-less entity; `has` false for a stale handle; `read`/`write` on a tag store; `@Read` store `write`
-  and recording throw ISE; every guarded `World` call and every world-store call throws during a tick and works after
-  it; immediate `add`/`remove` on a system-parameter store throws ISE during a tick and works when the retained store
-  is used between ticks; `trim` keeps tables and system matches and steady state afterwards; tag tables have no
-  columns.
+  rejection by `Store` and `World`; sequences continuing across flushes; a buffer whose range opens with fewer than
+  2^31 sequences left (set through a package-private hook) takes a fresh id and its handles resolve; id exhaustion
+  (set through the same hook) throws ISE; a stale provisional handle (kept from the previous tick, or from a discarded
+  buffer) rejected with IAE; buffer growth keeps capacity; buffer reference cells null after apply and after discard;
+  apply order (system order, then record order); a provisional handle created in one buffer and used in a later one;
+  create then destroy of the same provisional handle in one buffer; ops on an entity destroyed earlier in the flush
+  are skipped; overwrite of a present component without a table move (same table, same row); present tag add (class
+  and instance) is a no-op; absent remove is a no-op; value-less add gives the defaults; a recorded value is copied at
+  record time (a later mutation of the instance has no effect); `remove` through `Commands`; `Commands.destroy` and
+  recording adds on a dead real handle throw IAE; `Store.read` throws IAE on a dead, provisional or `C`-less entity;
+  `has` false for a stale handle; `read`/`write` on a tag store; `@Read` store `write` and recording throw ISE; a
+  buffer retained by its host refused (ISE, nothing recorded, the world unchanged after the flush) for `create`,
+  `destroy` and each store recording when used by a later system of the same group, by a system of another group and
+  between ticks, its own system recording normally on the next tick, also after its run threw; every guarded `World`
+  call and every world-store call throws during a tick and works after it; `world.add(entity, Class)` IAE for a dead,
+  provisional or non-component argument; `world.store` IAE for a non-component and the same instance on every call;
+  immediate `add`/`remove` on a system-parameter store throws ISE during a tick and works when the retained store is
+  used between ticks; `trim` keeps tables and system matches and steady state afterwards; tag tables have no columns.
 - **End-to-end** (`ecs-tests`): decay, respawn and chase as above with exact results; a `@Flush` system makes entities
   visible to later systems of the same tick, and without it they appear only after the tick; a system throwing after
   others recorded: their buffers are discarded, values written stay written, what a preceding `@Flush` applied stays,
@@ -338,15 +347,17 @@ Harness rules of Milestone 1. Ratios are `library` / `flyweightBaseline`; `libra
   1 %, ≥ 0.60 at 10 %.
 - **`StoreAccessBenchmark`**: 100k / 1M entities, each reading a random other entity's `Position` through
   `@Read Store<Position>` and writing its own component. Flyweight baseline: the same handle decoding, generation
-  check, record lookup, per-table column lookup and flyweight load, hand-written; idiomatic: direct row indexes into a
-  single table's arrays. Threshold ≥ 0.90.
+  check and record lookup (once per read, as `locate` does), per-table column lookup and flyweight load,
+  hand-written; idiomatic: direct row indexes into a single table's arrays. Threshold ≥ 0.90.
 - **`EmptyCommandsBenchmark`**: one engine with two groups of the 64 systems of `GroupOverheadBenchmark`. Method
   `library` ticks the group whose systems each also take a `Commands` and a `Store<Position>` they do not use, with
-  one `@Flush` in the middle; method `withoutCommands` ticks the group of the same systems without them. Threshold
+  one `@Flush` in the middle; method `withoutCommands` ticks the group of the same systems without them. The ratio
+  includes setting and clearing each buffer's recording flag around its system. Threshold
   `library` / `withoutCommands` ≥ 0.95; `library` / `flyweightBaseline` (as in `GroupOverheadBenchmark`) reported.
 - **`WorldChurnBenchmark`** (extended): between ticks, 100k entities; per operation, destroy one, create one, two adds
-  and a tag add. Method `generic` (Milestone 1, `world.add` plus `world.add(entity, Enemy.class)`) and method `typed`
-  (world stores). Threshold `typed` / `generic` ≥ 1.0: the typed path skips the class lookup and the checked copy.
+  and a tag add, so both methods extend Milestone 1's workload (scores do not compare with Milestone 1's report).
+  Method `generic` (`world.add` plus `world.add(entity, Enemy.class)`) and method `typed` (world stores). Threshold
+  `typed` / `generic` ≥ 1.0: the typed path skips the class lookup and the checked copy.
 
 All benchmarks: `gc.alloc.rate.norm` < 0.01 B/op. `CommandsBenchmark` is the benchmark with entity churn of §8.1.
 `World.trim()` allocates by design and is not on the hot path: it has no throughput criterion; its test shows that

@@ -17,7 +17,13 @@
   once per batch; engine build fails for a consumed value without a provider). This is the observer part of
   Milestone 6: observers' value uses join the contribution's `values()` list, so engine build checks the value types
   they were compiled against before calling any factory. Component parameters of `@OnRemove` and `@OnDestroy`
-  observers must be `@Read`. A `Query` parameter's cursor pool is reset after every call of the user method.
+  observers must be `@Read`. A `Query` parameter's cursor pool is reset after every call of the user method; its
+  cursors are pooled cursors like a system's, between ticks too: they freeze nothing and never count toward Milestone
+  3's between-ticks open-cursor count, so closing one never applies a pending `world.commands()` buffer mid-dispatch.
+  In a removal observer (`@OnRemove`, `@OnDestroy`), `@EntityId` may name an entity destroyed in that round, since
+  removal batches are dispatched after the round: a destroy's `@OnRemove` and `@OnDestroy` observers always see a dead
+  handle. `Commands` and `Store` calls on it throw `IllegalArgumentException` as in Milestone 2 (real handle not
+  alive); `world.isAlive(entity)` through a `World` parameter tells the cases apart.
 - **Generated observer classes and contributions** (§4.1): one final `$Host$$method$$Observer extends
   GeneratedObserver` per observer method, with its flyweights, stores, command buffer and query pools as fields,
   and one batch entry point; the host's `$Host$$Systems` contribution creates them next to its systems, so a host may
@@ -51,8 +57,11 @@
   event in host binary name, then declaration order. The engine resolves each add and create batch once per round
   and event, shared by its observers. Engine build precomputes, per component, which events are observed and which
   columns to capture, so an unobserved operation costs one array read and branch. Batch loops fetch column arrays,
-  presence and tracking locals only when the entity's table differs from the previous entity's (a removal batch has
-  a single table, its side buffer, so once per batch), and raise latest stamps once per table run, never per entity.
+  presence and tracking locals only when the entity's table differs from the previous entity's, and raise latest
+  stamps once per table run, never per entity. A removal batch's rows all live in one table, its side buffer, so its
+  column arrays are fetched once per batch; but one batch mixes entities captured from different tables, so the
+  presence locals of `@Nullable` components are refreshed from the captured `tableId(i)` whenever it differs from the
+  previous entity's (a row whose captured table lacks the component gets `null`, whatever the side buffer holds).
 - **Timing and cascades** (§7.8 *Timing*): between ticks, observers run before the triggering call returns; during a
   tick, at the flush. Observers record structural changes into their own `Commands`. After the rounds of the buffers
   being flushed (or of the call), passes apply every observer buffer holding records, in observer order, each as a
@@ -68,16 +77,21 @@
   `commands.activate`/`deactivate`, applied as a further round); and the setup calls `world.query`, `world.store`
   and `World.trim()`, so no observer builds a query (which may allocate stamp columns, Milestone 7) or reshapes
   tables while rounds are being applied: an observer takes `Query` and `Store` parameters instead. It is one
-  observer-depth counter of the world, checked off the hot path; Milestone 10 adds `world.template()` and
-  `world.spawn` to these calls, Milestone 11 `Engine.close()`, and Milestone 12 the snapshot calls.
+  observer-depth counter of the world, checked off the hot path. In `SystemGroup.tick` and `SystemHandle.tick`, the
+  observer check sits beside Milestone 5's "tick running" check: after the delta check (a bad delta throws
+  `IllegalArgumentException` even from an observer) and before the open-cursor check. Milestone 9 adds
+  `world.relationStore` to these calls, Milestone 10 `world.template()`, `Template.derive()`, `TemplateBuilder.build()`
+  and `world.spawn`, Milestone 11 `Engine.close()`, and Milestone 12 the snapshot calls.
 - **Failures** (§4.3): an observer that throws stops the flush; rounds already applied stay applied, the rest of the
   flush (pending events, remaining buffers, observer buffers) is discarded, the in-tick state and the observer guard
   are reset, and the first throwable is rethrown to the caller (from `tick`, or from the `World` or `Store` call
   between ticks); the world stays usable.
-- **Change detection with observers** (§7.7, completing Milestone 7): an observer batch is a start, like a system's:
-  its generated `dispatch` calls `begin()`, its write-backs and stores stamp that start, its change filters use the
-  window of Milestone 7 (`since < stamp < start`, everything on its first batch), and the counter advances once more
-  after the batch, so later rounds of the same flush stamp newer values. Components named by observers'
+- **Change detection with observers** (§7.7, completing Milestone 7): an observer batch is a start, like a system's,
+  under Milestone 7's rule: an observer that writes components (parameters or writable stores) or filters by change
+  calls `begin()` at the top of its generated `dispatch`, its write-backs and stores stamp that start, its change
+  filters use the window of Milestone 7 (`since < stamp < start`, everything on its first batch), and the same
+  generated `dispatch` calls `end()` after the batch, which advances the counter once more, so later rounds of the same
+  flush stamp newer values than its start. Other observers call neither. Components named by observers'
   `@Changed`/`@Added` are tracked from engine build.
 - **Registration** (§7.8 *Scope*): observers are registered at engine build; `World` changes before it fire nothing.
   Observers are always active: no handle, no `@Interval`, no group.
@@ -151,16 +165,20 @@ public final class ObserverInfo extends MemberInfo {    // immutable; binary nam
 
 public abstract class GeneratedObserver {
     protected GeneratedObserver(ObserverInfo info, Object host);
-    protected boolean[] matches;                        // per table id; updated by the engine on table creation
+    protected boolean[] matches;                        // per table id; read by the generated loop
+    public final void match(int tableId);               // engine only (as addTable): marks a matched table on its
+                                                        // creation, growing the array
     protected final int begin();                        // as GeneratedSystem.begin() (Milestone 7)
     protected final int since();
+    protected final void end();                         // after a begun batch: advances the counter once
     public abstract void dispatch(EventBatch batch);    // one call per round and event
 }
 
 public final class EventBatch {                         // preallocated and reused
     public int size();
     public long entity(int i);
-    public int tableId(int i);                          // captured table (removals) or current table (adds)
+    public int tableId(int i);                          // captured table (removals) or current table (adds); filters
+                                                        // and @Nullable presence are resolved from it
     public Table table(int i);                          // removals: the side buffer, a private Table never matched;
                                                         // adds and creates: the entity's current table
     public int row(int i);
@@ -196,10 +214,24 @@ public void dispatch(EventBatch batch) {
         }
     }
     if (touched) { current.raiseLatestStamp(healthId, start); }
+    end();                                                // later rounds stamp newer values than start
 }
 ```
 
 ## Usage examples
+
+Types used below, beyond the earlier milestones' (`Difficulty`, `Stats` and `Mixer` are plain injected services):
+
+```java
+public record Corpse() {}                             // tags
+public final class Exploding {}
+
+public final class Vec2 { public float x, y; }        // a provided value's type, not a component
+
+@ValueAnnotation(Vec2.class)
+@Target({ElementType.METHOD, ElementType.PARAMETER})
+public @interface ListenerPosition {}
+```
 
 Reacting to components gained and lost, with a filter and a value written back:
 
@@ -219,8 +251,10 @@ public final class HealthRules {
     }
 
     @OnRemove
-    void lost(@Read Health health, @EntityId long entity, Commands commands, Store<Corpse> corpses) {
-        corpses.add(commands, entity);                   // a further round of the same flush
+    void lost(@Read Health health, @EntityId long entity, World world, Commands commands, Store<Corpse> corpses) {
+        if (world.isAlive(entity)) {                     // a destroy fires this too, with a dead handle
+            corpses.add(commands, entity);               // a further round of the same flush
+        }
     }
 }
 ```
@@ -257,8 +291,24 @@ An observer taking a provided value, one toggling a system, and timing seen from
 
 ```java
 public final class Audio {
-    @OnAdd(Exploding.class)
-    void boom(@Read Position position, @ListenerPosition Vec2 listener) { ... }   // value read once per batch
+    private final Vec2 ears = new Vec2();
+    private final Mixer mixer;
+
+    @Inject
+    public Audio(Mixer mixer) {
+        this.mixer = mixer;
+    }
+
+    @PreUpdate
+    @ListenerPosition
+    Vec2 listener() {                                    // the provider (Milestone 6), once per update tick
+        ears.x = mixer.listenerX();
+        ears.y = mixer.listenerY();
+        return ears;
+    }
+
+    @OnAdd(Exploding.class)                              // value read once per batch; null before the first tick
+    void boom(@Read Position position, @ListenerPosition @Nullable Vec2 listener) { ... }
 }
 
 public final class Freeze {
@@ -326,7 +376,9 @@ Processor tests (gaia-processing-testing):
 Runtime unit tests (`ecs`): side buffers grow by doubling and keep capacity; capture copies exactly the columns
 observers read; per-round deduplication of add events by entity and component (two components added to one entity
 give two events) and of create events by entity; dispatch order across events and observers; the pass bound; the
-batch loop fetching columns once per table run.
+batch loop fetching columns once per table run; `GeneratedObserver.match` growing the array; an observer that
+neither writes nor filters by change calls neither `begin()` nor `end()`, and one that does advances the counter
+after its batch (a later round's add is seen by its next batch, never its own writes).
 
 End-to-end tests (`ecs-tests`):
 
@@ -338,14 +390,27 @@ End-to-end tests (`ecs-tests`):
   then `@OnDestroy`; an overwriting add fires nothing; observers registered at engine build only;
 - `@OnCreate` with a component parameter: fires for a `Commands` create followed by the add in the same buffer,
   never for `world.create()` between ticks;
-- `@Nullable` parameters in add and removal observers; `Query` parameters in observers, the pool reset after each
-  call;
+- `@Nullable` parameters in add and removal observers, one removal batch mixing entities captured from a table with
+  the `@Nullable` component and from one without it (each row gets the value or `null` by its own captured table);
+  `Query` parameters in observers, the pool reset after each call; between ticks, a cursor of an observer's `Query`
+  parameter opened and closed while a loop cursor is open leaves the open-cursor count unchanged and applies no
+  pending `world.commands()` buffer;
+- `@OnRemove` reached through a destroy: the observer sees a dead handle; `world.isAlive` is false; recording on the
+  entity (`Store.add(commands, entity)`, `commands.destroy`) and `Store.read` of it throw `IllegalArgumentException`,
+  stopping the flush as any observer failure does; `HealthRules.lost` adds `Corpse` on a plain removal and does
+  nothing on a destroy;
+- value writes fire nothing: `Store.write` between ticks and in a tick, and a system's write-back, raise no observer
+  event;
 - observers' `Commands` applied as further passes before the call returns or within the flush; the pass bound
   throws; `commands.activate`/`deactivate` from an observer applied as a further round;
 - the observer guard, each case between ticks and during a tick: structural `World` calls, immediate structural
   calls on a parameter `Store` and on a `world.store` store, `SystemGroup.tick`, `SystemHandle.tick`,
   `world.commands()`, a handle's `activate()`/`deactivate()`, `world.query`, `world.store` and `World.trim()` all
-  throw `IllegalStateException`;
+  throw `IllegalStateException`; `SystemGroup.tick` and `SystemHandle.tick` from an observer with a bad delta throw
+  `IllegalArgumentException` (delta checked first);
+- observers have no handle: `engine.system(Host.class, "observerMethod")` throws `IllegalArgumentException` (no such
+  system) and `engine.hasSystem(Host.class, "observerMethod")` is false, for a host with only observers and for one
+  with systems too;
 - observers obtain buffers and queries through `MemberInfo`: an observer's `Commands`, `Query` (change-filtered
   included, with the batch's window) and `Store` parameters work as a system's, and observer buffers flush in
   observer order;

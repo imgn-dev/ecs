@@ -44,8 +44,9 @@
   for a phase system the group its `@PhaseAnnotation` names), and one `LayoutUse` per (member, component) pair,
   reading `LAYOUT_HASH` from descriptors compiled earlier (`VariableElement.getConstantValue()`) and computing
   it for components of the same compilation; guards each member's instantiation in the factory method with
-  `context.builds(method)`; copies every host annotation meta-annotated `@ConditioningAnnotation` (by qualified
-  name) onto the contribution with gaia's `Annotation.of(AnnotationMirror)`. Generated classes declare no static
+  `context.builds(info)`, passing that member's own `SystemInfo` or `ObserverInfo`; copies every host annotation
+  meta-annotated `@ConditioningAnnotation` (by qualified name) onto the contribution with gaia's
+  `Annotation.of(AnnotationMirror)`. Generated classes declare no static
   field other than `static final` primitive or `String` constants.
 - **`ecs`**: the SPI additions below; at engine build, filters and the layout check before any member is instantiated,
   then `requireGroups`; `EngineConfig.hostFilter`, `groupFilter`, `requireGroups`; the module descriptor (below). The
@@ -68,7 +69,8 @@ module be.imgn.ecs {
     requires static transitive org.jspecify;
     exports be.imgn.ecs;
     exports be.imgn.ecs.spi;
-    provides be.imgn.inject.context.Factory with ...;   // World, Engine, default bindings, ChildOf's descriptor
+    // World, Engine, default bindings, the shipped phase descriptors (Milestone 4), ChildOf's descriptor:
+    provides be.imgn.inject.context.Factory with ...;
 }
 
 module be.imgn.ecs.testing {
@@ -118,23 +120,30 @@ public abstract class SystemContribution {       // Milestones 1, 6 and 8, plus 
 }
 
 public interface EngineContext {                 // plus:
-    boolean builds(String method);                // false for a member excluded by a filter: not instantiated
+    boolean builds(MemberInfo member);            // false for a member excluded by a filter: not instantiated
 }
 ```
 
 `members()` returns the very `SystemInfo` and `ObserverInfo` instances (Milestone 1's `MemberInfo` and its two
 subclasses) that `create` and `observers` later pass to the generated classes: the contribution builds them in its
 constructor. The group filter reads `groupType()` of each `SystemInfo`; an `ObserverInfo` has no group and passes
-the host filter only. Method names are unique across a class's systems and observers (Milestone 8), so `builds` and
-`LayoutUse` identify a member by its method name alone.
+the host filter only. `builds` takes one of these instances, as `commands(MemberInfo)` and `query(MemberInfo, ...)`
+do: the context is engine-wide, and two hosts may each have a `move`. A `LayoutUse` is read from its own
+contribution, and method names are unique across a class's systems and observers (Milestone 8), so it identifies a
+member by its method name alone. Vision §7.18 has each generated system and observer class carry the hashes it was
+compiled against; this milestone reads that as constants of the contribution, the generated class that creates them,
+because engine build must read them before any system or observer class is instantiated.
 
 Engine build, per contribution: the host filter on `hostType()` (an excluded host's contribution is never asked to
-create anything, and its value uses are ignored); the group filter on each grouped member; for each built member, its
+create anything, and its value uses are ignored); Milestone 4's phase checks (a phase with no descriptor, a recorded
+group that differs from the phase descriptor's) over every system of an included host, so the group filter never
+decides on a stale `groupType()`; the group filter on each grouped member; for each built member, its
 `LayoutUse`s against the `World`'s descriptors by binary name: a missing descriptor or a different hash fails engine
 build before any generated class is instantiated, so a removed or changed component never surfaces as a
 `NoClassDefFoundError` from a flyweight initializer or a `NoSuchMethodError` from a stale `load`/`store` call. Members
-excluded by a filter are not checked: they never load. Then Milestone 6's value checks over the built members, the
-factory methods, and finally `requireGroups`. The message names the host and method, the component, both hashes, and
+excluded by a filter are not checked: they never load. Then Milestone 4's ordering checks and Milestone 6's value
+checks over the built members (a filtered ordering target counts as absent), the factory methods, and finally
+`requireGroups`. The message names the host and method, the component, both hashes, and
 where the stale code comes from: the host's module when it is named, otherwise its code source location.
 
 ```java
@@ -232,16 +241,16 @@ public final class DebugOverlay {
     void drawBounds(@Read Position position, @Read Hitbox hitbox) { ... }
 
     @Standalone
-    void dumpStats() { ... }
+    void draw() { ... }                           // Milestone 5's standalone system
 }
 
 // setup
-@Nullable SystemHandle<DebugOverlay> dump = engine.hasSystem(DebugOverlay.class, "dumpStats")
-        ? engine.system(DebugOverlay.class, "dumpStats")
+@Nullable SystemHandle<DebugOverlay> overlay = engine.hasSystem(DebugOverlay.class, "draw")
+        ? engine.system(DebugOverlay.class, "draw")
         : null;
 // loop
-if (dump != null) {
-    dump.tick(delta);
+if (overlay != null) {
+    overlay.tick(delta);
 }
 ```
 
@@ -354,7 +363,10 @@ static fields. This milestone adds no compile error.
 
 - Filters applied to grouped, phase and standalone systems and to observers; a phase system excluded by its group,
   not by its phase; filtered members are never instantiated (their contribution's `create` sees `builds` false) and
-  never hash-checked; a host filtered out still has its host instance created; filters ANDed across calls.
+  never hash-checked; a host filtered out still has its host instance created; filters ANDed across calls; two
+  hosts each with a `move`, in two groups of which the filter excludes one: only the other `move` is built.
+- A phase system whose recorded group differs from its phase descriptor's, or whose phase has no descriptor, fails
+  engine build whether the group filter accepts or excludes the recorded group.
 - A group filtered empty returns an empty group; constraints naming filtered systems have no effect; `hasSystem` is
   false and `system` throws for a filtered system; a consumer left without its provider fails engine build naming
   the value.
@@ -367,16 +379,20 @@ static fields. This milestone adds no compile error.
 
 **End-to-end tests** (`ecs-tests`), fixtures compiled and loaded through Milestone 12's harness:
 
-- *Separate compilation*: components, then systems and observers, then groups and phases with a host using them, in
-  three steps; engine built and ticked. The components recompiled with a changed layout and the rest not: engine
-  build fails with the message above, for a stale system and for a stale observer. A component removed from the path:
-  engine build fails naming it by binary name, before any system class is instantiated.
-- *Module path*: a named fixture module compiled with both processors, its factories registered in its
-  `module-info` by hand (from the service file of a first pass), run in a child JVM whose `--module-path` holds the
-  fixture, `ecs`, `ecs-testing`, `inject`, `gaia-core`, `jspecify`, `error_prone_annotations` and `assertj-core`
-  (taken from the test's own class path): it builds an engine, ticks it and prints the expected world, then does the
-  same through a `TestEngine` with an assertion. The `ecs` descriptor exports exactly `be.imgn.ecs` and
-  `be.imgn.ecs.spi` and opens nothing; `ecs-testing`'s exports only `be.imgn.ecs.testing`.
+- *Separate compilation*: components, then a user group and its phase, then hosts of systems and observers using
+  them (a phase system among them), in three steps; engine built and ticked; the phase system's `groupType()` is the
+  user group, and a group filter excluding that group removes it. The components recompiled with a changed layout
+  and the rest not: engine build fails with the message above, for a stale system and for a stale observer.
+  A component removed from the path: engine build fails naming it by binary name, before any system class is
+  instantiated.
+- *Module path*: two named fixture modules, components and the systems using them, compiled with both processors,
+  their factories registered in their `module-info` by hand (from the service file of a first pass), run in a child
+  JVM whose `--module-path` holds the fixtures, `ecs`, `ecs-testing`, `inject`, `gaia-core`, `jspecify`,
+  `error_prone_annotations` and `assertj-core` (taken from the test's own class path): it builds an engine, ticks it
+  and prints the expected world, then does the same through a `TestEngine` with an assertion. A second run with the
+  components module recompiled to a changed layout: engine build fails, and the message names the systems module.
+  The `ecs` descriptor exports exactly `be.imgn.ecs` and `be.imgn.ecs.spi` and opens nothing; `ecs-testing`'s
+  exports only `be.imgn.ecs.testing`.
 - *Conditions* (fixture in its own loader, so other tests' injectors never contain the conditional hosts): with
   `game.debug` set and unset, `DebugOverlay`'s systems, observers and handles are present or absent, and `hasSystem`
   agrees. Alternative providers (Milestone 6): two providers of one value on hosts with opposite conditions

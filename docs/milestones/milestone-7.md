@@ -40,9 +40,11 @@
     system's start;
   - the generated `$C$$Store.write` applies the same comparison when the entity's table tracks `C`, and stamps the
     value the store carries. A store handed to a system carries its start: the generated `run` calls the store's
-    `stamp(int)` right after `begin()` (one field store per `Store` parameter per run). `stamp` is a member of the
-    generated `$C$$Store` only, not of `Store<C>`, so user code cannot reach it without naming a generated type. A
-    world-owned store (Milestone 2's `worldOwned` flag, `world.store`) reads the world's current counter instead;
+    `stamp(int)` right after `begin()` (one field store per writable `Store` parameter per run; a `@Read` store never
+    stamps, and a system whose only stores are `@Read` and that has no change filter calls neither `begin()` nor
+    `stamp`). `stamp` is a member of the generated `$C$$Store` only, not of `Store<C>`, so user code cannot reach it
+    without naming a generated type. A world-owned store (Milestone 2's `worldOwned` flag, `world.store`) reads the
+    world's current counter (`StoreSupport.counter()`) instead;
   - adds (`Commands` at a flush, `world.add`, the immediate `Store.add` between ticks) stamp `added`, and `changed`
     for data components, with the current counter; adding a data component the entity already has (the overwrite of
     Milestone 2) stamps `changed` only, unconditionally, since the flush copies columns without comparing them;
@@ -61,17 +63,22 @@
   tracked is a per-table local. Each body is a private per-table method, so `run` stays small for C2.
 - **Wrap-around and clamp** (§7.7 *Wrap-around*): at the start of a tick (of a group or of one system) and at the
   start of a `world.query` pass, when the counter has advanced 2^30 steps since the last clamp, one allocation-free
-  pass sets every stamp, latest stamp, system `since`/start and query last start older than 2^29 steps to
-  `counter - 2^29`. Never-run systems are left alone. Checking at pass starts bounds a world driven only between ticks.
+  pass sets every stamp and latest stamp older than 2^29 steps to F = `counter - 2^29`, and every system last start
+  and query last start older than that to F - 1. Never-run systems are left alone. Checking at pass starts bounds a
+  world driven only between ticks. Edge behaviour, for a system or query idle more than 2^29 advances: a change is
+  never missed, but one it already saw may be seen once more (every clamped stamp lies in its next window). Clamping
+  starts and stamps to the same value would do the opposite and lose a change made after the last start.
 - **Queries** (§7.5, §7.7): `@Changed`/`@Added` on a `Query` parameter use the system's window, so `count()`,
   `contains()` and cursors agree within a run. The `Aspect` builder of Milestone 3 gains `changed(...)` and
-  `added(...)`. A query from `world.query` keeps its own last start. Building it takes the current counter value C as
-  its last start (new stamp columns are filled with C) and advances the counter once, so a write made before the first
-  pass stamps a newer value. Opening a cursor while none of the query's cursors is open starts a pass: the pass takes
-  a fresh value P, advances the counter once more (writes made during the pass stamp values after P), and its window
-  is `lastStart < stamp < P`; P becomes the last start. A write made during a pass is therefore not seen by that pass
-  (ahead of the cursor or not) and is seen exactly once by the next. Outside a pass, `count()` and `contains()` answer
-  what a pass started now would see.
+  `added(...)`: each call adds one group, OR within it and AND across calls, as the annotations combine (so
+  `changed(A).changed(B)` requires both, `changed(A, B)` either); like the annotations they imply `with` and count as
+  requirements for Milestone 3's "no requirement" check, so `Aspect.with().changed(Health.class)` is valid. A query from
+  `world.query` keeps its own last start. Building it takes the current counter value C as its last start (new stamp
+  columns are filled with C) and advances the counter once, so a write made before the first pass stamps a newer value.
+  Opening a cursor while none of the query's cursors is open starts a pass: the pass takes a fresh value P, advances the
+  counter once more (writes made during the pass stamp values after P), and its window is `lastStart < stamp < P`; P
+  becomes the last start. A write made during a pass is therefore not seen by that pass (ahead of the cursor or not) and
+  is seen exactly once by the next. Outside a pass, `count()` and `contains()` answer what a pass started now would see.
 - **Cost of filtered `count()` and `contains()`**: `contains` is O(1) (entity record, row, one stamp compare);
   `count()` is O(rows) over the tables not skipped by latest stamps, not O(tables) as without a filter.
 - **Runtime checks**: `Aspect.changed()`/`added()` with no argument throw `IllegalArgumentException`; `world.query`
@@ -119,8 +126,8 @@ public @interface Added {
 }
 
 public final class Aspect {  // Milestone 3, extended; IAE when called with no argument
-    public Aspect changed(Class<?>... components);
-    public Aspect added(Class<?>... components);
+    public Aspect changed(Class<?>... components);   // one group per call: OR within, AND across calls
+    public Aspect added(Class<?>... components);     // likewise; both imply with() and count as requirements
 }
 ```
 
@@ -140,9 +147,16 @@ public int[] addedStamps(int componentId);        // null where the component is
 public int latestStamp(int componentId);
 public void raiseLatestStamp(int componentId, int stamp);
 
+// StoreSupport (Milestone 2, one per world) gains:
+public int counter();                             // the current counter: a world-owned store's write stamps it
+int advance();                                    // package-private: increment-and-get, for begin()
+
 // GeneratedSystem (Milestones 1 and 5) gains:
 protected final int begin();                      // since := last start; advance; record and return the start
 protected final int since();                      // valid after begin(): the last start, or the first-run threshold
+public final void attach(StoreSupport stores);    // engine only, at build (as addTable): the world's counter
+public final void clampStart(int floor);          // engine only, by the clamp: an older last start becomes floor;
+                                                  // a never-run system is left alone
 
 // SystemInfo (Milestones 1 to 5) gains, from constants of the generated class (binary names; engine build enables
 // tracking for every component they list):
@@ -162,16 +176,18 @@ public final class Queries {                      // Milestone 3, plus:
 ```
 
 A `@Changed`/`@Added` `Query` parameter is created through the six-array `query` (the parameter's `@Changed` and
-`@Added` lists, empty when absent); its generated system calls `Queries.begin(query, since(), start)` after
-`begin()` instead of Milestone 3's `begin(query)`, so `count()`, `contains()` and cursors use the system's window
-for the whole run. Milestone 8 hands an observer's filtered `Query` parameters the batch's window the same way.
+`@Added` lists, empty when absent). Its generated system keeps the run's `since()` and `start` in locals, and the
+windowed `Queries.begin(query, since, start)` replaces Milestone 3's `begin(query)` around each user call (per entity in
+a per-entity system), with `end(query)` unchanged; every call of a run passes the same window, so `count()`,
+`contains()` and cursors use the system's window for the whole run. Milestone 8 hands an observer's filtered `Query`
+parameters the batch's window the same way.
 
 Generated `run` of `Movement.move` (both bodies, since it writes `Position`; simplified):
 
 ```java
 public void run(float delta) {
     int start = begin();                          // after the accumulator check for an interval system
-    positions.stamp(start);                       // one per Store parameter
+                                                  // (each writable Store parameter would be stamped here)
     for (int t = 0, count = tableCount; t < count; t++) {
         var table = tables[t];
         if (table.size() == 0) { continue; }
@@ -303,9 +319,12 @@ compilation):
 
 - a read-only system without change filters compiles to the stamp-free body only and no `begin()` call, its class
   identical to Milestone 6's; an unfiltered system with a writable component to both bodies; a `@Changed` system to
-  the stamping body only; an interval system calls `begin()` after its accumulator check; each `Store` parameter is
-  stamped after `begin()`; a `@Changed`/`@Added` `Query` parameter is created through the six-array `query` with its
-  lists and begun with `Queries.begin(query, since(), start)` after `begin()`, even in a system that writes nothing;
+  the stamping body only; an interval system calls `begin()` after its accumulator check; each writable `Store`
+  parameter is stamped after `begin()`; a system whose only `Store` parameters are `@Read` and that has no change
+  filter has no `begin()` and no `stamp` call; a `@Changed`/`@Added` `Query` parameter is created through the
+  six-array `query` with its lists, and each user call (per entity in a per-entity system) is wrapped in
+  `Queries.begin(query, since, start)` with the run's locals and `Queries.end(query)`, even in a system that writes
+  nothing;
 - `storeChanged` and the comparing `Store.write` are generated for every field kind (the eight primitives, enums,
   references); all output compiles without warnings;
 - compile errors, each with its message on the offending element or attribute: `@Changed`/`@Added` naming a class
@@ -319,9 +338,12 @@ Runtime unit tests (`ecs`, internal seams allowed):
 
 - `Stamps.newer` and `Stamps.within` across the `int` overflow; every counter advance point, a flush advancing before
   its first operation; `begin()` and the first-run threshold;
-- the clamp: with the counter seeded just before the 2^30 boundary, stamps, latest stamps, system starts and query
-  last starts are clamped, never-run systems untouched, the pass allocates nothing (thread allocated bytes); a world
-  driven only by `world.query` passes and `world.store` writes clamps too;
+- the clamp: with the counter seeded just before the 2^30 boundary, stamps and latest stamps are clamped to F,
+  system starts and query last starts to F - 1, never-run systems untouched, the pass allocates nothing (thread
+  allocated bytes); a world driven only by `world.query` passes and `world.store` writes clamps too; edge behaviour:
+  a system and a query idle more than 2^29 advances, with a row changed after their last start and both older than
+  2^29 at the clamp, see that change on their next run or pass (never missed), and a row changed before their last
+  start is seen once more;
 - stamp columns moved with rows and swap-removed; `World.trim()` shrinks them and keeps them aligned with the field
   columns; a tracked tag has an `added` column only; latest stamps raised by moves, adds and store writes;
 - tracking enabled at engine build in tables populated before it, and late by `world.query` (columns filled with the
@@ -329,7 +351,9 @@ Runtime unit tests (`ecs`, internal seams allowed):
 - the generated `Store.write`: an unchanged write does not stamp; `-0.0f` over `0.0f`, a different `NaN` payload, a
   `double` change and a different reference with equal contents do;
 - `Aspect.changed()`/`added()` with no argument, and `world.query` with `changed(Tag.class)`, a non-component, or a
-  component both changed and excluded: `IllegalArgumentException`;
+  component both changed and excluded: `IllegalArgumentException`; `changed(A).changed(B)` matches only rows where
+  both changed and `changed(A, B)` rows where either did; `world.query(Aspect.with().changed(Health.class))` is
+  accepted (a requirement) and matches only entities with `Health`;
 - an engine run across the `int` wrap with the counter seeded near `Integer.MAX_VALUE`.
 
 End-to-end tests (`ecs-tests`):

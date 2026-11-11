@@ -28,9 +28,10 @@
   never edits the list of a recycled index. A relationship's arrays are allocated on its first link, sized to the
   entity records, then grow with them, so they never allocate in steady state and an unused relationship (`ChildOf`
   in a world without hierarchies) costs one null check per destroy.
-- **Target destruction** (§7.10): destroying a target applies the policy to each source of each of its lists, in list
-  order and relationship component id order, through a world-owned worklist (no recursion, so deep hierarchies cannot
-  overflow the stack) that grows with the entity records like the index arrays, so it never grows in steady state.
+- **Target destruction** (§7.10): destroying a target applies the policy to each source of each of its lists
+  (relationship components in id order, each list in list order; sources destroyed by a cascade are appended to the
+  worklist and processed in worklist order, FIFO, so cascades proceed breadth-first), through a world-owned worklist
+  (no recursion, so deep hierarchies cannot overflow the stack) that grows with the entity records like the index arrays, so it never grows in steady state.
   `REMOVE` removes the relationship from the source, `DESTROY_SOURCE` destroys the source (cascading to its own
   sources), `NONE` keeps the source's stale value. Whatever the policy, the list is unlinked. Every removal and
   destruction a policy causes is part of the same round and raises its observer events (Milestone 8). An entity that
@@ -41,14 +42,20 @@
   For a source that has it (re-targeting), `REMOVE` removes the existing relationship (raising its `@OnRemove`
   events), `DESTROY_SOURCE` destroys the source, and `NONE` unlinks the source from its old list and stores the new,
   stale value.
-- **Re-targeting** (§7.10): the target column is never written back by a flyweight or `Store.write`: the generated
-  `store`, `storeChanged` and `write` skip it and write the relationship's other fields normally. Re-targeting adds
+- **Re-targeting** (§7.10): the target column is never written back by a flyweight or `Store.write`. A relationship's
+  descriptor therefore has two writing statics. Milestone 1's `store` stays complete, target included, and serves
+  every add: recording into a buffer (`Store.add(commands, ...)`), the immediate `Store.add`, `world.add` (through
+  `copyIn`) and template building (Milestone 10). A separate generated static, `storeBack`, writes every column but
+  the target and serves only the write-back path: flyweight write-backs of systems and observers, and `Store.write`
+  on an untracked table; Milestone 7's `storeChanged`, used only on that path, skips the target too. Re-targeting adds
   the relationship again (`Store.add` through `Commands`, or between ticks): the overwrite of Milestone 2 relinks the
   source at the head of the new target's list, stamps `changed` (Milestone 7) and fires no `@OnAdd` (Milestone 8). An
   add whose target equals the current one overwrites the other fields and stamps `changed`, but keeps the source in
   place in its list (no unlink, no relink), so walk order changes only with targets.
 - **`RelationStore<C>`** (§7.10, [typed-stores](../decisions/typed-stores.md)): an abstract `Store<C>` adding
-  `firstSource(target)` and `nextSource(source)`, returning `0L` at the end. It walks the index without cursor state,
+  `firstSource(target)` and `nextSource(source)`, returning `0L` at the end. Both are `final`, implemented once over
+  the world's index keyed by the store's component id (no per-relationship override, so a generic walk helper stays
+  monomorphic). It walks the index without cursor state,
   so walks nest and recurse. `firstSource` rejects a provisional handle (`IllegalArgumentException`) and returns `0L`
   for a target that is dead or whose index was recycled (generation check); `nextSource` throws
   `IllegalArgumentException` for a source that is stale or not linked. The processor generates `$C$$Store extends
@@ -57,9 +64,9 @@
   `RelationStore<C>` writes and `@Read RelationStore<C>` reads (§7.11); a `Store<C>` parameter of a relationship
   component receives the same generated class, and declaring both `Store<C>` and `RelationStore<C>` for one `C` is a
   compile error, like `Store<C>` twice. During a tick the index is frozen with the structure.
-- **`world.relationStore(C.class)`**: beyond the vision's `world.store`, it gives loop code a typed walk between ticks
-  without a cast. It returns the same instance as `world.store(C.class)`, throws during a tick like it, and throws
-  `IllegalArgumentException` for a class that is not a `@Relation`. Its `Class<C>` to `RelationStore<C>` conversion
+- **`world.relationStore(C.class)`** (§7.10): loop code's typed walk between ticks, without a cast. It returns the
+  same instance as `world.store(C.class)`, throws `IllegalStateException` during a tick and from an observer like it
+  (Milestone 8's observer guard), and throws `IllegalArgumentException` for a class that is not a `@Relation`. Its `Class<C>` to `RelationStore<C>` conversion
   reuses the solution Milestone 2's gate settles for `world.store`.
 - **`ChildOf`** (§7.10, §5): `be.imgn.ecs.ChildOf`, `@Relation(onTargetDestroyed = DESTROY_SOURCE)` with
   `@EntityRef public long parent`, compiled by ecs-processor in the `ecs` module's own build (below).
@@ -83,9 +90,10 @@
 ## Modules
 
 - `ecs-processor`: reads `@EntityRef` and `@Relation` (`AnnotationReader.enumConstant` for the policy); records the
-  reference flag and the relationship metadata (target column, policy) in descriptors; skips the target column in
-  write-back statics and `write`; generates `RelationStore` subclasses, with the record-time check of `@EntityRef`
-  fields in their `add(commands, ...)`; resolves `RelationStore<C>` parameters; adds the checks below.
+  reference flag and the relationship metadata (target column, policy) in descriptors; generates `storeBack` (and a
+  `storeChanged` without the target) for relationships and uses them only on the write-back path; generates
+  `RelationStore` subclasses for relationships; adds the record-time check to the `add(commands, ...)` of every store
+  whose component has `@EntityRef` fields; resolves `RelationStore<C>` parameters; adds the checks below.
 - `ecs`: `@EntityRef`, `@Relation`, `OnTargetDestroyed`, `RelationStore`, `ChildOf`; the reverse index, policies and
   worklist in the world's storage; remapping in the flush; `world.relationStore`. POM: the Checkstyle property only
   (`ecs-processor` is on its processor path since Milestone 4). `ChildOf`'s descriptor is registered like the
@@ -111,9 +119,10 @@ public @interface Relation {
 public enum OnTargetDestroyed { REMOVE, DESTROY_SOURCE, NONE }
 
 public abstract class RelationStore<C> extends Store<C> {
-    public abstract long firstSource(long target);      // 0L when none; IAE if provisional
-    public abstract long nextSource(long source);       // 0L at the end; IAE if stale or not linked
-}
+    protected RelationStore(StoreSupport support, int componentId, boolean readOnly, boolean worldOwned);
+    public final long firstSource(long target);         // 0L when none; IAE if provisional; ISE as read
+    public final long nextSource(long source);          // 0L at the end; IAE if stale or not linked
+}                                                       // both delegate to StoreSupport with the component id
 
 @Component
 @Relation(onTargetDestroyed = OnTargetDestroyed.DESTROY_SOURCE)
@@ -127,8 +136,76 @@ public interface World {                                 // Milestones 1 and 2, 
 }
 ```
 
-Generated: `$C$$Store extends RelationStore<C>` for each relationship component; descriptor layouts with the
-`@EntityRef` flag per column and, for relationships, the target column and policy.
+SPI additions (`be.imgn.ecs.spi`, for generated code only):
+
+```java
+public abstract class ComponentDescriptor {             // Milestones 1 and 2, plus a second constructor, used by
+    protected ComponentDescriptor(Class<?> type, ColumnKind[] columns,   // components with @EntityRef fields
+                                  boolean[] entityRefs, int relationTarget,
+                                  @Nullable OnTargetDestroyed onTargetDestroyed);
+    public final boolean entityRef(int column);         // relative to the component's first column; the flush
+                                                        // remaps these columns, the layout hash includes them
+    public final int relationTarget();                  // the target column; -1 when not a relationship
+    public final @Nullable OnTargetDestroyed onTargetDestroyed();   // null when not a relationship
+}
+
+public final class StoreSupport {                       // Milestones 2 and 7, plus:
+    // recording time: IAE for a provisional handle outside the buffer's accepted range; generated code calls it
+    // only when bit 63 is set (handle < 0L), for each @EntityRef field of a recorded value
+    public void checkReference(Commands commands, long handle);
+    public void checkReference(long handle);            // outside buffers: IAE for any provisional handle
+    // immediate add of a relationship: IAE when the target is provisional or not alive (0L included), checked
+    // before anything changes; then as add(entity, componentId), plus the unlink from the old target's list and the
+    // link at the head of the new one (neither when the target is unchanged); returns the row
+    public int addRelation(long entity, int componentId, long target);
+    public long firstSource(int componentId, long target);   // the index walk behind RelationStore
+    public long nextSource(int componentId, long source);
+}
+```
+
+The flush and `world.add` need no generated code for relationships: the flush remaps the columns `entityRef` flags
+and links each applied relationship from the buffer's `relationTarget()` column, applying `onTargetDestroyed` when
+the target is dead; `world.add(entity, value)` copies through `copyIn` (complete) and then checks and links like
+`addRelation`; target destruction reads the policies from the descriptors.
+
+Generated: `$C$$Store extends RelationStore<C>` for each relationship component (the other stores of components
+with `@EntityRef` fields get the same reference checks in their `add` methods); descriptors through the second
+constructor; for relationships, `storeBack` and a `storeChanged` without the target. Sketch for `Targets` (below),
+with columns `target` (`long`, the target) and `lockedFor` (`float`), simplified:
+
+```java
+public final class $Targets$$Store extends RelationStore<Targets> {
+    @Override
+    public void add(Commands commands, long entity, Targets value) {
+        checkWritable();
+        if (value.target < 0L) { stores.checkReference(commands, value.target); }   // one bit test per field
+        int slot = stores.record(commands, entity, id);
+        var buffer = stores.buffer(commands, id);
+        $Targets$$Component.store(value, buffer.longs(0), buffer.floats(1), slot);   // complete: target included
+    }
+
+    @Override
+    public void add(Commands commands, long entity) {      // likewise add(entity) and world.add(entity, Class)
+        throw new IllegalArgumentException("a relationship is added with a value: " + Targets.class.getName());
+    }
+
+    @Override
+    public void add(long entity, Targets value) {
+        checkStructural();
+        checkWritable();
+        int row = stores.addRelation(entity, id, value.target);
+        var table = /* the entity's table */;
+        int c = table.column(id);
+        $Targets$$Component.store(value, table.longs(c), table.floats(c + 1), row);
+    }
+
+    @Override
+    public void write(long entity, Targets from) {          // untracked table; tracked: storeChanged (Milestone 7)
+        /* locate, checks as Milestone 2 */
+        $Targets$$Component.storeBack(from, table.floats(c + 1), row);   // the target column is not written
+    }
+}
+```
 
 ## Usage examples
 
@@ -159,6 +236,14 @@ public final class LastAttacker {           // keeps the dead attacker's handle;
     @EntityRef
     public long attacker;
 }
+```
+
+Other types of the examples and benchmarks:
+
+```java
+public final class Leader {}                                       // a tag
+@Component public final class Local { public float x, y; }         // offset from the parent
+@Component public final class Global { public float x, y; }        // world position
 ```
 
 Spawning a hierarchy in one buffer, with provisional handles as values:
@@ -236,7 +321,8 @@ world.destroy(root);              // DESTROY_SOURCE: the whole tree goes, @OnDes
 - Milestone 3: aspects (`@Without(ChildOf.class)`), `@Nullable` relationship parameters.
 - Milestone 4: interval and no-entity systems, phases, used by the examples and tests; `ecs-processor` on `ecs`'s
   processor path and the build-order decision record.
-- Milestone 7: stamps on re-targeting; `storeChanged` skipping the target column.
+- Milestone 7: stamps on re-targeting; `storeChanged`, generated here without the target column for relationships;
+  `StoreSupport` as extended there.
 - Milestone 8: removal and destruction events raised by policies, captured in the same round; the observer guard on
   store calls.
 
@@ -250,8 +336,11 @@ exists in the published parent `2026-11-01`. Missing: none.
 
 Processor tests (gaia-processing-testing):
 
-- `@Relation` components get a `RelationStore` subclass; write-back statics and `write` skip the target column; the
-  `@EntityRef` flag is in the layout; each `onTargetDestroyed` constant, and the default when absent, is read
+- `@Relation` components get a `RelationStore` subclass; `store` writes the target column, `storeBack` and
+  `storeChanged` skip it; buffer recording, the immediate `add` and the descriptor's `copyIn` call `store`, write-backs
+  and `write` call `storeBack` or `storeChanged`; every store of a component with `@EntityRef` fields (`Owner`
+  included) has the bit-63 test and `checkReference` call in `add(commands, ...)`; the `@EntityRef` flag is in the
+  layout; each `onTargetDestroyed` constant, and the default when absent, is read
   through `enumConstant` into the descriptor; output compiles without warnings;
 - compile errors: `@EntityRef` on a field that is not `long` or not a component field; `@Relation` on a class that
   is not a `@Component`; a `@Relation` component with no `@EntityRef` field (a tag included) or with several;
@@ -266,21 +355,26 @@ End-to-end tests (`ecs-tests`):
 
 - each policy on target destruction, between ticks and at a flush, with cascades over several levels; the list is
   unlinked under `NONE`; a recycled target index has no sources; a self-referencing relationship destroyed; the
-  order of policy application (list order, then relationship component id) as seen by observers;
+  order of policy application (relationship components in id order, each list in list order, cascaded sources in
+  FIFO worklist order) as seen by observers;
 - adding with a dead target: exception between ticks; at a flush, each policy for a new relationship and for a
   re-targeting add (`REMOVE` removes the existing relationship with its `@OnRemove` event, `NONE` unlinks from the
   old list);
 - a value-less add of a relationship component throws, through `Commands`, a store between ticks and `world.add`;
-- re-targeting through `Commands` and between ticks; an add with an unchanged target keeps the walk order and stamps
-  `changed`; flyweight write-backs and `Store.write` leave the target unchanged;
+- adds carry the target: a relationship recorded through `Commands`, added through the immediate `Store.add` and
+  through `world.add` is linked under its target and reads back with that target;
+- re-targeting through `Commands` and between ticks raises no `@OnAdd`, while the first add of the relationship
+  raises one; an add with an unchanged target keeps the walk order and stamps `changed`; flyweight write-backs and
+  `Store.write` leave the target unchanged and write the other fields;
 - a hierarchy spawned in one buffer with provisional parents, across several buffers of one flush and with
   `@Flush`; non-relationship `@EntityRef` fields remapped too; provisional handles rejected outside buffers;
 - a provisional handle recorded in tick 1 and kept in a host field, then used in an `@EntityRef` value in tick 2
   after the same buffer has created at least as many handles: `IllegalArgumentException` at recording, nothing of
   that buffer applied;
 - nested and recursive walks; `nextSource` on a stale or unlinked source throws; `firstSource` with a provisional
-  handle throws; `world.relationStore` throws during a tick and for a class that is not a `@Relation`, and returns the
-  instance `world.store` returns;
+  handle throws; `world.relationStore` throws during a tick, from an observer (between ticks and during a tick, as
+  in Milestone 8's observer-guard test) and for a class that is not a `@Relation`, and returns the instance
+  `world.store` returns;
 - observer events caused by policies, in the same round; `@Changed(ChildOf.class)` after re-targeting;
 - `ChildOf` from the `ecs` jar works in user code; the build-order verification (or the fallback's source check);
   the `ecs` build passes Checkstyle with `ChildOf` and the hook property.

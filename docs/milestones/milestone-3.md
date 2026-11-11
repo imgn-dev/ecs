@@ -10,7 +10,7 @@ through queries; code between ticks queries the world with cursors that freeze i
    parameters. Component parameters (except `@Nullable` ones) join `all`; several sources of one kind are united;
    tags are allowed everywhere. An aspect has a requirement when its combined `all` or `any` is non-empty; a system
    with no component parameter whose aspect has a requirement is a per-entity system (§3.2 system kinds), which
-   relaxes Milestone 2's "no component parameter" check accordingly.
+   relaxes the "no component parameter" check (Milestone 1's, extended by Milestone 2) accordingly.
 2. **Matching** (§6 matching, §7.4): each aspect becomes three bit sets of component ids at engine build (all, none,
    any); a table is tested once, when it is created or when the system or query is built. Engine build fails, naming
    the component and the system, when an aspect names a component whose descriptor is absent (as Milestone 1 does
@@ -21,30 +21,37 @@ through queries; code between ticks queries the world with cursors that freeze i
 4. **Optional components** (§3.2 parameter table, §4.1): `@Nullable C` (jspecify) receives `null` on tables without
    `C`; presence is a per-table local, write-back only where present; a system whose components are all `@Nullable`
    and that has no other requirement is a compile error, and so is `@Nullable C` with `C` in the aspect's `all` (a `C`
-   in `any` is allowed).
+   in `any` is allowed). `@Nullable` on a tag stays Milestone 2's tag-parameter error (use `Store<Tag>`). Milestone
+   1's "`@Nullable` component" error is replaced by these rules.
 5. **`Query` parameters** (§7.5): read-only, built at engine build from the parameter's aspect annotations; `count()`
    (sum of the matched tables' sizes), `contains(entity)` (O(1): handle decode, record lookup, a per-query `boolean`
    per table id grown at table creation), `cursor()`. Usable only during their system's run (ISE otherwise);
    `newCursor()` on them always throws ISE.
 6. **`world.query(Aspect)`** (§7.5) between ticks: each call builds and registers a new query, kept for the world's
    lifetime (its matcher runs at every later table creation), so it is a setup operation whose result is kept and
-   reused. `Aspect` has value `equals`/`hashCode` over its component sets (Milestone 13's `ecs-testing` caches one
-   query per aspect). Using it during a tick throws.
+   reused. `Aspect` has value `equals`/`hashCode` over its three component sets (Milestone 13's `ecs-testing` caches
+   one query per aspect): set semantics, so argument order and duplicates are ignored. Using it during a tick throws.
 7. **Cursors** (§7.5): a preallocated pool per query, depth set in `EngineConfig` (1–32), tracked by an `int` in-use
    bitmask, failing fast (ISE) beyond it. A pooled cursor returns when `next()` returns `false` or on `close()`,
    whichever comes first: the return is idempotent and counts once, and cursors may return in any order. A returned
    cursor is invalid until re-issued: `next()` returns `false`, `entity()` throws ISE, `close()` does nothing; using
-   it after it was re-issued to another holder is a documented misuse. Generated loops reset each `Query` parameter's
-   pool after every user call (one `int` store; from Milestone 11 the pool index lives in a padded internal object,
-   still one store through a held reference). `newCursor()` gives dedicated cursors kept by code between ticks.
+   it after it was re-issued to another holder is a documented misuse. Generated code makes each `Query` parameter
+   usable once before its system's loop and unusable once after it (in a `finally`), and resets its pool after every
+   user call (one `int` store; from Milestone 11 the in-use bitmask lives in a padded internal object, still one store
+   through a held reference). `newCursor()` gives dedicated cursors kept by code between ticks.
 8. **Frozen structure between ticks** (§7.3, §7.5): while a cursor opened between ticks is open, `World.create`,
    `destroy`, both `add`s, `remove` and `trim` throw ISE, as do the immediate `add`/`remove` of every store; reads,
    `has`, `isAlive`, `entityCount`, `Store.write`, recording into `world.commands()`, `world.store`, `world.query` and
    `world.commands()` stay legal. `world.commands()` records changes, applied when the last open cursor closes; `tick`
    throws while such a cursor is open (§4.3).
 9. **`Store.read(cursor, into)`** (§7.5, [typed-stores](../decisions/typed-stores.md)): reads the cursor's current
-   row without an entity lookup; the store keeps the last table's column arrays and refreshes them only when the
-   cursor's table changes (one reference compare per read, never a column lookup per entity).
+   row without an entity lookup. A table's column arrays live in an immutable holder (`Columns`), and every change of
+   its arrays (growth, `World.trim()`, from Milestone 7 stamp columns added to an existing table) builds a new holder;
+   Milestone 1's `Table` accessors read through it, so generated loops are unchanged. The store caches the last
+   holder it read with its component's arrays from it, and refreshes them only when the cursor's holder differs: one
+   reference compare per read, whose key changes whenever the arrays do, across scans, flushes and `trim`. While
+   consecutive reads stay in one table, no read does a column lookup; reads alternating between cursors in different
+   tables (the pairwise loop of §7.5) refresh on each switch, which `QueryBenchmark` measures.
 
 ## Non-goals
 
@@ -63,7 +70,7 @@ through queries; code between ticks queries the world with cursors that freeze i
   run flags and pool resets, records each aspect as binary names; the checks below.
 - **`ecs`**: the annotations, `Aspect`, `Query`, `Cursor`, matching with bit sets, cursor pools, the open-cursor count
   and `world.commands()`, `Store.read(cursor, into)`, `EngineConfig.cursorPoolDepth`; `be.imgn.ecs.spi` gains the
-  query and cursor access below.
+  query and cursor access below, and `Table` keeps its column arrays in the `Columns` holder.
 - **`ecs-tests`**, **`ecs-benchmarks`**: tests and benchmarks below. No POM change (`jspecify` is a dependency since
   Milestone 1).
 
@@ -82,7 +89,7 @@ public final class Aspect {                           // immutable; between tick
     public static Aspect with(Class<?>... components);  // may be empty if withAny follows
     public Aspect without(Class<?>... components);    // IAE if empty
     public Aspect withAny(Class<?>... components);    // IAE if empty
-    @Override public boolean equals(Object other);    // value equality over the component sets
+    @Override public boolean equals(Object other);    // value equality over the three sets: order, duplicates ignored
     @Override public int hashCode();
     // Milestone 7 adds changed(...) and added(...), IAE when called with no argument
 }
@@ -114,13 +121,21 @@ public final class EngineConfig {                     // plus:
 }
 
 // be.imgn.ecs.spi (generated code only)
+public final class Table {                            // Milestone 1's class, plus:
+    public Columns columns();                         // the current holder; a new one whenever the arrays change
+}
+public final class Columns {                          // immutable; Table's floats(column), ... read through it
+    public float[] floats(int column); /* ints, longs, doubles, booleans, bytes, shorts, chars, references */
+}
 public final class Cursors {
     public static Table table(Cursor cursor);         // ISE unless positioned
+    public static Columns columns(Cursor cursor);     // ISE unless positioned; the table's current holder
     public static int row(Cursor cursor);
 }
 public final class Queries {
-    public static void begin(Query query);            // before the user call: the query is usable
-    public static void end(Query query);              // after it: unusable, pool reset (one int store)
+    public static void begin(Query query);            // once before the loop: usable, pool reset
+    public static void reset(Query query);            // after each user call: pool reset (one int store)
+    public static void end(Query query);              // once after the loop, in a finally: unusable, pool reset
 }
 public interface EngineContext {                      // Milestone 2 methods, plus:
     Query query(MemberInfo member, String[] all, String[] none, String[] any);  // a Query parameter
@@ -135,16 +150,19 @@ public final class SystemInfo {                       // Milestone 2's class; it
 **Semantics fixed here.** A cursor opened between ticks freezes the structure from `cursor()` (pooled) or its first
 `next()` (dedicated) until `next()` returns `false` or `close()`; a dedicated cursor starts over at its next `next()`
 after that. The open-cursor count changes once per opening and once per return, however many times `close()` is
-called. Recording into `world.commands()` while no cursor is open throws `IllegalStateException`; the buffer is
-applied, as one flush in record order, when the open-cursor count drops to zero. Pooled cursors inside systems do not
-freeze anything (the tick already does). A `Query`, `world.query(...)` and `world.commands()` obtained from `World`
-throw during a tick, so does `next()` on a dedicated cursor of a world query. From Milestone 8, `world.query(...)` and
-`world.commands()` also throw when called from an observer, between ticks too (as do `world.store` and `trim`).
+called. Recording into `world.commands()` while no cursor is open throws `IllegalStateException`: its owner is the
+world, so its recording flag (Milestone 2, scope item 1) is set while the open-cursor count is positive. The buffer
+is applied, as one flush in record order, when the open-cursor count drops to zero (its flag cleared first). Pooled
+cursors inside systems do not freeze anything (the tick already does). A `Query`, `world.query(...)` and
+`world.commands()` obtained from `World` throw during a tick, so does `next()` on a dedicated cursor of a world
+query. From Milestone 8, `world.query(...)` and `world.commands()` also throw when called from an observer, between
+ticks too (as do `world.store` and `trim`).
 
 **Generated:** system classes gain aspect constants (binary names of `all`, `none`, `any`), one `boolean` per
-`@Nullable` component set per table, the null-or-flyweight argument, and `Queries.begin`/`end` around each user call
-for each `Query` parameter. `$C$$Store` gains `read(Cursor, C)` with its last-table cache (a `Table` field and the
-column arrays).
+`@Nullable` component set per table, the null-or-flyweight argument, and for each `Query` parameter
+`Queries.begin` once before the loop, `Queries.reset` after each user call and `Queries.end` once after the loop, in
+a `finally` (so a throwing system leaves the query unusable). `$C$$Store` gains `read(Cursor, C)` with its cache (a
+`Columns` field and the component's arrays from it), refreshed when `Cursors.columns(cursor)` is another holder.
 
 ## Usage examples
 
@@ -277,8 +295,9 @@ public final class Impossible {
 
 - **Milestone 1**: tables, matching hooks on table creation, generated system classes, `SystemInfo`,
   `EngineConfig`, the harness.
-- **Milestone 2**: `Store<C>` (extended with `read(cursor, into)`), `Commands` and buffer application (behind
-  `world.commands()`), the frozen-structure guards, `EngineContext` additions, tags (used in aspects).
+- **Milestone 2**: `Store<C>` (extended with `read(cursor, into)`), `Commands`, its recording flag and buffer
+  application (behind `world.commands()`), the frozen-structure guards, `World.trim()`, `EngineContext` additions,
+  tags (used in aspects).
 
 ## Prerequisites from gaia and inject
 
@@ -292,28 +311,38 @@ meta-annotation has `CLASS` retention) and `AnnotationReader.types(...)` for the
 ## Test requirements
 
 - **Processor**: generated code for each aspect source (method annotations, parameter annotations, a reusable aspect
-  from source and from a class file), `@Nullable` presence locals, `Queries.begin`/`end`, the store's last-table
-  cache; an aspect-only per-entity system compiles; no warning under `-Xlint:all,-processing -Werror`. A
-  compile-error test, with message and line, for each check: a non-component in an aspect annotation; an empty array
-  in `@With`, `@Without` or `@WithAny`; an `@AspectAnnotation` whose three elements are empty; a class both required
-  and excluded (by annotations, a parameter, or a reusable aspect); every `withAny` alternative excluded; a parameter
-  or `@Nullable` parameter excluded by `@Without`; only `@Nullable` components and no other requirement; `@Nullable C`
-  with `C` required by the aspect; `@Nullable` on a non-component parameter; `@Read` or `@Nullable` on a `Query`; a
-  `Query` without a requirement (no aspect, or exclusions only); an impossible aspect on a `Query`; a system without
-  component parameters whose aspect has no requirement (Milestone 2's check, now relaxed: its test updated); aspect
+  from source and from a class file), `@Nullable` presence locals, `Queries.begin`/`reset`/`end` (begin and end once
+  per run, end in a `finally`), the store's `Columns` cache; an aspect-only per-entity system compiles; no warning
+  under `-Xlint:all,-processing -Werror`. Milestone 1's "no component parameter" and "`@Nullable` component" tests
+  are replaced by this milestone's rules (the first as the relaxed check below, the second by the `@Nullable` checks
+  and positive tests). A compile-error test, with message and line, for each check: a non-component in an aspect
+  annotation; an empty array in `@With`, `@Without` or `@WithAny`; an `@AspectAnnotation` whose three elements are
+  empty; a class both required and excluded (by annotations, a parameter, or a reusable aspect); every `withAny`
+  alternative excluded; a parameter or `@Nullable` parameter excluded by `@Without`; only `@Nullable` components and
+  no other requirement; `@Nullable C` with `C` required by the aspect; `@Nullable` on a non-component parameter;
+  `@Nullable` on a tag (Milestone 2's tag-parameter error); `@Read` or `@Nullable` on a `Query`; a `Query` without a
+  requirement (no aspect, or exclusions only); an impossible aspect on a `Query`; a system without component
+  parameters whose aspect has no requirement (the relaxed check, its Milestone 1 and 2 tests updated); aspect
   annotations on a parameter of another type; aspect annotations on a method that is not a system.
 - **Runtime unit tests** (`ecs`): bit-set matching (all, none, any) for tables created before and after build;
   engine build failing on an aspect naming an absent component; `Aspect` validation (empty `without`/`withAny`, no
-  requirement, impossible); `world.query` returning a new query per call; `count` and `contains`, `contains` after
+  requirement, impossible); `Aspect` equality: equal (and equal hash codes) across argument order and duplicates,
+  unequal when `with`, `without` or `withAny` differ, including the same class moved from one set to another;
+  `world.query` returning a new query per call, and IAE for a non-component; `count` and `contains`, `contains` after
   table creation; pool depth and its failure; `cursorPoolDepth` IAE below 1 and above 32; pool reset; cursor return
   on exhaustion and on `close`, `close` after exhaustion counting once, out-of-order returns, the open count exact
   throughout (a `world.commands()` buffer not applied while another cursor is still open); a returned cursor's
   `next`, `entity` and `close`; dedicated cursor restart; the freeze and its end, each guarded call throwing and each
-  legal call working while frozen; `world.commands()` applied at the last close, rejected with no cursor open; `tick`
-  rejected with an open cursor; queries, `world.query`, `world.commands()` and dedicated-cursor `next()` rejected
-  during a tick; a `Query` parameter retained by its host rejected outside the run, and its `newCursor()` rejected
-  inside it; `Store.read(cursor, into)` on a positioned and an unpositioned cursor, on a table lacking `C`, and across
-  a table change.
+  legal call working while frozen; `world.commands()` applied at the last close, rejected with no cursor open (also
+  through a retained reference); `tick` rejected with an open cursor; queries, `world.query`, `world.commands()` and
+  dedicated-cursor `next()` rejected during a tick; a `Query` parameter retained by its host rejected outside the
+  run, also after its system threw, and its `newCursor()` rejected inside it; `Store.read(cursor, into)` on a
+  positioned and an unpositioned cursor, on a table lacking `C`, and across a table change. The store cache after
+  array replacement, each reading exact values: read through a cursor, grow the same table past its capacity (through
+  `world.commands()` applied at close), read again in a new scan; the same after `World.trim()`; a store read through
+  a `Query` parameter's cursor by a system before a `@Flush` whose buffer grows the same table past its capacity,
+  then read through the same store (retained by its host) by a later system of the same tick, and by the first
+  system on the next tick.
 - **End-to-end** (`ecs-tests`): `hurt`, `think`, `bury`, `drift` and `collide` with exact results over tables that
   match and tables that do not; a writable `@Nullable` component written back on tables that have it and untouched
   elsewhere; a `break` out of a pooled loop leaks nothing over 10,000 ticks; nested pooled loops; the between-ticks
@@ -337,15 +366,23 @@ Harness rules of Milestone 1. Ratios are `library` / `flyweightBaseline`; `libra
   matching; the baselines loop over the same matching tables. Threshold ≥ 0.90 / 0.95 / 0.95.
 - **`OptionalComponentBenchmark`**: `drift` over 100k / 1M entities in two equal tables, one with `Velocity`; the
   flyweight baseline has the same per-table presence local. Threshold ≥ 0.95.
-- **`QueryBenchmark`**: 1k entities each scanning a query of 1k (over 4 tables) with `Store.read(cursor, into)`, 1M
-  reads per tick. Flyweight baseline: a hand-written nested loop whose inner loop fetches each table's columns once
-  and runs a counted loop over its rows with the same flyweight loads. Threshold ≥ 0.70: the library's inner loop
-  advances a cursor (row increment, table switch) and compares the cached table per read, which the JIT cannot turn
-  into a counted, unrolled loop as it does the baseline's.
-- **`QueryLookupBenchmark`**: 100k entities over 64 tables, a query matching 32 of them; a `@Param` selects the
-  operation. `count()`: baseline a hand-written sum of the sizes of the matching tables; `contains(entity)` on random
-  live handles: baseline the same handle decode, record lookup and per-table-id flag, hand-written. Threshold
-  ≥ 0.90 for each.
+- **`QueryBenchmark`**: a `Query` parameter of a per-entity system over 1k entities, each call scanning the query's
+  1k entities (over 4 tables) with `Store.read(cursor, into)`, 1M reads per tick. Flyweight baseline: a hand-written
+  nested loop whose inner loop fetches each table's columns once and runs a counted loop over its rows with the same
+  flyweight loads. Threshold ≥ 0.70: the library's inner loop advances a cursor (row increment, table switch) and
+  compares the cached holder per read, which the JIT cannot turn into a counted, unrolled loop as it does the
+  baseline's. Method `pairs` (vision §7.5's pairwise loop): a per-entity system matching one entity runs two nested
+  pooled cursors over the same `Query` parameter (1k entities over 4 tables) and reads `Position` through one store at
+  both cursors per inner row, 2M reads per tick, so three quarters of the reads follow a read in another table;
+  baseline as above, the columns of both tables held in locals. `pairs` / its baseline is reported, without a
+  threshold: it measures the single-entry cache's refreshes, and a ratio below 0.50 is raised at the milestone's code
+  review with a per-cursor cache as the proposed fix.
+- **`QueryLookupBenchmark`**: 100k entities over 64 tables, a query matching 32 of them; `@Param`s select the
+  operation and the setting. `count()`: baseline a hand-written sum of the sizes of the matching tables;
+  `contains(entity)` on random live handles: baseline the same handle decode, record lookup and per-table-id flag,
+  hand-written. Settings: `parameter`, a `Query` parameter of a per-entity system over the 100k entities calling the
+  operation once per entity (the run-flag check); `world`, a `world.query` query between ticks called 100k times per
+  operation (the in-tick check). Threshold ≥ 0.90 for each of the four combinations.
 - **`CursorScanBenchmark`**: between ticks, one scan of 100k entities with `Temperature` with
   `Store.read(cursor, into)`, toggling `Frozen` on 1 % of them (added if absent, removed if present, a rotating
   selection) through `world.commands()`, applied at close, so the world's size stays constant. Flyweight baseline:

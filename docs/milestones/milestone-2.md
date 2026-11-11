@@ -17,12 +17,13 @@ components through generated typed stores, and use tags. The world's structure i
    its flag set while a cursor opened between ticks is open, Milestone 8's observer buffers while their observer runs,
    Milestone 11's chunk buffers while their chunk runs; Milestone 11's inert per-participant buffer never.
 2. **Provisional handles** (§7.3): `commands.create()` returns bit 63 set, a 31-bit buffer id and a 32-bit sequence
-   number. Sequences never reset; each buffer records the sequence range of the current flush, and a provisional
-   handle outside its buffer's range is rejected (IAE), so one kept past its flush is detected. A range opens at the
-   buffer's first `create` after a flush or discard; if fewer than 2^31 sequences are left under its id then, the
-   buffer takes a fresh id (the old one is retired), so a range never spans two ids. A range holds at most 2^31 − 1
-   creates (the length limit of its resolution array; ISE beyond); exhausting the ids throws ISE. `Store` and `World`
-   reject provisional handles.
+   number. Sequences never reset; each buffer records the sequence range of the current flush, and a provisional handle
+   outside its buffer's range is rejected (IAE), so one kept past its flush is detected. A buffer's next range opens
+   when its range is reset (at its creation, at the end of a flush and at a discard; scope item 3), starting at its next
+   sequence; if fewer than 2^31 sequences are left under its id then, the buffer takes a fresh id there (the old one is
+   retired), so a range never spans two ids and a `create` never changes the id. A range holds at most 2^31 − 1 creates
+   (the length limit of its resolution array; ISE beyond); exhausting the ids throws ISE. `Store` and `World` reject
+   provisional handles.
 3. **Applying** (§7.3): at the end of the group tick, buffers in system order (the defined order of Milestone 1), then
    record order; adds are a row move plus one `System.arraycopy` per field column from the buffer, with no per-type
    code; provisional handles resolved to real handles created in buffer order: each buffer resolves through a `long[]`
@@ -33,10 +34,15 @@ components through generated typed stores, and use tags. The world's structure i
    flush, or is the buffer being applied and created it earlier in record order. Each buffer keeps its apply position,
    the number of its creates applied in the current flush (zero until the flush reaches it, kept across Milestone 8's
    passes), so the test is one unsigned compare per provisional operand: its sequence offset below that position.
-   Anything else throws `IllegalStateException`, never reading a slot left from an earlier flush. Here systems run in
-   the order their buffers are applied and a buffer records only while its system runs (scope item 1), so a handle
-   that passed the record-time range check always passes; observers (Milestone 8) and chunks and concurrent systems
-   (Milestone 11) run in another order than their buffers apply, and the rule turns a misuse there into an exception.
+   Anything else throws `IllegalStateException`, never reading a slot left from an earlier flush. All provisional
+   operands of one operation (its target and, from Milestone 9, its `@EntityRef` values) are checked before the
+   operation changes anything, so a throwing flush never leaves an operation half applied. A buffer's range, resolution
+   array and apply position live and reset together: applying the buffer (in any of Milestone 8's passes) closes none of
+   them; all three are reset at the end of the flush, after its last pass, and when the buffer is discarded, including a
+   buffer partly applied by a flush that throws. Here systems run in the order their buffers are applied and a buffer
+   records only while its system runs (scope item 1), so a handle that passed the record-time range check always passes;
+   observers (Milestone 8) and chunks and concurrent systems (Milestone 11) run in another order than their buffers
+   apply, and the rule turns a misuse there into an exception.
 4. **`@Flush`** (§7.3, §10.3): everything recorded so far is applied right after the annotated system.
 5. **Frozen structure** (§7.3): `World.create`, `destroy`, both `add`s, `remove`, `store` and `trim` throw
    `IllegalStateException` during a tick, as does any use of a store obtained from `world.store(...)`. The immediate
@@ -315,7 +321,10 @@ public final class Doubtful {
   apply order (system order, then record order); a provisional handle created in one buffer and used in a later one;
   the resolution rule, through a package-private hook applying two buffers in reverse order: an operand created by
   the buffer applied second throws ISE at the flush, the live entity whose real handle the stale slot of an earlier
-  flush holds is untouched, and the operations applied before stay applied;
+  flush holds is untouched, and the operations applied before stay applied; the rest is discarded: the failing
+  buffer's later operations and the later buffers' are not applied, their reference cells are null, their provisional
+  handles are stale (IAE when used next tick), the in-tick state is reset, and the next tick runs normally with reset
+  apply positions (a reverse-order apply through the hook again throws ISE rather than reading a slot);
   create then destroy of the same provisional handle in one buffer; ops on an entity destroyed earlier in the flush
   are skipped; overwrite of a present component without a table move (same table, same row); present tag add (class
   and instance) is a no-op; absent remove is a no-op; value-less add gives the defaults; a recorded value is copied at

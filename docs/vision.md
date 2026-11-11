@@ -738,12 +738,12 @@ query can carry the same annotations.
 
 - **Stamps.** A tracked component has two `int[]` columns per table, `changed` and `added`, one stamp per row (per
   component, not per field), moved with the row.
-- **Counter.** The world's change counter advances when a system starts (atomically, so systems starting
-  concurrently get distinct values), at every flush, and at the end of every tick, of a group or of one system.
-  A system's writes stamp the value it started with; writes outside systems (between ticks, at flushes, by observers'
-  flush) stamp the current value. Because the counter advances at the end of every tick, a change made between ticks
-  is always newer
-  than the start of every system that already ran.
+- **Counter.** The world's change counter advances when a system starts (atomically, so systems starting concurrently
+  get distinct values), at every flush, and at the end of every tick, of a group or of one system, completed or failed;
+  an observer batch advances it after its batch, even when the batch throws. A system's writes stamp the value it
+  started with; writes outside systems (between ticks, at flushes, by observers' flush) stamp the current value. Because
+  the counter advances at the end of every tick, a change made between ticks is always newer than the start of every
+  system that already ran.
 - **Seeing changes.** A system sees rows stamped after its previous start and before its current one
   (`since < stamp < start`), so it never sees its own writes, even within a run. On its first run, it sees every
   existing row as changed and added. A query built with `world.query` sees changes in passes: a pass starts when a

@@ -19,11 +19,14 @@
   `@PostConstruct` populated before engine build included), and every later table holding it gets them. Stamp columns
   live in the table's `Columns` holder (Milestone 3) with the field columns: adding them to an existing table, like
   growth and `trim`, builds a new holder, and `changedStamps`/`addedStamps` read through it.
-- **The change counter** (§7.7 *Counter*): an `int` of the world, advanced by an atomic increment-and-get (so
-  Milestone 11 needs no change here) when a system starts, at every flush (end of a group tick, `@Flush`, end of a
-  system's own tick, `world.commands()` at the last cursor close), at the end of every tick, once per `world.query`
-  build and twice per pass (below). A flush advances it before applying its first operation, so what the flush
-  applies is newer than the start of every system that ran before it.
+- **The change counter** (§7.7 *Counter*): an `int` of the world, advanced by an atomic increment-and-get (so Milestone
+  11 needs no change here) when a system starts, at every flush (end of a group tick, `@Flush`, end of a system's own
+  tick, `world.commands()` at the last cursor close), at the end of every tick, completed or failed, once per
+  `world.query` build and twice per pass (below). A flush advances it before applying its first operation, so what the
+  flush applies is newer than the start of every system that ran before it. A tick that fails (Milestone 2's failure
+  semantics) still makes its end-of-tick advance: the failure path advances the counter once, after resetting the
+  in-tick state and before rethrowing, so a change made after the failed tick never carries the start of a system that
+  ran in it (which that system's next window, `since < stamp`, would exclude).
 - **A system's start** (§7.7 *Seeing changes*, §3.2 interval rule): the generated `run` calls `begin()` once it knows
   it runs, after the interval check of Milestone 4: `begin()` makes the previous start the system's `since`, advances
   the counter and records the new value as its start. An inactive system is never run and an interval system that does
@@ -53,9 +56,10 @@
     re-adding a present tag is a no-op and stamps nothing.
 - **Latest stamp per table** (§4.3): per tracked component, one value never lower than any of its row stamps in the
   table (`changed` ≥ `added` for each row, so one value bounds both columns), raised with a wrap-aware `max` by row
-  moves into the table, adds and `Store` writes, and by generated loops once per table from a local flag. Annotations
-  combine with AND, so a system skips a table when, for some `@Changed`/`@Added` annotation, no listed component's
-  latest stamp is newer than its `since`.
+  moves into the table, adds and `Store` writes, and by generated loops once per table from a local flag, in a
+  `finally`, so the rows written before a throwing user call are covered too. Annotations combine with AND, so a system
+  skips a table when, for some `@Changed`/`@Added` annotation, no listed component's latest stamp is newer than its
+  `since`.
 - **Two loop bodies** (§4.1, §8.4): whether a component is tracked is decided at run time (by systems of other
   modules at engine build, §7.18, or by a later `world.query`), so the processor cannot know it. It emits only the
   stamp-free body for a system without writable components and without change filters, identical to Milestone 6's
@@ -63,16 +67,17 @@
   component has stamp columns there; and only the stamping body for a system with a change filter (its filtered
   components are tracked in every table it matches). Inside the stamping body, whether each writable component is
   tracked is a per-table local. Each body is a private per-table method, so `run` stays small for C2.
-- **Wrap-around and clamp** (§7.7 *Wrap-around*): at the start of a tick (of a group or of one system) and at the
-  start of a `world.query` pass, when the counter has advanced 2^30 steps since the last clamp, one allocation-free
-  pass sets every stamp and latest stamp older than 2^29 steps to F = `counter - 2^29`, and every system last start
-  and query last start older than that to F - 1. Never-run systems are left alone. Checking at pass starts bounds a
-  world driven only between ticks here, where only `world.query` builds and passes and the `world.commands()` flush
-  at a cursor's close advance the counter outside ticks. Milestone 8 extends the clamp to observers' last starts
-  (through the same `attach` and `clampStart` hooks) and adds a check at the start of each between-ticks round, since
-  observers advance the counter there. Edge behaviour, for a system or query idle more than 2^29 advances: a change is
-  never missed, but one it already saw may be seen once more (every clamped stamp lies in its next window). Clamping
-  starts and stamps to the same value would do the opposite and lose a change made after the last start.
+- **Wrap-around and clamp** (§7.7 *Wrap-around*): at the start of a tick (of a group or of one system: after every tick
+  check has passed and before the first system runs, so never mid-tick) and at the start of a `world.query` pass, when
+  the counter has advanced 2^30 steps since the last clamp, one allocation-free pass sets every stamp and latest stamp
+  older than 2^29 steps to F = `counter - 2^29`, and every system and query last start older than that to F - 1.
+  Never-run systems are left alone. Checking at pass starts bounds a world driven only between ticks here, where only
+  `world.query` builds and passes and the `world.commands()` flush at a cursor's close advance the counter outside
+  ticks. Milestone 8 extends the clamp to observers' last starts (through the same `attach` and `clampStart` hooks) and
+  adds a check at the start of each between-ticks round, since observers advance the counter there. Edge behaviour, for
+  a system or query idle more than 2^29 advances: a change is never missed, but one it already saw may be seen once more
+  (every clamped stamp lies in its next window). Clamping starts and stamps to the same value would do the opposite and
+  lose a change made after the last start.
 - **Queries** (§7.5, §7.7): `@Changed`/`@Added` on a `Query` parameter use the system's window, so `count()`,
   `contains()` and cursors agree within a run. The `Aspect` builder of Milestone 3 gains `changed(...)` and
   `added(...)`: each call adds one group, OR within it and AND across calls, as the annotations combine (so
@@ -209,16 +214,19 @@ private void runStamping(Table table, float delta, int start) {
     float[] px = table.floats(p), py = table.floats(p + 1), vx = table.floats(v), vy = table.floats(v + 1);
     int[] positionChanged = table.changedStamps(positionId);
     boolean touched = false;
-    for (int row = 0; row < n; row++) {
-        $Position$$Component.load(position, px, py, row);
-        $Velocity$$Component.load(velocity, vx, vy, row);
-        host.move(position, velocity, delta);
-        if ($Position$$Component.storeChanged(position, px, py, row)) {
-            positionChanged[row] = start;
-            touched = true;
+    try {
+        for (int row = 0; row < n; row++) {
+            $Position$Component.load(position, px, py, row);
+            $Velocity$Component.load(velocity, vx, vy, row);
+            host.move(position, velocity, delta);
+            if ($Position$Component.storeChanged(position, px, py, row)) {
+                positionChanged[row] = start;
+                touched = true;
+            }
         }
+    } finally {                                   // also when host.move throws: rows already stamped stay visible
+        if (touched) { table.raiseLatestStamp(positionId, start); }
     }
-    if (touched) { table.raiseLatestStamp(positionId, start); }
 }
 ```
 
@@ -366,9 +374,13 @@ Runtime unit tests (`ecs`, internal seams allowed):
   allocated bytes); a world driven only by `world.query` passes and `world.store` writes clamps too; edge behaviour:
   a system and a query idle more than 2^29 advances, with a row changed after their last start and both older than
   2^29 at the clamp, see that change on their next run or pass (never missed), and a row changed before their last
-  start is seen once more;
+  start is seen once more; the clamp runs only once every tick check has passed: a rejected `tick` call (from a
+  running system or an observer, with the counter past the clamp threshold) leaves stamps and last starts unchanged,
+  and the next accepted tick clamps;
+- a failed tick advances the counter once on its failure path, before the throwable reaches the caller;
 - stamp columns moved with rows and swap-removed; `World.trim()` shrinks them and keeps them aligned with the field
-  columns; a tracked tag has an `added` column only; latest stamps raised by moves, adds and store writes;
+  columns; a tracked tag has an `added` column only; latest stamps raised by moves, adds and store writes, and by a
+  stamping loop whose user method throws partway through a table (raised to its start for the rows already written);
 - tracking enabled at engine build in tables populated before it, and late by `world.query` (columns filled with the
   current counter, the query sees only later changes);
 - the generated `Store.write`: an unchanged write does not stamp; `-0.0f` over `0.0f`, a different `NaN` payload, a
@@ -394,6 +406,12 @@ End-to-end tests (`ecs-tests`):
   one stale annotation while another is fresh;
 - a system's own tick, a deactivated then reactivated system, and an interval system that skips ticks each see all
   changes since their own last start; first runs see every existing row;
+- a failed tick: a system with `@Added(Health.class)` (in a second case, `@Changed(Position.class)`) begins, then
+  throws, as the last start of the tick; between ticks, `world.add` of `Health` (a `world.store` write of `Position`)
+  to an entity it matches; on the next tick, which does not throw, the system sees that change exactly once;
+- a writer of `Position` throwing partway through a single table, after changing some of its rows: a
+  `@Changed(Position.class)` reader in another group, ticked afterwards, does not skip the table and sees exactly the
+  rows changed before the throw;
 - `world.query`: built, then a write between ticks, the first pass sees it; consecutive passes; a write ahead of the
   cursor during a pass is not seen by that pass and is seen exactly once by the next; `count()` and `contains()`
   consistent with the cursor within a pass and outside;

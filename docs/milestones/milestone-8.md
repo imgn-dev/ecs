@@ -53,16 +53,17 @@
     observers of each of its components, then `@OnDestroy`.
   - Adding a component the entity already has (the overwrite of Milestone 2) is not an add event. Value writes and
     provided values (§7.19) raise no event.
-- **Dispatch** (§7.8, §8.3, §8.4): one call to an observer's batch method per round and event, never per entity;
-  within a round, events go in the order `@OnRemove`, `@OnDestroy`, `@OnCreate`, `@OnAdd`, and the observers of one
-  event in host binary name, then declaration order. The engine resolves each add and create batch once per round
-  and event, shared by its observers. Engine build precomputes, per component, which events are observed and which
-  columns to capture, so an unobserved operation costs one array read and branch. Batch loops fetch column arrays,
-  presence and tracking locals only when the entity's table differs from the previous entity's, and raise latest
-  stamps once per table run, never per entity. A removal batch's rows all live in one table, its side buffer, so its
-  column arrays are fetched once per batch; but one batch mixes entities captured from different tables, so the
-  presence locals of `@Nullable` components are refreshed from the captured `tableId(i)` whenever it differs from the
-  previous entity's (a row whose captured table lacks the component gets `null`, whatever the side buffer holds).
+- **Dispatch** (§7.8, §8.3, §8.4): one call to an observer's batch method per round and event, never per entity; within
+  a round, events go in the order `@OnRemove`, `@OnDestroy`, `@OnCreate`, `@OnAdd`, and the observers of one event in
+  host binary name, then declaration order. The engine resolves each add and create batch once per round and event,
+  shared by its observers. Engine build precomputes, per component, which events are observed and which columns to
+  capture, so an unobserved operation costs one array read and branch. Batch loops fetch column arrays, presence and
+  tracking locals only when the entity's table differs from the previous entity's, and raise latest stamps once per
+  table run, never per entity (the last run's in the `finally`, so a batch that throws still covers the rows it wrote).
+  A removal batch's rows all live in one table, its side buffer, so its column arrays are fetched once per batch; but
+  one batch mixes entities captured from different tables, so the presence locals of `@Nullable` components are
+  refreshed from the captured `tableId(i)` whenever it differs from the previous entity's (a row whose captured table
+  lacks the component gets `null`, whatever the side buffer holds).
 - **Timing and cascades** (§7.8 *Timing*): between ticks, observers run before the triggering call returns; during a
   tick, at the flush. Observers record structural changes into their own `Commands`: the engine sets an observer's
   buffer's `recording` flag (Milestone 2) right before its `dispatch` and clears it right after, also when it throws,
@@ -75,12 +76,16 @@
   implements it: exceeding it throws `IllegalStateException` naming the observers of the last pass.
   `world.commands()` buffers applied at the last cursor close and a system's own tick flush dispatch observers the
   same way.
-- **Provisional handles across observers** (§7.3): Milestone 2's resolution rule applies to observer buffers, with
-  apply positions kept across the passes of a flush (between ticks, of the call). Observers run in event order but
-  their buffers apply in observer order, so a handle one observer creates and hands to another through shared state
-  (a common host, an injected service) resolves only if the creating buffer is applied first: in an earlier pass, or
-  earlier in the same pass. Otherwise the pass throws `IllegalStateException`, a failure of the flush (below). A
-  handle created by a buffer of the flush's own rounds (a system's, `world.commands()`) resolves in every pass.
+- **Provisional handles across observers** (§7.3): Milestone 2's resolution rule applies to observer buffers. The
+  sequence range, resolution array and apply position of every buffer of a flush (systems', `world.commands()`,
+  observers'; between ticks, those of the call) last until the flush's last pass ends, and are reset then or when the
+  flush fails (Milestone 2, scope item 3); applying a buffer in a pass closes none of them. Observers run in event
+  order but their buffers apply in observer order, so a handle one observer creates and hands to another through
+  shared state (a common host, an injected service) resolves only if its create has already been applied: by the
+  creating buffer's application in an earlier pass, or earlier in the same pass after the handle was recorded (a
+  create recorded by an observer dispatched again after its buffer was applied in this pass waits for the next pass).
+  Otherwise the pass throws `IllegalStateException`, a failure of the flush (below). A handle created by a buffer of
+  the flush's own rounds (a system's, `world.commands()`) resolves in every pass.
 - **The observer guard** (§7.8 *Timing*, §4.3): while an observer runs, between ticks as well as during a tick, these
   throw `IllegalStateException`: structural `World` calls; the immediate structural `Store` calls, on parameter stores
   and `world.store` stores alike (Milestone 2's `checkStructural`); `SystemGroup.tick` and `SystemHandle.tick`;
@@ -88,27 +93,33 @@
   `commands.activate`/`deactivate`, applied as a further round); and the setup calls `world.query`, `world.store` and
   `World.trim()`, so no observer builds a query (which may allocate stamp columns, Milestone 7) or reshapes tables while
   rounds are being applied: an observer takes `Query` and `Store` parameters instead. It is one observer-depth counter
-  of the world, checked off the hot path. In `SystemGroup.tick` and `SystemHandle.tick`, the observer check sits beside
-  Milestone 5's "tick running" check: after the delta check (a bad delta throws `IllegalArgumentException` even from an
-  observer) and before the open-cursor check. Milestone 9 adds `world.relationStore` to these calls, Milestone 10
-  `world.template()`, `Template.derive()`, `Template.Builder.build()` and `world.spawn`, Milestone 11 `Engine.close()`,
-  and Milestone 12 `writeSnapshot`, `readSnapshot` and `readTemplate` (`writeTemplate` stays allowed).
+  of the world, checked off the hot path. In `SystemGroup.tick` and `SystemHandle.tick`, the observer check comes right
+  after Milestone 5's "tick running" check (itself after the delta check, so a bad delta throws
+  `IllegalArgumentException` even from an observer) and before the open-cursor check. Milestone 9 adds
+  `world.relationStore` to these calls, Milestone 10 `world.template()`, `Template.derive()`, `Template.Builder.build()`
+  and `world.spawn`, Milestone 11 `Engine.close()`, and Milestone 12 `writeSnapshot`, `readSnapshot` and `readTemplate`
+  (`writeTemplate` stays allowed).
 - **Failures** (§4.3): an observer that throws, or a pass that throws under Milestone 2's resolution rule, stops the
-  flush; rounds already applied stay applied, the rest of the flush (pending events, remaining buffers, observer
-  buffers) is discarded, the in-tick state and the observer guard are reset, and the first throwable is rethrown to
+  flush; rounds already applied stay applied, and so do the operations of the throwing round applied before the failing
+  one (Milestone 2); that round's events (its side buffers and recorded adds and creates) are discarded with the rest of
+  the flush (pending events, remaining buffers, observer buffers), the ranges and apply positions of the flush's buffers
+  are reset (Milestone 2), the in-tick state and the observer guard are reset, and the first throwable is rethrown to
   the caller (from `tick`, or from the `World` or `Store` call between ticks); the world stays usable.
 - **Change detection with observers** (§7.7, completing Milestone 7): an observer batch is a start, like a system's,
   under Milestone 7's rule: an observer that writes components (parameters or writable stores) or filters by change
   calls `begin()` at the top of its generated `dispatch`, its write-backs and stores stamp that start, its change
-  filters use the window of Milestone 7 (`since < stamp < start`, everything on its first batch), and the same
-  generated `dispatch` calls `end()` after the batch, which advances the counter once more, so later rounds of the same
-  flush stamp newer values than its start. Other observers call neither. Components named by observers'
-  `@Changed`/`@Added` are tracked from engine build. Observers reach the counter as systems do: Milestone 7's
-  engine-only hooks `attach(StoreSupport)` (at engine build) and `clampStart(int)` exist on `GeneratedObserver` too,
-  and Milestone 7's clamp covers observers' last starts (older ones set to F - 1, never-run observers left alone).
-  Observers advance the counter between ticks with no tick and no pass, so the clamp check (one compare, at a
-  single-threaded point) also runs at the start of each between-ticks round: a world driven only by `World` and
-  `Store` calls between ticks is clamped too. During a tick, the check at the tick's start bounds observer advances.
+  filters use the window of Milestone 7 (`since < stamp < start`, everything on its first batch), and the same generated
+  `dispatch` calls `end()` after the batch, which advances the counter once more, so later rounds of the same flush
+  stamp newer values than its start. `end()` sits in the `finally` that ends the batch's `Query` parameters (one is
+  generated for every observer that calls `begin()`), so the counter advances whether the batch completes or throws: a
+  change made after a failed batch, between ticks too, never carries its start and is seen by its next batch. Other
+  observers call neither. Components named by observers' `@Changed`/`@Added` are tracked from engine build. Observers
+  reach the counter as systems do: Milestone 7's engine-only hooks `attach(StoreSupport)` (at engine build) and
+  `clampStart(int)` exist on `GeneratedObserver` too, and Milestone 7's clamp covers observers' last starts (older ones
+  set to F - 1, never-run observers left alone). Observers advance the counter between ticks with no tick and no pass,
+  so the clamp check (one compare, at a single-threaded point) also runs at the start of each between-ticks round: a
+  world driven only by `World` and `Store` calls between ticks is clamped too. During a tick, the check at the tick's
+  start bounds observer advances.
 - **Registration** (§7.8 *Scope*): observers are registered at engine build; `World` changes before it fire nothing.
   Observers are always active: no handle, no `@Interval`, no group.
 - Processor checks (see *Test requirements*), including inject interception (§4.1) extended to observers;
@@ -186,7 +197,7 @@ public abstract class GeneratedObserver {
                                                         // creation, growing the array
     protected final int begin();                        // as GeneratedSystem.begin() (Milestone 7)
     protected final int since();
-    protected final void end();                         // after a begun batch: advances the counter once
+    protected final void end();                         // after a begun batch, in a finally: advances the counter once
     public final void attach(StoreSupport stores);      // engine only, as GeneratedSystem's (Milestone 7)
     public final void clampStart(int floor);            // engine only, by the clamp; a never-run observer left alone
     public abstract void dispatch(EventBatch batch);    // one call per round and event
@@ -209,30 +220,33 @@ Generated batch loop for `@OnAdd void scale(Health health)` with `Health` tracke
 public void dispatch(EventBatch batch) {
     int start = begin();                                  // the observer writes a component
     Table current = null;
-    int[] points = null;
-    int[] changed = null;
     boolean touched = false;
-    for (int i = 0, n = batch.size(); i < n; i++) {
-        if (!matches[batch.tableId(i)]) { continue; }
-        var table = batch.table(i);
-        if (table != current) {                           // refreshed per table run, never per entity
-            if (touched) { current.raiseLatestStamp(healthId, start); touched = false; }
-            current = table;
-            points = table.ints(table.column(healthId));
-            changed = table.changedStamps(healthId);      // null when untracked: a per-table local
+    try {
+        int[] points = null;
+        int[] changed = null;
+        for (int i = 0, n = batch.size(); i < n; i++) {
+            if (!matches[batch.tableId(i)]) { continue; }
+            var table = batch.table(i);
+            if (table != current) {                       // refreshed per table run, never per entity
+                if (touched) { current.raiseLatestStamp(healthId, start); touched = false; }
+                current = table;
+                points = table.ints(table.column(healthId));
+                changed = table.changedStamps(healthId);  // null when untracked: a per-table local
+            }
+            int row = batch.row(i);
+            $Health$$Component.load(health, points, row);
+            host.scale(health);                           // monomorphic, inlinable
+            if (changed == null) {
+                $Health$$Component.store(health, points, row);
+            } else if ($Health$$Component.storeChanged(health, points, row)) {
+                changed[row] = start;
+                touched = true;
+            }
         }
-        int row = batch.row(i);
-        $Health$$Component.load(health, points, row);
-        host.scale(health);                               // monomorphic, inlinable
-        if (changed == null) {
-            $Health$$Component.store(health, points, row);
-        } else if ($Health$$Component.storeChanged(health, points, row)) {
-            changed[row] = start;
-            touched = true;
-        }
+    } finally {                                           // also when host.scale throws; Query parameters too
+        if (touched) { current.raiseLatestStamp(healthId, start); }   // rows already stamped stay visible
+        end();                                            // later rounds and calls stamp newer values than start
     }
-    if (touched) { current.raiseLatestStamp(healthId, start); }
-    end();                                                // later rounds stamp newer values than start
 }
 ```
 
@@ -381,6 +395,7 @@ Processor tests (gaia-processing-testing):
 
 - observer classes generated for each event kind and for every parameter kind; a host with only observers gets a
   contribution overriding `observers`; observers' value uses listed in `values()`; output compiles without warnings;
+  the `dispatch` of an observer calling `begin()` calls `end()` in the `finally` that ends its `Query` parameters;
 - compile errors: two observer annotations on one method; an observer annotation with a group or phase annotation,
   `@Standalone`, `@Interval`, `@Flush`, `@Before`/`@After` or a value annotation (the Milestone 6 rule for
   observers); `@Delta`; a non-`void` observer; `@OnAdd`/`@OnRemove` with no component parameter and no `value`;
@@ -392,16 +407,16 @@ Processor tests (gaia-processing-testing):
   intercepting annotation as Milestone 1's test.
 
 Runtime unit tests (`ecs`): side buffers grow by doubling and keep capacity; capture copies exactly the columns
-observers read; per-round deduplication of add events by entity and component (two components added to one entity
-give two events) and of create events by entity; dispatch order across events and observers; the pass bound; the
-batch loop fetching columns once per table run; `GeneratedObserver.match` growing the array; an observer that
-neither writes nor filters by change calls neither `begin()` nor `end()`, and one that does advances the counter
-after its batch (a later round's add is seen by its next batch, never its own writes); Milestone 7's clamp test
-extended with an idle observer with a `@Changed` filter (last start clamped to F - 1, a row changed after it seen on
-its next batch, a never-run observer untouched) and with a world driven only by `World` calls between ticks whose
-observer writes components (clamped at a round start, no tick and no pass); apply positions of observer buffers
-kept across passes (a handle an observer's buffer created, applied in one pass, still resolves in a later pass after
-that buffer has recorded and applied more creates).
+observers read; per-round deduplication of add events by entity and component (two components added to one entity give
+two events) and of create events by entity; dispatch order across events and observers; the pass bound; the batch loop
+fetching columns once per table run; `GeneratedObserver.match` growing the array; an observer that neither writes nor
+filters by change calls neither `begin()` nor `end()`, and one that does advances the counter after its batch, also when
+the batch throws (a later round's add is seen by its next batch, never its own writes); Milestone 7's clamp test
+extended with an idle observer with a `@Changed` filter (last start clamped to F - 1, a row changed after it seen on its
+next batch, a never-run observer untouched) and with a world driven only by `World` calls between ticks whose observer
+writes components (clamped at a round start, no tick and no pass); ranges, resolution arrays and apply positions of
+observer buffers kept across passes (a handle an observer's buffer created, applied in one pass, still resolves in a
+later pass after that buffer has recorded and applied more creates).
 
 End-to-end tests (`ecs-tests`):
 
@@ -415,9 +430,9 @@ End-to-end tests (`ecs-tests`):
   never for `world.create()` between ticks;
 - `@Nullable` parameters in add and removal observers, one removal batch mixing entities captured from a table with
   the `@Nullable` component and from one without it (each row gets the value or `null` by its own captured table);
-  `Query` parameters in observers, the pool reset after each call; between ticks, a cursor of an observer's `Query`
-  parameter opened and closed while a loop cursor is open leaves the open-cursor count unchanged and applies no
-  pending `world.commands()` buffer;
+  `Query` parameters in observers, the pool reset after each call; an observer fired by the `world.commands()` flush
+  at the last cursor close opens and closes a cursor of its `Query` parameter: the open-cursor count stays zero, the
+  freeze does not start, and no second `world.commands()` application occurs;
 - `@OnRemove` reached through a destroy: the observer sees a dead handle; `world.isAlive` is false; recording on the
   entity (`Store.add(commands, entity)`, `commands.destroy`) and `Store.read` of it throw `IllegalArgumentException`,
   stopping the flush as any observer failure does; `HealthRules.lost` adds `Corpse` on a plain removal and does
@@ -430,7 +445,10 @@ End-to-end tests (`ecs-tests`):
   tick: an `@OnRemove` observer of host `Z` creates it and an `@OnAdd` observer of host `A` destroys it or adds a
   component to it in the same round; `A`'s buffer applies first, so the pass throws `IllegalStateException` and the
   live entity whose real handle the stale slot of an earlier flush holds is untouched; with the roles swapped (`A`
-  creates, `Z` uses) and with the use in a later pass, the operation reaches the created entity;
+  creates, `Z` uses) and with the use in a later pass, the operation reaches the created entity; a system creates a
+  handle and keeps it in its host, and an observer of the same host, fired by a round of the first observer pass,
+  uses it in its own buffer, applied in the second pass: the operation reaches the entity (the record-time range
+  check and the resolution both pass, the system buffer's range still open);
 - recording flags: an observer recording into a system's buffer kept in a host field, or into another observer's,
   throws `IllegalStateException`; its own buffer records normally on its next batch, also after a batch that threw;
   an observer fired by the `world.commands()` flush at the last cursor close cannot record into `world.commands()`;
@@ -438,15 +456,24 @@ End-to-end tests (`ecs-tests`):
   calls on a parameter `Store` and on a `world.store` store, `SystemGroup.tick`, `SystemHandle.tick`,
   `world.commands()`, a handle's `activate()`/`deactivate()`, `world.query`, `world.store` and `World.trim()` all
   throw `IllegalStateException`; `SystemGroup.tick` and `SystemHandle.tick` from an observer with a bad delta throw
-  `IllegalArgumentException` (delta checked first);
+  `IllegalArgumentException` (delta checked first); Milestone 5's check-order unit test extended with the observer
+  check, after tick running and before the open cursor: a `tick` from an observer during a tick reports tick running;
+  the observer-before-cursor case, unreachable through the API (no observer runs between ticks while a counted
+  cursor is open), is set through a package-private hook and reports the observer;
 - observers have no handle: `engine.system(Host.class, "observerMethod")` throws `IllegalArgumentException` (no such
   system) and `engine.hasSystem(Host.class, "observerMethod")` is false, for a host with only observers and for one
   with systems too;
 - observers obtain buffers and queries through `MemberInfo`: an observer's `Commands`, `Query` (change-filtered
   included, with the batch's window) and `Store` parameters work as a system's, and observer buffers flush in
   observer order;
-- an observer throwing mid-flush, during a cascade pass, and between ticks: earlier rounds applied, the rest
-  discarded, the call rethrows, the world and engine work normally afterwards;
+- an observer throwing mid-flush, during a cascade pass, and between ticks: earlier rounds applied, the rest discarded,
+  the call rethrows, the world and engine work normally afterwards; an `@Added(Health.class)` observer whose batch
+  throws between ticks sees the next `world.add` of `Health` (to an entity it matches) in its next batch, its `end()`
+  having advanced the counter on the failure path; an `@OnAdd` observer writing `Health` that throws partway through a
+  batch of one table, after changing some rows: a `@Changed(Health.class)` system ticked afterwards does not skip the
+  table and sees exactly the rows changed before the throw; a round failing in the middle of a buffer keeps the
+  operations applied before the failing one, discards that round's captured removal events and recorded adds (their
+  observers are not dispatched), and leaves no range or apply position open (handles of that flush are stale);
 - one `dispatch` call per observer per round and event, whatever the entity count;
 - value consumers (once per batch, unprovided reference slot throws); a value type recompiled separately fails
   engine build for an observer consumer; a provider changing its value every tick raises no observer event;

@@ -141,16 +141,19 @@ Each participant's instance has its own `Query` parameters, made usable as a sys
 `Queries.begin(query)`, or for a change-filtered query `Queries.begin(query, since, start)` with the node's window
 (the copied fields); the chunk `run` calls `Queries.reset` after each user call; and the node's completion (on the
 thread completing it, ordered after every chunk by the finished counter) or the failure path's reset calls
-`Queries.end` on the queries of every instance begun for the node.
+`Queries.end` on the queries of every instance begun for the node. The runtime reaches them without generated help:
+the engine records, per instance, the `Query` objects its `EngineContext` handed out at construction (the primary's
+through `query(info, ...)`, each worker instance's through its per-participant context), so no SPI method is added.
 
 ### Runtime behaviour
 
 - **Participants** are the workers plus the loop thread: `P = count + 1`. The primary instance (from the
   contribution) serves the loop thread; worker `w` uses the instance it created.
-- **Tick start**: the loop thread resets the predecessor counts, the queue slots (to `-1`), the remaining-node counter
-  (to the node count) and the chunk registry, publishes the roots, then opens the tick: it advances the epoch in the
-  join word (a volatile `long`: epoch, open bit, joined count), the release that publishes the reset state, and
-  applies the wake rule.
+- **Tick start**: the clamp check (Milestones 7 and 8) runs first, on the loop thread, after every tick check and before
+  anything is published to the workers; then the loop thread resets the predecessor counts, the queue slots (to `-1`),
+  the remaining-node counter (to the node count) and the chunk registry, publishes the roots, then opens the tick: it
+  advances the epoch in the join word (a volatile `long`: epoch, open bit, joined count), the release that publishes the
+  reset state, and applies the wake rule.
 - **Finding work**: a participant loops over (1) the chunk registry, a preallocated array with one entry per
   `@Parallel` node of the group, claiming a chunk of any open node by `getAndIncrement` on its chunk counter; (2) the
   ready queue, reading the slot at `head` and advancing `head` by CAS only once that slot is published, so no
@@ -173,9 +176,11 @@ thread completing it, ordered after every chunk by the finished counter) or the 
   or the bit cleared and goes back to waiting, so a tick never waits for workers that had no work. Between ticks,
   workers wait on the join word: the same bounded spin, then park with the parked slot holding `-1` (between ticks),
   so the end of a tick never unparks them; only the wake rule of a later tick does.
-- **Sequential groups and a system's own tick**: the loop thread runs the defined order; for a `@Parallel` node it
-  opens a one-node tick with the same protocol (registry holding that node, wake rule, join word), takes chunks
-  itself, and closes it before the next node. A sequential group without `@Parallel` nodes never wakes a worker.
+- **Sequential groups and a system's own tick**: the loop thread runs the defined order; for a `@Parallel` node it opens
+  a one-node tick with the same protocol (registry holding that node, wake rule, join word), takes chunks itself, and
+  closes it before the next node. The clamp check runs once, at the start of the enclosing tick on the loop thread,
+  before the first node; a one-node tick does not repeat it. A sequential group without `@Parallel` nodes never wakes a
+  worker.
 - **Parking and interrupts**: before parking, a worker clears its interrupt status with `Thread.interrupted()`, so an
   interrupted worker still parks instead of spinning; only `close()` stops workers.
 - **Chunks**: when a `@Parallel` node starts, the starting thread calls `openNode(delta)` on the primary instance
@@ -207,6 +212,13 @@ thread completing it, ordered after every chunk by the finished counter) or the 
   chunk `j` and handed through shared state to chunk `i < j` (or created by a system and used by one whose buffer is
   applied earlier in the defined order) throws `IllegalStateException` at the flush, a failure of the tick; a handle
   handed to a later chunk, or to a later system, resolves. The check is the same one compare per provisional operand.
+  Ranges open and fresh ids are taken only when a buffer's range is reset (Milestone 2, scope item 2): at the end of
+  a flush or at a discard, on the thread running it with nothing else running, never on a recording thread; chunk
+  buffers added for a new matching table get their ids when the table is created, at a flush or between ticks. The
+  table mapping buffer ids to buffers is therefore written only there, never concurrently, and read by recording
+  threads (the record-time range check of a cross-buffer handle) only after the release that starts the next node or
+  tick; it grows by doubling only when a buffer retires its id (every 2^31 creates of that buffer at most), so ticks
+  without a fresh id allocate nothing.
 - **Flushes**: a `@Flush` node applies the buffers recorded since the last flush (systems in the defined order, each
   `@Parallel` system's chunk buffers in chunk order) and dispatches observers on the thread that completes the node
   (its run, its last chunk, or the participant completing it at once), with nothing else running. In a sequential
@@ -214,8 +226,11 @@ thread completing it, ordered after every chunk by the finished counter) or the 
   closes. The end-of-tick flush runs on the loop thread.
 - **Closed engine**: after `close()`, `SystemGroup.tick` and `SystemHandle.tick` throw `IllegalStateException`,
   checked after the delta check and before Milestone 5's tick-running check (the order becomes delta, closed, tick
-  running, observer, open cursor); `activate()`/`deactivate()` of system and host handles and
-  `commands.activate`/`deactivate` (reachable only through `world.commands()` once closed) throw it too.
+  running, observer, open cursor); `activate()`/`deactivate()` of system and host handles throw it too. The world stays
+  usable and observers keep dispatching after `close()` (between-ticks `World` and `Store` calls, the `world.commands()`
+  flush); recording `commands.activate`/`deactivate` into any buffer (`world.commands()` or an observer's) then throws
+  `IllegalStateException` at record time. `close()` is legal while a `world.commands()` cursor is open: toggles recorded
+  before it still apply at the last cursor close (they only set flags, and no tick runs them).
 - **Failure**: the failing participant stores its throwable in its padded slot, sets the volatile failed flag and
   unparks the participants parked in this tick; participants check the flag before taking a node or chunk, so none
   starts; each leaves once its running node or chunk finishes, without waiting for the remaining counter; once the
@@ -223,24 +238,24 @@ thread completing it, ordered after every chunk by the finished counter) or the 
   rethrows. The first failure is the first one recorded: each failing participant CASes its participant index into a
   padded `first` word (initially `-1`) before setting the flag; that throwable is rethrown, the others are added as
   suppressed in participant order. The failure path may allocate (suppressed exceptions).
-- **Padding**: HotSpot lays out superclass fields first, but fills gaps (the 4 bytes after a 12-byte header,
-  alignment holes) with subclass fields that fit, so a superclass of `long` padding leaves subclass `int`, `boolean`
-  and compressed reference fields at offset 12, before the padding (checked on JDK 25). Padding is therefore made of
-  `byte` fields, which start right after the header and leave no gap. `GeneratedSystem` starts with 128 `byte`
-  padding fields, so every system instance separates the objects allocated after it (its flyweights, stores and
-  queries, created by its constructor) from those of the system allocated before; per-worker instances add
-  allocation on the worker's own thread. Runtime objects written per entity or per hand-off are padded on both sides
-  through their class hierarchy: a padding superclass of 128 `byte` fields, the hot fields, and a padding subclass
-  of 144 `byte` fields (some of its bytes fill holes among the hot fields). They are: `Commands` cursors and
-  `recording` flags and the `Query` in-use bitmask (held in padded internal objects, so the public classes keep their
-  shape), parked slots, failure slots and the `first` word, each node's chunk and finished counters, the queue's
-  `head` and `tail`, the join word with the failed flag, and the world's change counter (incremented at every system
-  start). A unit test checks the result, not the scheme: for every padded class, each field declared below the
+- **Padding**: HotSpot lays out superclass fields first, but fills gaps (the 4 bytes after a 12-byte header, alignment
+  holes) with subclass fields that fit, so a superclass of `long` padding leaves subclass `int`, `boolean` and
+  compressed reference fields at offset 12, before the padding (checked on JDK 25). Padding is therefore made of `byte`
+  fields, which start right after the header and leave no gap. `GeneratedSystem` starts with 128 `byte` padding fields,
+  so every system instance separates the objects allocated after it (its flyweights, stores and queries, created by its
+  constructor) from those of the system allocated before; per-worker instances add allocation on the worker's own
+  thread. Runtime objects written per entity or per hand-off are padded on both sides through their class hierarchy: a
+  padding superclass of 128 `byte` fields, the hot fields, and a padding subclass of 144 `byte` fields (some of its
+  bytes fill holes among the hot fields). They are: `Commands` cursors and `recording` flags and the `Query` in-use
+  bitmask (held in padded internal objects, so the public classes keep their shape), parked slots, failure slots and the
+  `first` word, each node's chunk and finished counters, the queue's `head` and `tail`, the join word with the failed
+  flag, and the world's change counter (advanced at every system start, flush and observer batch, `begin()` and `end()`,
+  on workers too). A unit test checks the result, not the scheme: for every padded class, each field declared below the
   padding superclass lies at least 128 bytes from the object's start and from its end (instance size), and for
-  `GeneratedSystem` and a generated system class, every field of theirs lies at least 128 bytes from the start;
-  under the default header and under `-XX:+UseCompactObjectHeaders`. Array-backed per-participant slots use strides of
-  32 `int`s or 16 `long`s, slot `i` at `(i + 1) × stride`, with one extra stride at the end, so no slot shares a line
-  with the array header or with the object after the array. Every array of a per-chunk buffer keeps its last 128 bytes
+  `GeneratedSystem` and a generated system class, every field of theirs lies at least 128 bytes from the start; under
+  the default header and under `-XX:+UseCompactObjectHeaders`. Array-backed per-participant slots use strides of 32
+  `int`s or 16 `long`s, slot `i` at `(i + 1) × stride`, with one extra stride at the end, so no slot shares a line with
+  the array header or with the object after the array. Every array of a per-chunk buffer keeps its last 128 bytes
   unwritten (capacity checks stop short of them), so buffers of chunks run at the same time never share a written line,
   wherever a collector places them.
 
@@ -415,7 +430,8 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
   allocates nothing, also under a churn that keeps the node's total volume constant while shifting the recording
   rows from the first chunks to the last ones and back every tick; chunk arrays grow in number only when the matching
   table count grows; a chunk buffer records only while its chunk runs (ISE before and after, also after the chunk
-  threw); `Queries.end` called on every begun instance's queries at the node's completion and after a chunk threw;
+  threw); `Queries.end` called on every begun instance's queries (those its context handed out, the primary's and
+  each worker instance's) at the node's completion and after a chunk threw;
 - padding layout (JOL, test scope): the field-offset check described under *Padding*, for every padded runtime class
   and `GeneratedSystem`, in this JVM (default header) and in a child JVM started with
   `-XX:+UseCompactObjectHeaders`;
@@ -448,9 +464,12 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
   entities); in the sequential group the observers it dispatches run on the loop thread.
 - *Provisional handles across chunks*: a `@Parallel` system over two tables (at least two chunks, one worker or
   more) passes a handle between two chunks of the node through a shared concurrent hand-off, the receiving chunk
-  waiting for it with a timeout: created in chunk `j` and used in chunk `i < j`, the flush throws
-  `IllegalStateException` (the tick fails as under *Failures*, no unrelated entity touched); created in chunk `i` and
-  used in chunk `j`, the operation reaches the created entity.
+  waiting for it with a timeout; in an earlier tick, chunk `j`'s buffer created entities, so the slot a stale read
+  would take holds a live entity's real handle: created in chunk `j` and used in chunk `i < j`, the flush throws
+  `IllegalStateException` (the tick fails as under *Failures*) and that live entity is untouched; created in chunk `i`
+  and used in chunk `j`, the operation reaches the created entity. Likewise two systems with no edge in a parallel
+  group, passing a handle through an injected service: one created by the system later in the defined order and used
+  by the earlier one throws, the same stale-slot entity untouched; the reverse resolves.
 - *Empty `@Parallel` node*: a `@Parallel` system with no matching rows (no table, then emptied tables) in a parallel
   group and in a sequential one: every tick returns, its successors run in the same tick; when it carries `@Flush`,
   its flush still applies the buffers of earlier systems, as does an inactive or non-firing `@Flush` node.
@@ -466,7 +485,10 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
 - *Lifecycle*: `injector.close()` and `Engine.close()` terminate every worker (joined), `close()` twice is a no-op,
   `close()` and `tick` from inside a tick or an observer throw `IllegalStateException`; after `close()`,
   `SystemGroup.tick`, `SystemHandle.tick`, `activate()`/`deactivate()` of system and host handles and
-  `commands.activate`/`deactivate` throw `IllegalStateException`; Milestone 5's check-order test extended: after
+  `commands.activate`/`deactivate` recorded into `world.commands()` and into an observer's buffer (an observer fired
+  by a `World` call after `close()`, which still dispatches) throw `IllegalStateException` at record time; a toggle
+  recorded into `world.commands()` before a `close()` made with its cursor open applies at the last cursor close (the
+  handle's `isActive()` changes, no worker is started); Milestone 5's check-order test extended: after
   `close()`, a bad delta still throws `IllegalArgumentException`, and a good one `IllegalStateException` (closed)
   even with a cursor open.
 - *Visibility*: a provider on one worker and its consumer on another; values provided in one tick read in the next.

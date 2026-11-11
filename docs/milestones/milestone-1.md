@@ -103,8 +103,8 @@ public interface Engine {
     SystemGroup systems(Class<? extends Annotation> group);    // empty group for a key no system uses
 }
 public interface SystemGroup {
-    void tick(float delta);       // IAE: delta negative, NaN or infinite; ISE: a tick of this engine is running,
-}                                 // or called from an observer (Milestone 8)
+    void tick(float delta);       // IAE: delta negative, NaN or infinite; ISE: a tick of this engine is running;
+}                                 // later also closed engine (11), observer (8), open cursor (3): Milestone 5's order
 public interface World {
     long create();
     void destroy(long entity);                      // IAE if not alive

@@ -19,6 +19,9 @@
   `@Reads(K.class)` / `@Writes(K.class)`; no-entity systems exclusive unless they declare access; systems of one host
   always conflict; providers write and consumers read a resource keyed by the value annotation, which does not lift a
   provider's exclusivity (vision §7.11 "Access", §7.19 "Visibility"; [scheduling](../decisions/scheduling.md)).
+  Using another member's store during a tick (one kept in a host field) is access the user did not declare, outside
+  the parallel contract: its `write` throws (Milestone 2, scope item 6), and its `read` or `has` may race with the
+  component's writers in a parallel group, like any state the engine cannot see (a documented misuse).
 - **Conflict edges and the full graph**: one edge from each system to every later system it conflicts with (later in
   the defined order), added to the ordering, phase entry/exit and `@Flush` barrier edges of Milestone 4, then the whole
   graph reduced transitively (vision §7.11 "Between systems: the graph").
@@ -130,11 +133,14 @@ and queries and the same component ids and value slots; its `commands(MemberInfo
 buffer, never flushed and never set recording (any recording call on it throws `IllegalStateException`, Milestone 2),
 so worker instances add no buffer to the flush order. With workers, a `@Parallel` system records only into chunk
 buffers: the chunk `run` passes the chunk's buffer, and the primary instance's own buffer stays empty. `openNode` runs
-the interval check (Milestone 4), calls `begin()` once for the system per tick, never per worker (Milestone 7), calls
-`stamp(start)` on its own stores, and stores the delta (the amount, for an interval system), the start, `since()` and
-every value slot read (with its null check, Milestone 6) into plain fields of the instance. `prepareChunks` copies those
-fields from the primary instance into a worker instance and calls `stamp(start)` on that instance's stores. The chunk
-`run` reads only these fields, and passes `chunkCommands` to the user method wherever it takes `Commands`.
+the interval check (Milestone 4), calls `begin()` once for the system per tick, never per worker (Milestone 7), and
+stores the delta (the amount, for an interval system), the start, `since()` and every value slot read (with its null
+check, Milestone 6) into plain fields of the instance. `prepareChunks` copies those fields from the primary instance
+into a worker instance. The chunk `run` reads only these fields, and passes `chunkCommands` to the user method
+wherever it takes `Commands`. A `@Parallel` system's stores are all `@Read` (a writable `Store<C>` is a compile error,
+below), so neither entry point stamps a store, and Milestone 2's write rule holds for per-worker stores as for the
+primary's: a worker instance's store has the inert buffer as its owner, so its `write` throws
+`IllegalStateException` in a chunk and anywhere else, while `read` and `has` work.
 
 Each participant's instance has its own `Query` parameters, made usable as a system's are (Milestones 3 and 7):
 `openNode` begins the primary instance's queries and `prepareChunks` the worker instance's, each with
@@ -190,23 +196,25 @@ through `query(info, ...)`, each worker instance's through its per-participant c
   chunks and the node completes at once. Otherwise it calls `prepareChunks(primary)` on every worker instance and
   publishes the node in the registry by a volatile write of its chunk counter, which orders all of this before every
   claim. Every chunk raises a table's latest stamp to the same start value, a benign race ordered for readers by the
-  node's completion.
+  node's completion; the chunk `run` raises it in a `finally`, as Milestone 7's loops do, so a chunk that throws after
+  stamping rows still covers them.
 - **Per-chunk buffers**: each chunk index has its own preallocated `Commands` buffer owned by the node, whatever
   participant claims it; the flush applies them in chunk order, the sequential row order, so results and real handles
   do not depend on which thread ran which chunk. The participant running a chunk sets that buffer's `recording` flag
   (Milestone 2) right before the chunk and clears it right after, also when the chunk throws. A buffer passed to
-  another thread while its chunk runs (kept in a host field and used by a concurrent chunk) passes that check: a
-  documented misuse, a data race with undefined results, which no thread check catches (it would cost a
-  `Thread.currentThread()` compare per recording call). Capacity depends on the node's total volume only, never on
-  which rows a chunk covers: churn moves recording rows between chunks from tick to tick (swap-remove, append), so a
-  per-chunk high-water mark would keep rising at random. For each array of the buffers, the node keeps the largest
-  total length its chunk buffers used in one tick, updated when the flush applies them; whenever that mark rises,
-  every chunk buffer of the node grows to hold it, and a chunk buffer that overflows during a tick grows to the
+  another thread while its chunk runs (kept in a host field and used by a concurrent chunk), like a system's buffer or
+  writable store kept in a host field and used by another system while both run concurrently in a parallel group,
+  passes that check: a documented misuse, a data race with undefined results, which no thread check catches (it would
+  cost a `Thread.currentThread()` compare per recording call or write). Capacity depends on the node's total volume
+  only, never on which rows a chunk covers: churn moves recording rows between chunks from tick to tick (swap-remove,
+  append), so a per-chunk high-water mark would keep rising at random. For each array of the buffers, the node keeps the
+  largest total length its chunk buffers used in one tick, updated when the flush applies them; whenever that mark
+  rises, every chunk buffer of the node grows to hold it, and a chunk buffer that overflows during a tick grows to the
   larger of its doubled capacity and the mark. Any chunk can thus hold the node's largest tick, and once the node's
   total stops rising no buffer grows, wherever the rows fall. The cost is bounded by (`4P` + matching tables) × that
-  largest total per node. A node has at most `4P` chunks plus one per matching table; the chunk bounds and buffers
-  are sized at engine build from the current matching tables, and their number grows only when the system's matching
-  table count grows (a new table, a structural change), never in steady state.
+  largest total per node. A node has at most `4P` chunks plus one per matching table; the chunk bounds and buffers are
+  sized at engine build from the current matching tables, and their number grows only when the system's matching table
+  count grows (a new table, a structural change), never in steady state.
 - **Provisional handles**: Milestone 2's resolution rule applies to chunk buffers, applied in chunk order. Chunks of
   one node, and systems with no edge between them in a parallel group, may run in any order, so a handle created in
   chunk `j` and handed through shared state to chunk `i < j` (or created by a system and used by one whose buffer is
@@ -234,10 +242,11 @@ through `query(info, ...)`, each worker instance's through its per-participant c
 - **Failure**: the failing participant stores its throwable in its padded slot, sets the volatile failed flag and
   unparks the participants parked in this tick; participants check the flag before taking a node or chunk, so none
   starts; each leaves once its running node or chunk finishes, without waiting for the remaining counter; once the
-  joined count is zero, the loop thread discards the buffers recorded since the last flush, resets the tick state and
-  rethrows. The first failure is the first one recorded: each failing participant CASes its participant index into a
-  padded `first` word (initially `-1`) before setting the flag; that throwable is rethrown, the others are added as
-  suppressed in participant order. The failure path may allocate (suppressed exceptions).
+  joined count is zero, the loop thread discards the buffers recorded since the last flush, resets the tick state,
+  advances the counter once (Milestone 7's failed-tick advance) and rethrows. The first failure is the first one
+  recorded: each failing participant CASes its participant index into a padded `first` word (initially `-1`) before
+  setting the flag; that throwable is rethrown, the others are added as suppressed in participant order. The failure
+  path may allocate (suppressed exceptions).
 - **Padding**: HotSpot lays out superclass fields first, but fills gaps (the 4 bytes after a 12-byte header, alignment
   holes) with subclass fields that fit, so a superclass of `long` padding leaves subclass `int`, `boolean` and
   compressed reference fields at offset 12, before the padding (checked on JDK 25). Padding is therefore made of `byte`
@@ -250,14 +259,14 @@ through `query(info, ...)`, each worker instance's through its per-participant c
   bitmask (held in padded internal objects, so the public classes keep their shape), parked slots, failure slots and the
   `first` word, each node's chunk and finished counters, the queue's `head` and `tail`, the join word with the failed
   flag, and the world's change counter (advanced at every system start, flush and observer batch, `begin()` and `end()`,
-  on workers too). A unit test checks the result, not the scheme: for every padded class, each field declared below the
-  padding superclass lies at least 128 bytes from the object's start and from its end (instance size), and for
-  `GeneratedSystem` and a generated system class, every field of theirs lies at least 128 bytes from the start; under
-  the default header and under `-XX:+UseCompactObjectHeaders`. Array-backed per-participant slots use strides of 32
-  `int`s or 16 `long`s, slot `i` at `(i + 1) × stride`, with one extra stride at the end, so no slot shares a line with
-  the array header or with the object after the array. Every array of a per-chunk buffer keeps its last 128 bytes
-  unwritten (capacity checks stop short of them), so buffers of chunks run at the same time never share a written line,
-  wherever a collector places them.
+  on workers too, and at the end of every tick, completed or failed). A unit test checks the result, not the scheme: for
+  every padded class, each field declared below the padding superclass lies at least 128 bytes from the object's start
+  and from its end (instance size), and for `GeneratedSystem` and a generated system class, every field of theirs lies
+  at least 128 bytes from the start; under the default header and under `-XX:+UseCompactObjectHeaders`. Array-backed
+  per-participant slots use strides of 32 `int`s or 16 `long`s, slot `i` at `(i + 1) × stride`, with one extra stride at
+  the end, so no slot shares a line with the array header or with the object after the array. Every array of a per-chunk
+  buffer keeps its last 128 bytes unwritten (capacity checks stop short of them), so buffers of chunks run at the same
+  time never share a written line, wherever a collector places them.
 
 ## Usage examples
 
@@ -381,8 +390,8 @@ try {
   on the workers), `commands.activate`/`deactivate`.
 - **Milestone 6**: value slots (fields of the `@Singleton` value descriptors) and provider/consumer edges (the value
   resource keys), the per-run null check.
-- **Milestone 7**: the atomic change counter, `begin()`/`since()` called once per system per tick, the generated
-  stores' `stamp(start)`, latest stamps raised once per table (here once per chunk).
+- **Milestone 7**: the atomic change counter and its failed-tick advance, `begin()`/`since()` called once per system
+  per tick, latest stamps raised once per table in a `finally` (here once per chunk).
 - **Milestone 8**: observers dispatched at flushes, including a `@Flush` barrier released on a worker; the observer
   guard (`tick`, `close()` from an observer).
 - **Milestone 9**: `RelationStore<C>` access (a writable one is rejected on `@Parallel`); cascades at flushes.
@@ -409,7 +418,8 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
   declaration, `openNode`, `prepareChunks`, the chunk `run` and `newWorkerInstance` only for `@Parallel` systems, no
   raw or unchecked code under `-Xlint:all -Werror`; for a `@Parallel` system with a plain and a change-filtered
   `Query` parameter, `openNode` and `prepareChunks` begin them (the windowed `Queries.begin` for the filtered one)
-  and the chunk `run` calls `Queries.reset` after each user call.
+  and the chunk `run` calls `Queries.reset` after each user call; for a `@Parallel` system writing a tracked
+  component, the chunk `run` raises its tables' latest stamps in a `finally`.
 
 **Runtime unit tests** (`ecs`):
 
@@ -430,7 +440,8 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
   allocates nothing, also under a churn that keeps the node's total volume constant while shifting the recording
   rows from the first chunks to the last ones and back every tick; chunk arrays grow in number only when the matching
   table count grows; a chunk buffer records only while its chunk runs (ISE before and after, also after the chunk
-  threw); `Queries.end` called on every begun instance's queries (those its context handed out, the primary's and
+  threw); a per-worker store reads and answers `has` in a chunk, and its `write` throws ISE there and after the node;
+  `Queries.end` called on every begun instance's queries (those its context handed out, the primary's and
   each worker instance's) at the node's completion and after a chunk threw;
 - padding layout (JOL, test scope): the field-offset check described under *Padding*, for every padded runtime class
   and `GeneratedSystem`, in this JVM (default header) and in a child JVM started with
@@ -479,7 +490,10 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
   rethrown, the other suppressed; since the two fail concurrently, the test accepts either as the one rethrown; a
   successor of a failing system never starts), an `Error`, an observer throwing during a `@Flush` released on a worker;
   each tick returns within 1 s, discards the buffers since the last flush, and the next tick runs normally; repeated
-  over 1,000 ticks with a failure every 10th.
+  over 1,000 ticks with a failure every 10th. Milestone 7's failed-tick case run on a worker (the throwing
+  `@Added(Health.class)` system, then `@Changed(Position.class)`, in a parallel group): the change made between ticks
+  is seen exactly once on the next tick; a `@Parallel` writer of `Position` whose chunk throws after changing some
+  rows: a `@Changed(Position.class)` reader ticked afterwards does not skip the table and sees exactly those rows.
 - *Inactive and non-firing*: inactive systems and non-firing interval systems (`@Parallel` ones included) in a
   parallel group release their successors in the same tick.
 - *Lifecycle*: `injector.close()` and `Engine.close()` terminate every worker (joined), `close()` twice is a no-op,

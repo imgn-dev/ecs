@@ -68,7 +68,11 @@
   tick, at the flush. Observers record structural changes into their own `Commands`: the engine sets an observer's
   buffer's `recording` flag (Milestone 2) right before its `dispatch` and clears it right after, also when it throws,
   so recording into any other buffer (a system's kept in a host field, another observer's) throws
-  `IllegalStateException`. The `world.commands()` buffer's flag is cleared before its flush at the last cursor close
+  `IllegalStateException`. An observer's `Store` parameters have that buffer as their owner (Milestone 2, scope item
+  6), so they write only during its `dispatch`: a store kept by its host and written after the batch (between ticks,
+  by a system, by another observer) throws `IllegalStateException`, and a write through a system's kept store from an
+  observer throws likewise, so no store stamps a start other than its owner's current one (Milestone 7); `read` and
+  `has` stay allowed. The `world.commands()` buffer's flag is cleared before its flush at the last cursor close
   (Milestone 3), so observers of that flush record only into their own buffers. After the rounds of the buffers
   being flushed (or of the call), passes apply every observer buffer holding records, in observer order, each as a
   further round, until a pass finds none. The vision bounds the number of rounds; each pass holds at least one round
@@ -107,7 +111,8 @@
   the caller (from `tick`, or from the `World` or `Store` call between ticks); the world stays usable.
 - **Change detection with observers** (§7.7, completing Milestone 7): an observer batch is a start, like a system's,
   under Milestone 7's rule: an observer that writes components (parameters or writable stores) or filters by change
-  calls `begin()` at the top of its generated `dispatch`, its write-backs and stores stamp that start, its change
+  calls `begin()` at the top of its generated `dispatch`, its write-backs and stores stamp that start (each writable
+  `Store` parameter's `stamp(start)` right after `begin()`), its change
   filters use the window of Milestone 7 (`since < stamp < start`, everything on its first batch), and the same generated
   `dispatch` calls `end()` after the batch, which advances the counter once more, so later rounds of the same flush
   stamp newer values than its start. `end()` sits in the `finally` that ends the batch's `Query` parameters (one is
@@ -175,7 +180,9 @@ SPI (`be.imgn.ecs.spi`, for generated code only):
 ```java
 public abstract class SystemContribution {
     // Milestones 1 and 6 methods, plus:
-    public GeneratedObserver[] observers(EngineContext context) { return NO_OBSERVERS; }   // overridden when any
+    public GeneratedObserver[] observers(EngineContext context) {   // overridden when any; called at engine build
+        return new GeneratedObserver[0];                              // only, so no shared constant (Milestone 13's
+    }                                                                 // static-field rule)
 }
 
 public enum ObserverEvent { ADD, REMOVE, CREATE, DESTROY }
@@ -413,10 +420,11 @@ fetching columns once per table run; `GeneratedObserver.match` growing the array
 filters by change calls neither `begin()` nor `end()`, and one that does advances the counter after its batch, also when
 the batch throws (a later round's add is seen by its next batch, never its own writes); Milestone 7's clamp test
 extended with an idle observer with a `@Changed` filter (last start clamped to F - 1, a row changed after it seen on its
-next batch, a never-run observer untouched) and with a world driven only by `World` calls between ticks whose observer
-writes components (clamped at a round start, no tick and no pass); ranges, resolution arrays and apply positions of
-observer buffers kept across passes (a handle an observer's buffer created, applied in one pass, still resolves in a
-later pass after that buffer has recorded and applied more creates).
+next batch, a never-run observer untouched), with a world driven only by `World` calls between ticks whose observer
+writes components (clamped at a round start, no tick and no pass), and with a `tick` rejected from an observer, the
+counter past the clamp threshold (stamps and last starts unchanged, the next accepted tick clamps); ranges, resolution
+arrays and apply positions of observer buffers kept across passes (a handle an observer's buffer created, applied in one
+pass, still resolves in a later pass after that buffer has recorded and applied more creates).
 
 End-to-end tests (`ecs-tests`):
 
@@ -451,6 +459,9 @@ End-to-end tests (`ecs-tests`):
   check and the resolution both pass, the system buffer's range still open);
 - recording flags: an observer recording into a system's buffer kept in a host field, or into another observer's,
   throws `IllegalStateException`; its own buffer records normally on its next batch, also after a batch that threw;
+  likewise `write` through an observer's `Store` parameter kept by its host, used between ticks, by a system and by
+  another observer, and through a system's kept store from an observer, throws ISE and changes neither the row nor
+  its stamp, while `read` and `has` work and the store writes normally in its own next batch;
   an observer fired by the `world.commands()` flush at the last cursor close cannot record into `world.commands()`;
 - the observer guard, each case between ticks and during a tick: structural `World` calls, immediate structural
   calls on a parameter `Store` and on a `world.store` store, `SystemGroup.tick`, `SystemHandle.tick`,

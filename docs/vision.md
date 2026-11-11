@@ -752,8 +752,9 @@ query can carry the same annotations.
   `@Changed({A, B})` or `@Added({A, B})`, an entity passes when any listed component changed (or was added), as with
   `@WithAny`; separate annotations must all pass.
 - **Who stamps.** A flyweight write-back stamps `changed` when a field's bits differ. Stores stamp the value they
-  carry: the engine gives each system (and each worker) its own store instances, which carry the system's start
-  value, and `world.store(...)` returns stores that stamp the current value. Adds stamp `added` and `changed`.
+  carry: the engine gives each system and observer its own store instances, which carry its start value and write only
+  during its run (`IllegalStateException` otherwise; reads stay allowed), and `world.store(...)` returns stores that
+  stamp the current value, for code outside systems. Adds stamp `added` and `changed`.
 - **Wrap-around.** Stamps are compared with wrap-around arithmetic. When the counter has advanced 2^30 steps since the
   last clamp, the next single-threaded check point (the start of a `tick`, of a `world.query` pass, or of a
   between-ticks round) first clamps stamps and the last-start values of systems, queries and observers older than 2^29

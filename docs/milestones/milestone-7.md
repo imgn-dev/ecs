@@ -26,7 +26,9 @@
   flush applies is newer than the start of every system that ran before it. A tick that fails (Milestone 2's failure
   semantics) still makes its end-of-tick advance: the failure path advances the counter once, after resetting the
   in-tick state and before rethrowing, so a change made after the failed tick never carries the start of a system that
-  ran in it (which that system's next window, `since < stamp`, would exclude).
+  ran in it (which that system's next window, `since < stamp`, would exclude). An own tick of an inactive system
+  (Milestone 5: "without effect", after the tick checks) returns before the clamp check, the flush and the end-of-tick
+  advance: it takes no start and records nothing, so it has nothing to separate.
 - **A system's start** (§7.7 *Seeing changes*, §3.2 interval rule): the generated `run` calls `begin()` once it knows
   it runs, after the interval check of Milestone 4: `begin()` makes the previous start the system's `since`, advances
   the counter and records the new value as its start. An inactive system is never run and an interval system that does
@@ -48,8 +50,12 @@
     `stamp(int)` right after `begin()` (one field store per writable `Store` parameter per run; a `@Read` store never
     stamps, and a system whose only stores are `@Read` and that has no change filter calls neither `begin()` nor
     `stamp`). `stamp` is a member of the generated `$C$$Store` only, not of `Store<C>`, so user code cannot reach it
-    without naming a generated type. A world-owned store (Milestone 2's `worldOwned` flag, `world.store`) reads the
-    world's current counter (`StoreSupport.counter()`) instead;
+    without naming a generated type. Such a store writes only during its owner's run (Milestone 2, scope item 6:
+    `write` outside it throws `IllegalStateException` at its one flag check, before comparing or stamping), so every
+    start it stamps is its owner's current one, newer than the start of every system that ran before that run; a
+    store kept by its host can never stamp an old start between ticks or in a later system. A world-owned store
+    (Milestone 2: no owner, `world.store`), the one code between ticks writes through, reads the world's current
+    counter (`StoreSupport.counter()`) instead;
   - adds (`Commands` at a flush, `world.add`, the immediate `Store.add` between ticks) stamp `added`, and `changed`
     for data components, with the current counter; adding a data component the entity already has (the overwrite of
     Milestone 2) stamps `changed` only, unconditionally, since the flush copies columns without comparing them;
@@ -102,8 +108,8 @@
   batches: Milestone 8.
 - Re-targeting a relationship (an overwriting add, stamped by the rule above): Milestone 9 applies it.
 - Stamps of spawned rows: Milestone 10. Latest stamps raised by snapshot loads: Milestone 12.
-- Per-worker stores carrying the start of a `@Parallel` system and latest stamps raised once per chunk: Milestone 11
-  (the counter is already atomic).
+- Per-worker instances carrying the start of a `@Parallel` system (their stores are all `@Read`) and latest stamps
+  raised once per chunk: Milestone 11 (the counter is already atomic).
 - Per-field tracking, and tracking of provided values (§7.19): not provided. AND across several components of one
   annotation: not provided (see *Scope*).
 
@@ -216,10 +222,10 @@ private void runStamping(Table table, float delta, int start) {
     boolean touched = false;
     try {
         for (int row = 0; row < n; row++) {
-            $Position$Component.load(position, px, py, row);
-            $Velocity$Component.load(velocity, vx, vy, row);
+            $Position$$Component.load(position, px, py, row);
+            $Velocity$$Component.load(velocity, vx, vy, row);
             host.move(position, velocity, delta);
-            if ($Position$Component.storeChanged(position, px, py, row)) {
+            if ($Position$$Component.storeChanged(position, px, py, row)) {
                 positionChanged[row] = start;
                 touched = true;
             }
@@ -329,7 +335,8 @@ while (running) {
 - Milestone 1: descriptors and their `load`/`store` statics, tables and column moves, generated system classes and
   their loop, the per-entity benchmark and both baselines, the exact zero-allocation test.
 - Milestone 2: `Commands` and flushes (where the counter advances and adds stamp), the overwrite rule, typed stores
-  with their `worldOwned` flag, `world.store`, immediate store adds, `World.trim()`.
+  with their owner (none for a world-owned store) and its write check, `world.store`, immediate store adds,
+  `World.trim()`.
 - Milestone 3: aspects and the impossible-aspect check (extended by the implied `@With`), `Query` parameters,
   `world.query`, `Aspect`, cursors and pools, `world.commands()`.
 - Milestone 4: no-entity and interval systems (the accumulator check precedes `begin()`), `@Flush`.
@@ -375,9 +382,11 @@ Runtime unit tests (`ecs`, internal seams allowed):
   a system and a query idle more than 2^29 advances, with a row changed after their last start and both older than
   2^29 at the clamp, see that change on their next run or pass (never missed), and a row changed before their last
   start is seen once more; the clamp runs only once every tick check has passed: a rejected `tick` call (from a
-  running system or an observer, with the counter past the clamp threshold) leaves stamps and last starts unchanged,
-  and the next accepted tick clamps;
-- a failed tick advances the counter once on its failure path, before the throwable reaches the caller;
+  running system, or with a between-ticks cursor open, with the counter past the clamp threshold) leaves stamps and
+  last starts unchanged, and the next accepted tick clamps (Milestone 8 adds the call from an observer to this test);
+- a failed tick advances the counter once on its failure path, before the throwable reaches the caller; an own tick
+  of an inactive system, with the counter past the clamp threshold, leaves the counter, stamps and last starts
+  unchanged;
 - stamp columns moved with rows and swap-removed; `World.trim()` shrinks them and keeps them aligned with the field
   columns; a tracked tag has an `added` column only; latest stamps raised by moves, adds and store writes, and by a
   stamping loop whose user method throws partway through a table (raised to its start for the rows already written);
@@ -395,6 +404,11 @@ End-to-end tests (`ecs-tests`):
 
 - a writer and a `@Changed` reader in one group: a reader ordered after the writer sees the change in the same tick,
   one ordered before sees it in the next tick, each exactly once; a system never sees its own writes;
+- a system `S` writing `Health` through its `Store<Health>` parameter and keeping the store in a host field, and a
+  `@Changed(Health.class)` reader `R` ordered after it in the same group: `R` sees the write made during `S`'s run in
+  the same tick, exactly once; the kept store's `write` afterwards (from `R`'s run, and between ticks) throws
+  `IllegalStateException` and stamps nothing (the row's value and stamp unchanged), while the same write through
+  `world.store` between ticks is seen by `R` on its next run;
 - a write-back that leaves the bits unchanged does not stamp; `-0.0f` over `0.0f` and a different `NaN` payload do;
 - groups ticked at different rates or skipped: a `@Render` reader sees every `@Update` change since it last ran;
 - changes between ticks (`world.store` writes, `world.add`, immediate `Store.add`) are seen by every observing system

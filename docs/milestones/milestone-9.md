@@ -9,7 +9,8 @@
   buffer's range. This milestone applies the same check to every `@EntityRef` field of a value recorded into a buffer
   (`Store.add(commands, ...)`), when it is recorded: one bit test per reference field, the range check only when bit
   63 is set, and only for components with `@EntityRef` fields. A handle kept from an earlier flush is therefore
-  rejected even when the same buffer has since issued as many sequences, and nothing of the round is applied. At the
+  rejected even when the same buffer has since issued as many sequences; the IAE is thrown in the recording system,
+  so the tick fails and the buffers recorded since the last flush are discarded (Milestone 2). At the
   flush, every `@EntityRef` column of a recorded value with bit 63 set is mapped to its real handle through Milestone
   2's mapping (indexed by sequence minus the start of the buffer's range), under Milestone 2's resolution rule: one
   compare against the creating buffer's apply position, `IllegalStateException` when that buffer has not yet
@@ -62,8 +63,9 @@
   for a target that is dead or whose index was recycled (generation check); `nextSource` throws
   `IllegalArgumentException` for a source that is stale or not linked. The processor generates `$C$$Store extends
   RelationStore<C>` for relationship components. It inherits every `Store` rule of Milestones 2 and 8 (recording calls
-  check the buffer's `recording` flag first and throw `IllegalStateException` unless its owner runs; immediate
-  structural calls only between ticks and outside observers, each one round). As a system or observer parameter,
+  check the buffer's `recording` flag first and throw `IllegalStateException` unless its owner runs; a parameter
+  store's `write` likewise only during its owner's run; immediate structural calls only between ticks and outside
+  observers, each one round). As a system or observer parameter,
   `RelationStore<C>` writes and `@Read RelationStore<C>` reads (§7.11); a `Store<C>` parameter of a relationship
   component receives the same generated class, and declaring both `Store<C>` and `RelationStore<C>` for one `C` is a
   compile error, like `Store<C>` twice. During a tick the index is frozen with the structure.
@@ -122,7 +124,7 @@ public @interface Relation {
 public enum OnTargetDestroyed { REMOVE, DESTROY_SOURCE, NONE }
 
 public abstract class RelationStore<C> extends Store<C> {
-    protected RelationStore(StoreSupport support, int componentId, boolean readOnly, boolean worldOwned);
+    protected RelationStore(StoreSupport support, int componentId, boolean readOnly, @Nullable Commands owner);
     public final long firstSource(long target);         // 0L when none; IAE if provisional; ISE as read
     public final long nextSource(long source);          // 0L at the end; IAE if stale or not linked
 }                                                       // both delegate to StoreSupport with the component id
@@ -255,7 +257,7 @@ Other types of the examples and benchmarks:
 @Component public final class Global { public float x, y; }        // world position
 ```
 
-Spawning a hierarchy in one buffer, with provisional handles as values:
+Creating a hierarchy in one buffer (`commands.create()` plus adds), with provisional handles as values:
 
 ```java
 public final class Squads {
@@ -378,11 +380,12 @@ End-to-end tests (`ecs-tests`):
 - re-targeting through `Commands` and between ticks raises no `@OnAdd`, while the first add of the relationship
   raises one; an add with an unchanged target keeps the walk order and stamps `changed`; flyweight write-backs and
   `Store.write` leave the target unchanged and write the other fields;
-- a hierarchy spawned in one buffer with provisional parents, across several buffers of one flush and with
-  `@Flush`; non-relationship `@EntityRef` fields remapped too; provisional handles rejected outside buffers;
+- a hierarchy created in one buffer (`commands.create()` plus adds) with provisional parents, across several buffers
+  of one flush and with `@Flush`; non-relationship `@EntityRef` fields remapped too; provisional handles rejected
+  outside buffers;
 - a provisional handle recorded in tick 1 and kept in a host field, then used in an `@EntityRef` value in tick 2
-  after the same buffer has created at least as many handles: `IllegalArgumentException` at recording, nothing of
-  that buffer applied;
+  after the same buffer has created at least as many handles: `IllegalArgumentException` at recording, the tick fails
+  and the buffers recorded since the last flush are discarded (Milestone 2), what an earlier `@Flush` applied staying;
 - nested and recursive walks; `nextSource` on a stale or unlinked source throws; `firstSource` with a provisional
   handle throws; `world.relationStore` throws during a tick, from an observer (between ticks and during a tick, as
   in Milestone 8's observer-guard test) and for a class that is not a `@Relation`, and returns the instance
@@ -410,7 +413,7 @@ as 1,000 roots with fan-out 8.
   an extra parameter: ≥ 0.90.
 - `reparent`: 1 % of the entities of the 100k forest re-targeted per tick through `Commands`: ≥ 0.80.
 - `destroyAndRespawn`: per tick, 10 subtrees of about 100 entities destroyed (`DESTROY_SOURCE` cascades) and as many
-  spawned in one buffer with provisional parents: ≥ 0.80.
+  created in one buffer (`commands.create()` plus adds) with provisional parents: ≥ 0.80.
 - `destroyWithRemove`: the same with a `REMOVE` relationship, so each source loses the component (a row move): ≥
   0.80.
 - `destroyBetweenTicks`: `world.destroy(root)` of a 100-entity subtree and its respawn through `World`, between

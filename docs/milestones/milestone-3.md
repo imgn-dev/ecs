@@ -41,7 +41,8 @@ through queries; code between ticks queries the world with cursors that freeze i
    through a held reference). `newCursor()` gives dedicated cursors kept by code between ticks.
 8. **Frozen structure between ticks** (§7.3, §7.5): while a cursor opened between ticks is open, `World.create`,
    `destroy`, both `add`s, `remove` and `trim` throw ISE, as do the immediate `add`/`remove` of every store; reads,
-   `has`, `isAlive`, `entityCount`, `Store.write`, recording into `world.commands()`, `world.store`, `world.query` and
+   `has`, `isAlive`, `entityCount`, `Store.write` (through a `world.store` store: a parameter store writes only during
+   its owner's run, Milestone 2), recording into `world.commands()`, `world.store`, `world.query` and
    `world.commands()` stay legal. `world.commands()` records changes, applied when the last open cursor closes; `tick`
    throws while such a cursor is open (§4.3), after the delta and running-tick checks (Milestone 5 fixes the order).
 9. **`Store.read(cursor, into)`** (§7.5, [typed-stores](../decisions/typed-stores.md)): reads the cursor's current

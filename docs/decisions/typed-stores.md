@@ -23,8 +23,9 @@ per entity, and avoidable by generated code.
   `add(entity, value)`. Relationship components get `RelationStore<C>`, adding `firstSource`/`nextSource`.
 - The processor generates `$C$$Store` implementing them with static calls into the component's descriptor.
 - Systems receive stores as parameters (`Store<C>` writes, `@Read Store<C>` reads; tag stores are legal); the engine
-  creates one instance per system and per worker, carrying the system's change stamp. Other code gets them from
-  `world.store(C.class)`, once; those stores throw when used during a tick, so every access inside systems is
+  creates one instance per system and observer (and per worker, read-only), carrying the member's change stamp; a
+  parameter store writes only during its owner's run and throws `IllegalStateException` otherwise. Other code gets them
+  from `world.store(C.class)`, once; those stores throw when used during a tick, so every access inside systems is
   declared and stamped with the system's value.
 - `World`'s generic methods (`world.add(entity, value)`) remain for setup code between ticks; they cannot be called
   during a tick, so they are never on the hot path.

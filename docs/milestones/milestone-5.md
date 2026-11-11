@@ -70,16 +70,17 @@
 public @interface Standalone {}
 
 public sealed interface Activatable permits SystemHandle, HostHandle {
-    void activate();          // IllegalStateException during any tick of the engine, or from an observer (Milestone 8)
-    void deactivate();
+    void activate();          // ISE during any tick of the engine, from an observer (Milestone 8), or after the
+    void deactivate();        // engine's close() (Milestone 11); likewise
     boolean isActive();       // HostHandle: true when every system of the host in the group is active
 }
 
 public sealed interface SystemHandle<H> extends Activatable permits be.imgn.ecs.internal.SystemView {
     H bean();
     Optional<SystemGroup> group();       // empty for a standalone system; preallocated, no allocation per call
-    void tick(float delta);              // IAE: delta negative, NaN or infinite; ISE: in a tick, a cursor open, or
-}                                        // from an observer (Milestone 8); then nothing while inactive
+    void tick(float delta);              // IAE: delta negative, NaN or infinite; ISE: closed engine (Milestone 11),
+}                                        // in a tick, from an observer (Milestone 8), a cursor open, in that order
+                                         // (scope); then nothing while inactive
 
 public sealed interface HostHandle<H> extends Activatable permits be.imgn.ecs.internal.HostView {
     H bean();
@@ -298,6 +299,8 @@ Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `l
   inactive. Baseline: the hand-written loops behind one `boolean` check per system. Gate: ≥ 0.95 at each size with 0
   and 16 inactive. With all 32 inactive, the marginal cost is gated instead: (tick with all 32 inactive − tick of an
   empty group, a method of the same class) / 32 ≤ 2 ns per inactive system on the gating machine, reported in ns.
+  Each tick time is t = 1/s from a score s with error e/s²; the difference has the error √(e₁²/s₁⁴ + e₂²/s₂⁴) / 32,
+  and Milestone 1's rerun rule applies to it: missing 2 ns by less than that error reruns once, the rerun decides.
 - `SystemTickBenchmark`: `handle.tick(delta)` of one per-entity system (`Position`, `@Read Velocity`) over 10k, 100k and
   1M entities, standalone and grouped. Baseline: the hand-written flyweight loop. Gate: ≥ 0.95 at each size. The fixed
   cost of an own tick of an empty no-entity system is gated against the tick of a group holding only that system (a

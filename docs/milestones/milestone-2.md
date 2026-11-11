@@ -48,10 +48,17 @@ components through generated typed stores, and use tags. The world's structure i
    `IllegalStateException` during a tick, as does any use of a store obtained from `world.store(...)`. The immediate
    structural operations of every store (`add(entity, value)`, `add(entity)`, `remove(entity)`), system-parameter
    stores included, behave like structural `World` calls: legal only between ticks, ISE during any tick (one check of
-   the world's in-tick flag, off the hot path). `read`, `write` and `has` are not structural.
+   the world's in-tick flag, off the hot path). `read`, `write` and `has` are not structural; a system-parameter
+   store's `write` is legal only during its owner's run (scope item 6).
 6. **Typed stores** (§4.1, §7.3, [typed-stores](../decisions/typed-stores.md)): `Store<C>` and the generated final
    `$C$$Store` (`read`, `write`, `has`, `add`/`remove` through `Commands`, and immediate `add`/`remove` between
-   ticks); `Store<C>` and `@Read Store<C>` system parameters; `world.store(C.class)` between ticks.
+   ticks); `Store<C>` and `@Read Store<C>` system parameters; `world.store(C.class)` between ticks. A store received
+   as a system parameter writes only while its owner runs, as its buffer records (scope item 1): its owner is its
+   system's buffer, and `write` reads that buffer's `recording` flag first, one compare per call, and throws
+   `IllegalStateException` when it is clear. A store retained by its host and written by another system, of this group
+   or another, or between ticks, is refused before anything is written; `read` and `has` stay allowed, and so do the
+   immediate structural calls between ticks (scope item 5). Code between ticks writes through `world.store(...)`.
+   Every parameter-store write thus happens inside its owner's run, which Milestone 7's stamps rely on.
 7. **Adding a present component** (§7.3, §7.12): overwrites its value in place, without a table move; a present tag is
    a no-op. Applies to `World.add` (whose Milestone 1 "IAE if present" becomes this overwrite), store adds between
    ticks and command adds at a flush.
@@ -104,13 +111,16 @@ public final class Commands {                        // final: every call site m
 }
 
 public abstract class Store<C> {                     // one generated final subclass per component
-    protected Store(StoreSupport support, int componentId, boolean readOnly, boolean worldOwned);
+    // owner: the buffer of the system the store is handed to; null for a world-owned store (world.store)
+    protected Store(StoreSupport support, int componentId, boolean readOnly, @Nullable Commands owner);
     protected final void checkAccess();              // ISE: world-owned store during a tick
     protected final void checkWritable();            // ISE: read-only (@Read) store
+    protected final void checkOwnerRunning();        // ISE: parameter store whose owner's buffer is not recording
     protected final void checkStructural();          // ISE: during a tick (and, from Milestone 8, in an observer)
 
     public abstract void read(long entity, C into);  // IAE: provisional, not alive, or lacks C
-    public abstract void write(long entity, C from); // immediate; ISE on a @Read store; IAE as read
+    public abstract void write(long entity, C from); // immediate; ISE on a @Read store, and on a parameter store
+                                                     // outside its owner's run (scope item 6); IAE as read
     public abstract boolean has(long entity);        // false for a dead or stale handle; IAE if provisional
     // recorded; IAE: real handle not alive when recorded, or provisional outside its range; ISE on a @Read store
     // or unless the buffer's owner is running
@@ -175,8 +185,8 @@ of `C` creates a `Store<C>`, or approval of another shape; the guardrails requir
 
 **Generated:** `$C$$Store` (public final, in the component's package, extends `Store<C>`, every operation a direct
 static call into `$C$$Component`; `read` and `write` decode and validate the handle once, through `locate`). The
-generated contribution `$Host$$Systems` creates one per system parameter,
-`new $C$$Store(context.stores(), id, readOnly, false)`, takes the system's buffer from `context.commands(info)`, and
+generated contribution `$Host$$Systems` takes the system's buffer from `context.commands(info)`, creates one store per
+system parameter, `new $C$$Store(context.stores(), id, readOnly, commands)` (the buffer as the store's owner), and
 passes both to the generated system's constructor, which passes them straight to the host call. The contribution
 records `@Flush` as the `flush` flag of the system's `SystemInfo`; the engine applies the buffers after a system
 whose flag is set (Milestone 4 makes it a barrier node from the same flag). `world.store(...)`
@@ -334,10 +344,13 @@ public final class Doubtful {
   buffer retained by its host refused (ISE, nothing recorded, the world unchanged after the flush) for `create`,
   `destroy` and each store recording when used by a later system of the same group, by a system of another group and
   between ticks, its own system recording normally on the next tick, also after its run threw; every guarded `World`
-  call and every world-store call throws during a tick and works after it; `world.add(entity, Class)` IAE for a dead,
-  provisional or non-component argument; `world.store` IAE for a non-component and the same instance on every call;
-  immediate `add`/`remove` on a system-parameter store throws ISE during a tick and works when the retained store is
-  used between ticks; `trim` keeps tables and system matches and steady state afterwards; tag tables have no columns.
+  call and every world-store call throws during a tick and works after it; `write` through a writable store parameter
+  retained by its host refused (ISE, the row unchanged) when used by a later system of the same group, by a system of
+  another group and between ticks, while `read` and `has` work there, its own system writing normally on the next
+  tick, also after its run threw; `world.add(entity, Class)` IAE for a dead, provisional or non-component argument;
+  `world.store` IAE for a non-component and the same instance on every call; immediate `add`/`remove` on a
+  system-parameter store throws ISE during a tick and works between ticks through the retained store; `trim` keeps
+  tables and system matches and steady state afterwards; tag tables have no columns.
 - **End-to-end** (`ecs-tests`): decay, respawn and chase as above with exact results; a `@Flush` system makes entities
   visible to later systems of the same tick, and without it they appear only after the tick; a system throwing after
   others recorded: their buffers are discarded, values written stay written, what a preceding `@Flush` applied stays,

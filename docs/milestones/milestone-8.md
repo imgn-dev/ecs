@@ -79,14 +79,14 @@
   throw `IllegalStateException`: structural `World` calls; the immediate structural `Store` calls, on parameter stores
   and `world.store` stores alike (Milestone 2's `checkStructural`); `SystemGroup.tick` and `SystemHandle.tick`;
   `world.commands()`; and a handle's `activate()`/`deactivate()` (observers toggle systems through
-  `commands.activate`/`deactivate`, applied as a further round); and the setup calls `world.query`, `world.store`
-  and `World.trim()`, so no observer builds a query (which may allocate stamp columns, Milestone 7) or reshapes
-  tables while rounds are being applied: an observer takes `Query` and `Store` parameters instead. It is one
-  observer-depth counter of the world, checked off the hot path. In `SystemGroup.tick` and `SystemHandle.tick`, the
-  observer check sits beside Milestone 5's "tick running" check: after the delta check (a bad delta throws
-  `IllegalArgumentException` even from an observer) and before the open-cursor check. Milestone 9 adds
-  `world.relationStore` to these calls, Milestone 10 `world.template()`, `Template.derive()`, `Template.Builder.build()`
-  and `world.spawn`, Milestone 11 `Engine.close()`, and Milestone 12 the snapshot calls.
+  `commands.activate`/`deactivate`, applied as a further round); and the setup calls `world.query`, `world.store` and
+  `World.trim()`, so no observer builds a query (which may allocate stamp columns, Milestone 7) or reshapes tables while
+  rounds are being applied: an observer takes `Query` and `Store` parameters instead. It is one observer-depth counter
+  of the world, checked off the hot path. In `SystemGroup.tick` and `SystemHandle.tick`, the observer check sits beside
+  Milestone 5's "tick running" check: after the delta check (a bad delta throws `IllegalArgumentException` even from an
+  observer) and before the open-cursor check. Milestone 9 adds `world.relationStore` to these calls, Milestone 10
+  `world.template()`, `Template.derive()`, `Template.Builder.build()` and `world.spawn`, Milestone 11 `Engine.close()`,
+  and Milestone 12 `writeSnapshot`, `readSnapshot` and `readTemplate` (`writeTemplate` stays allowed).
 - **Failures** (§4.3): an observer that throws stops the flush; rounds already applied stay applied, the rest of the
   flush (pending events, remaining buffers, observer buffers) is discarded, the in-tick state and the observer guard
   are reset, and the first throwable is rethrown to the caller (from `tick`, or from the `World` or `Store` call

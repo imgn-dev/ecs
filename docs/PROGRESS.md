@@ -35,7 +35,9 @@ by overwriting adds.
 `Object` only); the approved Checkstyle `VisibilityModifier` suppression also covering component classes in the main
 sources of `ecs-tests` and `ecs-benchmarks` (Milestone 1); one `@SuppressWarnings("unchecked")` in
 `world.store(Class<C>)` (Milestone 2); `@Changed({A, B})` means any of them (Milestone 7); option for contributions to
-take `Provider<H>` so filtered hosts are never created (Milestone 13).
+take `Provider<H>` so filtered hosts are never created (Milestone 13). JOL (`org.openjdk.jol:jol-core`) as a test-scope
+dependency in `ecs` and `ecs-benchmarks` to prove padding offsets (Milestone 11; `Unsafe.objectFieldOffset` is
+deprecated for removal and fails `-Werror`).
 
 **Git:** repository `ecs/`, work on worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; `main` holds
 one root commit with the skeleton and the vision (the owner chose to fold Phase 1 into it); later steps commit on

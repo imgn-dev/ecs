@@ -106,6 +106,7 @@ SPI additions (`be.imgn.ecs.spi`):
 ```java
 public abstract class ComponentDescriptor {      // plus:
     public abstract long layoutHash();            // returns the generated LAYOUT_HASH
+    // its @EntityRef flags are those entityRef(column) reports (Milestone 9)
 }
 
 public final class SystemInfo {                  // Milestones 1 to 11, plus; its constructor takes it too:

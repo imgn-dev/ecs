@@ -130,6 +130,7 @@ public final class StoreSupport {                    // one per world, shared by
     public int record(Commands commands, long entity, int componentId);      // an add; returns its buffer slot
     public Table buffer(Commands commands, int componentId);                 // the buffer's columns for C
     public void recordRemove(Commands commands, long entity, int componentId);
+    // Milestone 7 adds counter() and advance(); Milestone 9 checkReference, addRelation, firstSource, nextSource
 }
 public interface EngineContext {                     // Milestone 1 methods, plus:
     StoreSupport stores();

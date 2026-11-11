@@ -103,7 +103,7 @@ public final class Commands {                // Milestone 2's class, plus:
 public abstract class GeneratedSystem {
     protected GeneratedSystem(SystemInfo info, Object host);   // replaces Milestone 1's constructor
     public final Object host();                                // read once, at engine build
-    // Milestone 7 adds begin() and since()
+    // Milestone 7 adds begin() and since(), plus attach(StoreSupport) and clampStart(int) (engine only)
 }
 public final class SystemInfo {   // Milestones 1 and 4; both null for a standalone system:
     public @Nullable String group();

@@ -126,7 +126,8 @@ public abstract class ComponentDescriptor {
                                                                         // component's first; checked cast inside
     public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
     // Milestone 2 adds newStore(...); Milestone 12 serialized(), serializedFields(), enumConstants(column),
-    // writeColumns and readColumns; Milestone 13 layoutHash()
+    // writeColumns and readColumns; Milestone 13 layoutHash(); Milestone 9 a second constructor,
+    // entityRef(column), relationTarget() and onTargetDestroyed()
 }
 public enum ColumnKind { BOOLEAN, BYTE, SHORT, CHAR, INT, LONG, FLOAT, DOUBLE, REFERENCE }
 public final class Table {
@@ -151,8 +152,8 @@ public abstract class GeneratedSystem {
     protected Table[] tables; protected int tableCount;  // read by run()
     public final void addTable(Table table);        // engine only: appends a matched table, growing the array
     public abstract void run(float delta);
-    // Milestone 7 adds begin() and since(); Milestone 11 leading padding, openNode, prepareChunks, the chunk run
-    // and newWorkerInstance
+    // Milestone 7 adds begin() and since(), plus attach(StoreSupport) and clampStart(int) (engine only);
+    // Milestone 11 leading padding, openNode, prepareChunks, the chunk run and newWorkerInstance
 }
 public abstract class SystemContribution {          // Milestone 6 adds values()
     public abstract GeneratedSystem[] create(EngineContext context);
@@ -194,7 +195,8 @@ permitted subclasses in another package of the same run-time module, the unnamed
 static `load(C, columns..., row)` and `store(C, columns..., row)`, at most 255 parameter slots; `store` compares a
 reference before writing it); `$Host$$method$$System` (final, the loop of §4.3 without stamps, flyweights as final
 fields, column arrays fetched once per table, never per entity); `$Host$$Systems` (public final,
-`@IntoSet(SystemContribution.class)`, `@Inject` constructor taking the host).
+`@IntoSet(SystemContribution.class)`, `@Inject` constructor taking the host). Milestone 9 adds `storeBack` (and
+`storeChanged`) for flyweight write-backs of relationship components; `store` stays complete for every add.
 
 ## Usage examples
 

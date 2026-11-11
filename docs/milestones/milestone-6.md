@@ -10,13 +10,17 @@ All of vision §7.19 and [provided-values](../decisions/provided-values.md):
   a value annotation without `@Target` is accepted (it applies to every declaration context); an array `T`
   (`int[].class`) is a non-generic reference type; a `T` not accessible from the annotation's package is rejected
   (its descriptor could not name it); an annotation type marked both `@ValueAnnotation` and `@GroupingAnnotation`,
-  `@PhaseAnnotation` or `@AspectAnnotation` is rejected; a value annotation on a parameter of a method that is not a
-  system (an `@Inject` constructor, say) is rejected.
+  `@PhaseAnnotation` or `@AspectAnnotation` is rejected; a value annotation on any element other than a system method
+  or a system parameter (a parameter of an `@Inject` constructor, a field, a type, say) is rejected.
 - **Value descriptors**: one generated `$RenderAlpha$$Value` per value annotation, contributed with `@IntoSet`, carrying
   the value's kind and type by binary name; each generated contribution lists, as constants readable without creating
   its systems, the values its systems provide and consume with the kind and type they were compiled against; engine
-  build compares them with the descriptors before it calls any contribution factory, and rejects a mismatch (vision
-  §4.1, §4.2 step 1).
+  build compares them with the descriptors before it calls any contribution factory and rejects a mismatch, or a
+  value use whose value has no descriptor (the annotation's module absent), naming the value and the system (vision
+  §4.1, §4.2 step 1). `Engine` receives the descriptors as a `Set<ValueDescriptor>` dependency with a
+  `@Default` empty provider, as Milestone 1 does for the component and contribution sets: `ecs` ships no value
+  annotation, so the set is empty in an application without one (unlike Milestone 4's phase set, which always holds
+  the four shipped phases).
 - **Providers**: no-entity systems, grouped in any phase or standalone, interval or not, annotated with the value
   annotation and returning exactly `T` (or `@Nullable T` for a reference type); each run stores the returned value
   (vision §7.19 "Providers").
@@ -24,8 +28,10 @@ All of vision §7.19 and [provided-values](../decisions/provided-values.md):
   interval system; observers as consumers once Milestone 8 delivers observers (vision §7.19 "Consumers").
 - **Engine-build checks**: exactly one provider per value in an engine, a provider for every consumed value, every
   consumer `@Nullable` when the provider returns `@Nullable T`, value types matching (vision §4.2 steps 1 and 3,
-  §7.19). All of them run on the contributions' value lists, before any factory; from Milestone 13, only over the
-  members that pass the `EngineConfig` filters, so value uses of excluded hosts or members are ignored.
+  §7.19). All of them run on the contributions' value lists, before any factory: the provider checks of the vision's
+  step 3 move ahead of the factories (step 2), so a failing build never loads a generated system class. From
+  Milestone 13, they run only over the members that pass the `EngineConfig` filters, so value uses of excluded hosts or
+  members are ignored.
 - **Order**: within a group, provider-before-consumer edges join the explicit and phase constraints of the defined
   order; a consumer in an earlier phase than its provider is a cycle reported at engine build; elsewhere a consumer
   reads the value most recently provided, from an earlier tick, another group or a system's own tick (vision §7.9
@@ -61,11 +67,13 @@ out a typed slot.
 - `ecs-processor`: a value step (annotation types marked `@ValueAnnotation`: checks, descriptor generation); the host
   step learns providers (return value stored into the slot) and value parameters (slot read once per run, null check
   for non-`@Nullable` references), lists each system's value uses in its contribution, and emits
-  provider-before-consumer edges for compile-time cycle detection within the compilation; value annotations on
-  non-system parameters are rejected.
+  provider-before-consumer edges for compile-time cycle detection within the compilation; value annotations on any
+  element other than a system method or a system parameter are rejected. Milestone 3's check rejecting `@Nullable` on
+  a non-component parameter now accepts it on a reference value parameter, and still rejects it on a primitive one.
 - `ecs`: `@ValueAnnotation`; `be.imgn.ecs.spi`: `ValueDescriptor`, `ValueUse`, the slot classes, `SystemContribution`
-  and `EngineContext` extended; engine build: descriptor merge, type, provider and consumer checks before the
-  factories, provider edges in each group's order.
+  and `EngineContext` extended; `Engine` gains a `Set<ValueDescriptor>` dependency, with a `@Provides @Default` empty
+  provider beside Milestone 1's; engine build: descriptor merge, the missing-descriptor, type, provider and consumer
+  checks before the factories, provider edges in each group's order.
 - `ecs-tests`: end-to-end and cross-compilation tests below; `ecs-benchmarks`: the benchmarks below.
 - `ecs-testing`: unchanged.
 
@@ -105,6 +113,9 @@ public interface EngineContext {
     // the methods of Milestones 1 to 3, plus:
     ValueDescriptor value(String binaryName);   // the descriptor of a value annotation; engine build only
 }
+
+// be.imgn.ecs.internal: the engine's @Inject constructor gains Set<ValueDescriptor>, defaulted like Milestone 1's sets
+@Provides @Default static Set<ValueDescriptor> valueDescriptors() { return Set.of(); }
 ```
 
 Slots expose final accessor methods instead of public fields: the parent's Checkstyle rejects public mutable fields
@@ -246,7 +257,8 @@ Used from the published gaia 0.1.2 and inject 0.1.1, all present in the publishe
   providers (inject's `@ConditioningAnnotation` is `RUNTIME`-retained, so it is visible on class files too). Binary
   names of the value annotation and of `T` come from `Elements.getBinaryName` (`ProcessingContext.elements()`).
 - inject: `@IntoSet` and `@Singleton` for value descriptors (a `@Singleton` contribution resolves in the root
-  injector); `@ConditioningAnnotation` as above.
+  injector); `@Provides` with `@Default` for the empty `Set<ValueDescriptor>` (bound only when no `@IntoSet`
+  contribution claims the key, as Milestone 1 verifies); `@ConditioningAnnotation` as above.
 
 Missing: none. Type-use `@Nullable` on return types is read with the standard `TypeMirror.getAnnotationMirrors()`, as
 Milestone 3 does for parameters.
@@ -266,7 +278,9 @@ Processor tests (gaia-processing-testing), one compile-error test per check:
   providers whose hosts carry conditioning annotations compile, and so do a conditional and an unconditional one.
 - Consumers: a parameter of another type than exactly `T`; a value annotation with `@Delta`, `@EntityId` or `@Read`;
   two value annotations on one parameter; a value annotation on a parameter of a non-system method (an `@Inject`
-  constructor).
+  constructor); `@Nullable` on a primitive value parameter (`@RenderAlpha @Nullable float`). A `@Nullable` reference
+  value parameter compiles.
+- Placement: a value annotation declared without `@Target` placed on a field, and on a type.
 - Order: a provider-before-consumer cycle within one compilation (a consumer in `@PreUpdate` of an `@Update`
   provider; two providers consuming each other's values), the message naming the cycle.
 - Generated descriptors, contributions and systems compile without warnings under `-Xlint:all -Werror`, with no
@@ -274,11 +288,14 @@ Processor tests (gaia-processing-testing), one compile-error test per check:
   consumer reads its slot after the interval check.
 
 Runtime unit tests (`ecs`): descriptor merge by name; kind and type mismatch messages naming the value, the system and
-both types, raised before any factory runs; provider and consumer checks on value lists; provider edges in the order
-algorithm, including a provider in a later phase than its consumer.
+both types, raised before any factory runs; a value use whose value has no descriptor, likewise; provider and
+consumer checks on value lists; provider edges in the order algorithm, including a provider in a later phase than its
+consumer.
 
 End-to-end tests (`ecs-tests`):
 
+- An engine with no value annotation on the path builds and ticks (the `@Default` empty `Set<ValueDescriptor>`), and
+  the end-to-end tests of Milestones 1 to 5 still pass.
 - Each primitive kind and a reference type flow from a provider to consumers in the same group, later phase and same
   phase; consumers in another group read the latest value; a standalone provider ticked on its own and a grouped
   provider ticked on its own update the value; an interval provider stores only on the ticks it runs; a deactivated
@@ -294,7 +311,8 @@ End-to-end tests (`ecs-tests`):
   provider (its provider's module absent); a `@Nullable T` provider with a non-`@Nullable` consumer; a value annotation
   recompiled with another reference type while its consumer was not, the same with a primitive kind change (`float` to
   `int`), and the same with a stale provider; a consumer in an earlier phase than its provider across modules (a
-  cycle).
+  cycle); a provider, and a consumer, whose value annotation's module is absent (no descriptor), failing before any
+  factory runs, so no `NoClassDefFoundError` reaches the user.
 
 ## Acceptance criteria
 
@@ -310,8 +328,9 @@ Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `l
 `library` / `idiomaticBaseline` reported:
 
 - `ProvidedValueBenchmark`: the vision's `Interpolation`/`Sprites` pair, a `@PreRender` float provider and a `@Render`
-  per-entity consumer (`Sprite`, `@Read Position`, `@Read Previous`) over 10k, 100k and 1M entities. Baseline: the
-  hand-written flyweight loop reading the float from a final holder once per run. Gate: Milestone 1's thresholds,
+  per-entity consumer (`Sprite`, `@Read Position`, `@Read Previous`) over 10k, 100k and 1M entities. Baseline: once
+  per op, the provider computation storing its result into a final holder, then the hand-written flyweight loop
+  reading the float from that holder once per run. Gate: Milestone 1's thresholds,
   ≥ 0.90 / 0.95 / 0.95. The value's marginal cost is reported as the ratio to a `hostField` method of the same class:
   the same engine tick, the provider storing a constant into a field of a shared injected holder that the consumer
   reads.

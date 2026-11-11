@@ -8,17 +8,27 @@ components through generated typed stores, and use tags. The world's structure i
 1. **`Commands`** (§7.3, [deferred-commands](../decisions/deferred-commands.md)): `create` and `destroy` on the
    buffer, adds and removes through stores; preallocated columnar buffers (per component one typed array per field,
    plus operation arrays) that grow by doubling and keep their capacity; one buffer per system. Reference cells of a
-   buffer are cleared when it is applied or discarded, so it retains no garbage.
+   buffer are cleared when it is applied or discarded, so it retains no garbage. A buffer records only while its
+   owner runs: the engine sets the buffer's `recording` flag right before its system's run and clears it right after
+   (also when the run throws), and every recording call (`create`, `destroy`, the store operations taking `Commands`,
+   later `activate`, `deactivate` and `spawn`) reads that flag first, one compare per call, and throws
+   `IllegalStateException` when it is clear. A buffer retained by its host and used by another system, of this group
+   or another, or between ticks, is refused before anything is recorded. Milestone 3's `world.commands()` buffer has
+   its flag set while a cursor opened between ticks is open, Milestone 8's observer buffers while their observer runs.
 2. **Provisional handles** (§7.3): `commands.create()` returns bit 63 set, a 31-bit buffer id and a 32-bit sequence
    number. Sequences never reset; each buffer records the sequence range of the current flush, and a provisional
-   handle outside its buffer's range is rejected (IAE), so one kept past its flush is detected. A buffer that exhausts
-   its sequences takes a fresh id (the old one is retired); exhausting the ids throws `IllegalStateException`.
-   `Store` and `World` reject provisional handles.
+   handle outside its buffer's range is rejected (IAE), so one kept past its flush is detected. A range opens at the
+   buffer's first `create` after a flush or discard; if fewer than 2^31 sequences are left under its id then, the
+   buffer takes a fresh id (the old one is retired), so a range never spans two ids. A range holds at most 2^31 − 1
+   creates (the length limit of its resolution array; ISE beyond); exhausting the ids throws ISE. `Store` and `World`
+   reject provisional handles.
 3. **Applying** (§7.3): at the end of the group tick, buffers in system order (the defined order of Milestone 1), then
    record order; adds are a row move plus one `System.arraycopy` per field column from the buffer, with no per-type
-   code; provisional handles resolved to real handles created in buffer order. A system can obtain a provisional
-   handle only from its own buffer or one of an earlier system, so every handle is resolved when an operation using it
-   is reached: each buffer resolves through a `long[]` indexed by sequence minus the start of its flush range.
+   code; provisional handles resolved to real handles created in buffer order. Since a buffer records only while its
+   system runs (scope item 1) and every flush or discard closes the ranges it covers, a provisional handle that passes
+   the range check comes from the recording system's own buffer or from one of an earlier system of the same flush,
+   so every handle is resolved when an operation using it is reached: each buffer resolves through a `long[]` indexed
+   by sequence minus the start of its flush range.
 4. **`@Flush`** (§7.3, §10.3): everything recorded so far is applied right after the annotated system.
 5. **Frozen structure** (§7.3): `World.create`, `destroy`, both `add`s, `remove`, `store` and `trim` throw
    `IllegalStateException` during a tick, as does any use of a store obtained from `world.store(...)`. The immediate
@@ -40,7 +50,8 @@ components through generated typed stores, and use tags. The world's structure i
 11. **Processor** (§3.2, §7.3): `$C$$Store` generation for every component; tags accepted by the component step;
     `Commands`, `Store<C>`, `@Read Store<C>` and `@Flush` accepted by the host step. Checks (compile errors): a tag as
     a component parameter; a record with components; `Store` raw, with a wildcard or with a non-component argument;
-    `Store<C>` whose `C` comes from another compilation without `$C$$Store`; `Store<C>` twice for one `C`; `Commands`
+    `Store<C>` whose `C` comes from another compilation without `$C$$Store`; `Store<C>` twice for one `C` (a
+    `@Read Store<C>` beside a `Store<C>` counts as twice); `Commands`
     twice; `@Read` on `Commands`; `@Flush` on a method that is not a system; a system whose only parameters are
     `Commands` or stores (no component parameter, until Milestone 4). A writable `C` beside a writable `Store<C>`
     gives a note (`Diagnostic.Kind.NOTE`), never a warning, so `-Werror` builds pass (§7.3 values; documented).
@@ -72,6 +83,7 @@ components through generated typed stores, and use tags. The world's structure i
 ```java
 // be.imgn.ecs
 public final class Commands {                        // final: every call site monomorphic
+    // every recording call: ISE unless the buffer's owner is running (scope item 1)
     public long create();                            // provisional handle, real after the flush
     public void destroy(long entity);                // IAE: real handle not alive, or provisional outside its range
 }
@@ -86,6 +98,7 @@ public abstract class Store<C> {                     // one generated final subc
     public abstract void write(long entity, C from); // immediate; ISE on a @Read store; IAE as read
     public abstract boolean has(long entity);        // false for a dead or stale handle; IAE if provisional
     // recorded; IAE: real handle not alive when recorded, or provisional outside its range; ISE on a @Read store
+    // or unless the buffer's owner is running
     public abstract void add(Commands commands, long entity, C value);   // value copied into the buffer now
     public abstract void add(Commands commands, long entity);            // a tag, or C's default values
     public abstract void remove(Commands commands, long entity);
@@ -99,15 +112,18 @@ public abstract class Store<C> {                     // one generated final subc
 
 public interface World {
     // Milestone 1 methods; add(long, Object) now overwrites a present component and accepts a tag instance
-    <C> Store<C> store(Class<C> component);          // between ticks; the instance throws if used in a tick
-    void add(long entity, Class<?> component);       // a tag, or the component's default values
+    <C> Store<C> store(Class<C> component);          // between ticks; the instance throws if used in a tick;
+                                                     // the same instance on every call; IAE if not a component
+    void add(long entity, Class<?> component);       // a tag, or the component's default values; present: as
+                                                     // add(long, Object); IAE: not alive, provisional, not a component
     void trim();                                     // between ticks
 }
 
 // be.imgn.ecs.spi (generated code only)
 public final class StoreSupport {                    // one per world, shared by its stores
-    public Table table(long entity);                 // IAE: provisional, dead or stale
-    public int row(long entity);                     // the entity's row in that table
+    public long locate(long entity);                 // one decode and check: table id << 32 | row;
+                                                     // IAE: provisional, dead or stale
+    public Table table(int tableId);                 // unchecked: the id comes from locate
     public int add(long entity, int componentId);    // immediate: moves, or keeps a present row; returns the row
     public void remove(long entity, int componentId);
     public int record(Commands commands, long entity, int componentId);      // an add; returns its buffer slot

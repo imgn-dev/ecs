@@ -7,16 +7,18 @@
   "System kinds", §7.6). Component-requiring means an aspect with a requirement (combined `all` or `any` non-empty,
   as Milestone 3 defines it). Milestone 3's "no component parameter and no requirement" error narrows to its one
   remaining case: a system whose aspect has exclusions only (`@Without`, an aspect annotation with only `without`)
-  is a compile error, since an exclusion filters entities and a no-entity system has none.
+  is a compile error, since an exclusion filters entities and a no-entity system has none. The engine registers no
+  tables for a no-entity system, recognized from its `SystemInfo` (no components, empty `all` and `any`), which
+  Milestone 3's matching would otherwise give every table.
 - **Interval systems**: `@Interval(amount)` on per-entity and no-entity systems, with the clamped accumulator rule:
   `accumulator = min(accumulator + delta, 2 * amount)`, at most one run per tick, `amount` as the delta of that run
   (vision §3.2, [system-kinds](../decisions/system-kinds.md)).
 - **Unique system names per class**: two system methods with the same name in one class, overloads included, are a
   compile error (vision §3.2, §7.1).
 - **Ordering constraints**: repeatable `@Before`/`@After` with the host form, the precise `method` form and the
-  same-class form; targets recorded by binary name; absent targets without effect; the processor checks and the
-  engine-build checks listed below; retention checks on group, phase and aspect annotations (vision §3.2 "Defined
-  order", §7.9, [system-ordering](../decisions/system-ordering.md)).
+  same-class form; targets recorded by binary name; absent targets without effect; the processor checks listed under
+  Test requirements and the engine-build checks below; retention checks on group, phase and aspect annotations
+  (vision §3.2 "Defined order", §7.9, [system-ordering](../decisions/system-ordering.md)).
 - **The defined order**: topological sort of the constraint edges (explicit and phase) picking the lowest (host binary
   name, declaration index) among ready systems; cycles are compile errors within one compilation and engine-build
   errors across modules, naming the cycle (vision §7.9, [scheduling](../decisions/scheduling.md)). Every system,
@@ -29,7 +31,9 @@
   `@PreRender`/`@PostRender`, declared exactly like user groups (vision §3.2).
 - **`@Flush` as a barrier node** of the group's graph (vision §7.11 "Between systems: the graph"). Its edges, from
   every earlier system and to every later one, are derived from the defined order once it is computed; they never
-  change it. An unconstrained `@Flush` system keeps its tie-break position.
+  change it. An unconstrained `@Flush` system keeps its tie-break position. The flush point belongs to the schedule,
+  not to the system's run: it is applied whether or not the system runs that tick (an interval system that does not
+  fire; from Milestone 5, an inactive one).
 - **`engine.systems(phase)`** throws `IllegalArgumentException`; `engine.systems(G)` returns the group with all its
   phases (vision §7.1).
 - Groups run **sequentially, in the defined order**, on the loop thread (vision §7.11, last paragraph of "Running the
@@ -47,10 +51,13 @@ its contribution. Each failure names both systems, or the system and the phase:
 | Present host; a host-level target has no system in the constraining system's group and phase | error |
 | A system whose phase has no descriptor (phase compiled without `ecs-processor`) | error naming the phase |
 | A system whose recorded group differs from its phase descriptor's group (phase recompiled) | error |
-| A phase `before`/`after` entry naming another group's phase, or a group key other than its own | error |
+| A phase `before`/`after` entry naming another group's phase, or a known group key other than its own | error |
 | A phase `before`/`after` entry naming no known phase or group | no effect (absent) |
 | Two descriptors for one phase (a hand-written fallback beside a generated one) | error naming the phase |
 | A cycle across modules (systems, phases, or both) | error naming the cycle |
+
+Groups have no descriptors: a group key is known when a present `SystemInfo` or `PhaseDescriptor` records it as its
+`group`; a phase is known when its descriptor is present.
 
 ## Non-goals
 
@@ -191,7 +198,7 @@ it in the tick applies right after it:
 public final class Spawning {
     @Update
     @Flush
-    @After(Combat.class)                                // after Combat's systems; Movement's run before by key
+    @After(Combat.class)       // after Combat's systems, so Movement's too; Effects.explode precedes it by key
     void spawn(Commands commands, @Read Store<Portal> portals) { ... }
 }
 ```
@@ -247,8 +254,10 @@ public final class Mistakes {
   on `annotationProcessorPaths` (for `ecs-tests` and `ecs-benchmarks`); this milestone applies it to `ecs` for the
   shipped phases, verifies it (see the functional criteria) and records the outcome in a decision record, which also
   covers `ChildOf`, compiled the same way in Milestone 9. The fallback, if reactor resolution is unreliable: the four
-  phase descriptors are written by hand in `ecs`, and an `ecs-tests` test compares each to the descriptor
-  ecs-processor generates for the same declaration.
+  phase descriptors are written by hand in `ecs` with exactly the generated names and shapes
+  (`be.imgn.ecs.$PreUpdate$$Phase` and so on), since user modules' processor requires a `$X$$Phase` beside each phase
+  annotation, and an `ecs-tests` test compares each, class name included, to the descriptor ecs-processor generates
+  for the same declaration.
 
 ## Prerequisites from gaia and inject
 
@@ -305,11 +314,14 @@ Runtime unit tests (`ecs`):
   messages naming every node of the cycle.
 - Each engine-build check of the Scope table on synthetic descriptors and metadata, with its message.
 - The runner's flat array and flush indices match the computed order.
+- A no-entity system gets no tables: its `tables` array stays empty when tables are created before and after engine
+  build.
 
 End-to-end tests (`ecs-tests`):
 
-- The vision's `Movement`/`Combat`/`Effects` example yields `aim`, Movement's systems, `collide`, then `explode`,
-  observed through a recording service; the result is identical across class-path orders.
+- The vision's `Movement`/`Combat`/`Effects` example, with `Effects` declaring one system, `explode` in `@Update`,
+  yields `aim`, Movement's systems, `collide`, then `explode`, observed through a recording service; the result is
+  identical across class-path orders.
 - Interval systems, generated, one no-entity and one per-entity, each recording its runs and the delta it received:
   the vision's 0.3 ticks with a 0.5 interval run at 0.6, 1.2, 1.5, 2.1; exactly representable deltas (0.25 ticks,
   0.375 interval) run at 0.5, 0.75, 1.25, 1.5; a single tick of 10 runs once, the next 0.3 tick once more, and the
@@ -319,11 +331,13 @@ End-to-end tests (`ecs-tests`):
 - Separately compiled modules, one test per row of the engine-build table: a constraint naming a host whose module is
   absent has no effect; a `method` target renamed in a recompiled module; a target recompiled into another group; a
   host-level target recompiled with no system left in the phase; a phase compiled without `ecs-processor`; a phase
-  recompiled into another group; a phase entry recompiled to name another group's phase; a phase entry naming a phase
-  whose module is absent (no effect); a hand-written descriptor beside the generated one; a cross-module ordering cycle
-  and a cross-module phase cycle, each failing engine build with the message of the table.
+  recompiled into another group; a phase entry recompiled to name another group's phase, and one recompiled to name
+  another group's key, which fails while a system or phase of that group is present and has no effect otherwise; a phase
+  entry naming a phase whose module is absent (no effect); a hand-written descriptor beside the generated one; a
+  cross-module ordering cycle and a cross-module phase cycle, each failing engine build with the message of the table.
 - `engine.systems(PreUpdate.class)` throws `IllegalArgumentException`; `@Flush` in `@Update` applies the commands of
-  earlier `@PreUpdate` and `@Update` systems before later ones.
+  earlier `@PreUpdate` and `@Update` systems before later ones; an interval `@Flush` system on a tick where it does
+  not fire still applies the commands recorded before it.
 - No-entity systems with `World`, `Commands`, `Store<C>` and `Query` parameters run once per tick; an immediate
   structural store call (`add(entity, value)`, `add(entity)`, `remove(entity)`) from one throws
   `IllegalStateException`.
@@ -357,8 +371,9 @@ Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `l
   empty buffer. Baselines: the same loops hand-written in the same order, flyweight-structured and direct-index. Gate:
   ≥ 0.95.
 - `IterationBenchmark` (Milestone 1) gains a `@Param phased` (`false`, `true`): `true` places `move` in `@Update`
-  beside one `@PreUpdate` and one `@PostUpdate` system and two constraints, ticking the whole group. Milestone 1's
-  thresholds (≥ 0.90 / 0.95 / 0.95 at 10k / 100k / 1M) hold for both values.
+  beside one `@PreUpdate` and one `@PostUpdate` system and two constraints, ticking the whole group; for `true`, both
+  baselines run the same three loops in the same order.
+  Milestone 1's thresholds (≥ 0.90 / 0.95 / 0.95 at 10k / 100k / 1M) hold for both values.
 - `OrderBenchmark` (setup, single-shot): computing the defined order of synthetic graphs of 1,000 and 10,000 systems
   with 6 phases and two constraints per system. Gate: under 10 ms for 10,000 systems after warm-up; not on the hot
   path, so allocation is reported only.

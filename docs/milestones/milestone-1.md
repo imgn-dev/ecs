@@ -15,7 +15,8 @@ the component-model spike of vision §10.1, which decides how components are wri
 3. **`@Component` descriptors** (§3.2, §4.1): one column per instance field, `transient` ones included (Milestone 12
    counts them in `SerializedField.column`), for all eight primitive types, enums and other references; static
    `load`/`store`; default values from `new C()`; `@IntoSet` contribution. Two restrictions go beyond §3.2 (no field
-   of a parameterized type with non-wildcard arguments, no superclass other than `Object`): see the open point below.
+   whose type is not reifiable, no superclass other than `Object`): see the open point below. A component whose
+   `load`/`store` would exceed the JVM's 255 parameter slots is a compile error naming the class.
 4. **Storage** (§6, [entity-handles](../decisions/entity-handles.md)): archetype SoA tables, dense rows with
    swap-remove, entity records, handles with a 32-bit index and a 31-bit generation, index recycling and retiring,
    cached table transitions, matching of tables against systems with bit sets.
@@ -63,19 +64,26 @@ the component-model spike of vision §10.1, which decides how components are wri
   `module-info`.
 - **`ecs`**: depends on `inject`, `gaia-core`, `jspecify`; `inject-processor` appended to the processor path,
   `-Xlint:-processing` appended. Packages `be.imgn.ecs` (API, annotations), `be.imgn.ecs.spi` (exported, for generated
-  code), `be.imgn.ecs.internal` (world, tables, engine). Factories registered for the module path with inject's
-  `register-factories` goal or by hand, whichever the plan finds works with `inject-processor` 0.1.1.
+  code; `Table` lives there, its mutators public but engine-only, as `addTable` is), `be.imgn.ecs.internal` (world,
+  entity records, transitions, engine). Factories registered for the module path with inject's `register-factories`
+  goal or by hand, whichever the plan finds works with `inject-processor` 0.1.1.
 - **`ecs-tests`**: depends on `ecs`; test scope `ecs-processor`, `inject-processor`, `gaia-processing-testing`, JUnit,
   AssertJ. Both processors on the processor path (`ecs-processor` from the reactor). Components and group annotations
   in `src/main/java`, hosts in `src/test/java`, so separate compilation is exercised from the start.
-- **`ecs-benchmarks`**: depends on `ecs`, `jmh-core`; `ecs-processor`, `inject-processor` and
-  `jmh-generator-annprocess` on the processor path; an `exec-maven-plugin` execution (managed by the parent) running
+- **`ecs-benchmarks`**: depends on `ecs`, `jmh-core`; test scope JUnit, AssertJ (the smoke test); `ecs-processor`,
+  `inject-processor` and `jmh-generator-annprocess` on the processor path; an `exec-maven-plugin` execution (managed by the parent) running
   `org.openjdk.jmh.Main` on the module's class path. Benchmark state fields are initialized at their declaration and
   replaced in `@Setup`, so NullAway needs no option. The spike lands first; whether JMH's generated sources pass
   `-Xlint:all -Werror` is known then; any exclusion it needs is submitted for approval, with its reason, before use.
 - **Checkstyle** (`ecs`, `ecs-tests`, `ecs-benchmarks`, flyweights only): a module-level suppressions file restating
-  the parent's entries and adding `VisibilityModifier` for files matching `[\\/]components[\\/][^\\/]+\.java$`; test
-  and benchmark components live in packages named `components`.
+  the parent's entries and adding `VisibilityModifier` for component files, which live in packages named
+  `components`. In `ecs` the pattern matches test sources only
+  (`[\\/]src[\\/]test[\\/].*[\\/]components[\\/][^\\/]+\.java$`), as §10.5 approves. `ecs-tests` (separately
+  compiled components) and `ecs-benchmarks` keep components in `src/main/java`, which §10.5 does not name: this
+  widening, to the main sources of these two unpublished modules, is put to the owner at the Phase 2 milestones gate,
+  and §10.5 and [build-overrides](../decisions/build-overrides.md) are amended if approved. If refused, the fields of
+  those components carry an annotation listed in the parent's `checkstyle.visibility.ignoredAnnotations` hook
+  instead.
 - **`ecs-testing`**: untouched.
 
 ## API sketch
@@ -100,7 +108,7 @@ public interface World {
     void destroy(long entity);                      // IAE if not alive
     void add(long entity, Object component);       // copies the fields; IAE if not alive, not a component, present
     void remove(long entity, Class<?> component);  // IAE if not alive or not a component; absent: no effect
-    boolean has(long entity, Class<?> component);  // false for a dead or stale handle
+    boolean has(long entity, Class<?> component);  // false for a dead or stale handle; IAE if not a component
     boolean isAlive(long entity);
     int entityCount();
 }
@@ -112,7 +120,8 @@ public final class EngineConfig {
 public abstract class ComponentDescriptor {
     protected ComponentDescriptor(Class<?> type, ColumnKind... columns);
     public abstract Object newInstance();                               // defaults: new C()
-    public abstract void copyIn(Object value, Table table, int row);    // World.add; checked cast inside
+    public abstract void copyIn(Object value, Table table, int column, int row);  // World.add; column: the
+                                                                        // component's first; checked cast inside
     public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
     // Milestone 2 adds newStore(...); Milestone 12 serialized(), serializedFields(), enumConstants(column),
     // writeColumns and readColumns; Milestone 13 layoutHash()
@@ -123,13 +132,16 @@ public final class Table {
     public int column(int componentId);           // first column of the component in this table
     public float[] floats(int column); /* ints, longs, doubles, booleans, bytes, shorts, chars */
     public Object[] references(int column);        // the typed array (String[], Layer[]); generated code casts it
+    // engine only (as addTable): append, swapRemove, moveRow, grow; Milestone 2 adds trim
 }
 public abstract sealed class MemberInfo permits SystemInfo {   // Milestone 8 adds ObserverInfo to the permits
     MemberInfo(String host, String method, int declarationIndex);  // binary names; immutable
     public final String host(); public final String method(); public final int declarationIndex();
 }
-public final class SystemInfo extends MemberInfo {  // immutable class, not a record: later milestones extend it
+public final class SystemInfo extends MemberInfo {  // immutable class, not a record: later milestones add members
     public SystemInfo(String host, String method, int declarationIndex, String group, String... components);
+    public String group();                          // the group annotation's binary name
+    public List<String> components();               // binary names of the component parameters, unmodifiable
 }   // Milestone 2 adds the @Flush flag; 3 the aspect; 4 phase, interval, constraints; 5 a nullable group;
     // 7 the change filters; 11 the access; 13 the group's class literal
 public abstract class GeneratedSystem {
@@ -156,15 +168,17 @@ them exactly as systems do. Its constructor is package-private and the class sea
 The runtime creates every reference column through `newReferenceColumn`, so its runtime type is the field's type and
 the cast in generated code holds; growth with `Arrays.copyOf` keeps that type.
 
-**Open point for the milestone's gate.** Two component restrictions go beyond vision §3.2, which allows any reference
-field type and says nothing of superclasses; the vision and [flyweight-components](../decisions/flyweight-components.md)
-are amended with the outcome before implementation.
+**Open point for the Phase 2 milestones gate.** Two component restrictions go beyond vision §3.2, which allows any
+reference field type and says nothing of superclasses; the vision and
+[flyweight-components](../decisions/flyweight-components.md) are amended with the outcome before implementation.
 
-- *A field of a parameterized type with non-wildcard arguments* (`List<Item> items`). Its column would be a generic
-  array, which generated code can create and load only through an unchecked conversion, which §10.5 forbids.
-  Proposed: a compile error suggesting a wildcard field (`List<?>`) or a non-generic type
-  (`final class Items extends ArrayList<Item>`). Alternative: accept it with an unchecked suppression in generated
-  code, contradicting §10.5.
+- *A field whose type is not reifiable* (JLS §4.7: `List<Item>`, `List<? extends Item>`, `List<Item>[]`, a type
+  variable). Its column would be a generic array, which generated code can create and load only through an
+  unchecked conversion, which §10.5 forbids. Proposed: a compile error suggesting an unbounded wildcard (`List<?>`)
+  or a non-generic type (`final class Items extends ArrayList<Item>`). Alternative: accept it with an unchecked
+  suppression in generated code, contradicting §10.5. A raw field type (`List items`) is reifiable and accepted: its
+  column is declared in the unbounded-wildcard form (`List<?>[]`), which loads into and stores from a raw field
+  without a warning (checked with javac 25 under `-Xlint:all -Werror`, arrays of raw types included).
 - *A superclass other than `Object`.* Inherited fields may be inaccessible from the descriptor's package, and the
   column layout would depend on another class, possibly from another compilation. Proposed: a compile error.
   Alternative: accept a superclass whose instance fields all meet the field rules and are accessible from the
@@ -175,14 +189,15 @@ implementations sit in an internal package are fine: `ecs` is compiled as a name
 permitted subclasses in another package of the same run-time module, the unnamed one included.)
 
 **Generated:** `$C$$Component` (public final, extends `ComponentDescriptor`, `@IntoSet`, `@Inject` constructor,
-static `load(C, columns..., row)` and `store(C, columns..., row)`; `store` compares a reference before writing it);
-`$Host$$method$$System` (final, the loop of §4.3 without stamps, flyweights as final fields, column arrays fetched
-once per table, never per entity); `$Host$$Systems`
-(public final, `@IntoSet(SystemContribution.class)`, `@Inject` constructor taking the host).
+static `load(C, columns..., row)` and `store(C, columns..., row)`, at most 255 parameter slots; `store` compares a
+reference before writing it); `$Host$$method$$System` (final, the loop of §4.3 without stamps, flyweights as final
+fields, column arrays fetched once per table, never per entity); `$Host$$Systems` (public final,
+`@IntoSet(SystemContribution.class)`, `@Inject` constructor taking the host).
 
 ## Usage examples
 
-Components, with every column kind and a default:
+Components, with several column kinds and a default (`byte`, `short`, `char` and `double` columns appear in the
+processor tests and `FieldKindsBenchmark`):
 
 ```java
 @Component
@@ -308,14 +323,17 @@ later is a rename.
 - **Spike:** each shape checked against the idiomatic loop for identical results on a small world before measuring,
   W3's stamp columns included.
 - **Processor** (`ecs-processor`, gaia-processing-testing, annotations declared in test sources): generated sources
-  for each column kind, for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a static nested host;
+  for each column kind, for a `transient` field (it gets a column), for raw and unbounded-wildcard field types (columns
+  in the `List<?>[]` form), for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a static nested host;
   `store` compares a reference before writing it (assertion on the generated source); every generated source compiles
   under `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with
   message and line, for each check: `@Component` on an interface, enum, annotation or record; an abstract, inner,
   local or generic class; a component class not accessible from the top level of its package (a `private` nested
   class); no accessible no-argument constructor; a superclass other than `Object`; no instance field
-  (until tags); a private or final instance field; a field whose type is a type variable or a parameterized type with
-  non-wildcard arguments (its column could not be created without an unchecked conversion); a field whose type is not
+  (until tags); a private or final instance field; a field whose type is not reifiable: a type variable, a
+  parameterized type with non-wildcard arguments, a bounded wildcard (`List<? extends Item>`), a generic array
+  (`List<Item>[]`) (its column could not be created without an unchecked conversion); `load`/`store` beyond 255
+  parameter slots (253 `int` fields compile, 254 do not; likewise 126 and 127 `long` fields); a field whose type is not
   accessible from the descriptor (a `private` member type); at a system, a field type of a component parameter not
   accessible from the host's package (a package-private enum of another package); a parameter that is not
   a component, `World`, `@Delta float` or `@EntityId long`; a primitive without `@Delta`/`@EntityId`; `@Delta` on a
@@ -329,9 +347,10 @@ later is a rename.
   and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the field's array
   type after creation and growth; a repeated transition reuses the cached
   target; component ids independent of set iteration order; tables created before engine build matched at build,
-  later ones on creation; the `World` contracts of the API sketch; engine build with empty sets; engine build fails,
-  naming the component and the system, when a system uses a component whose descriptor is absent from the set; group
-  order; an unknown key gives an empty group; re-entrant `tick`; `tick` with a negative, NaN or infinite delta throws
+  later ones on creation; the `World` contracts of the API sketch (`has` with a non-component class included);
+  `newInstance()` returns the field initializers' values and `world.add` of it stores them; engine build with empty
+  sets; engine build fails, naming the component and the system, when a system uses a component whose descriptor is
+  absent from the set; group order; an unknown key gives an empty group; re-entrant `tick`; `tick` with a negative, NaN or infinite delta throws
   IAE; a throwing system stops the tick, the throwable propagates unchanged and the next tick runs normally.
 - **End-to-end** (`ecs-tests`): exact results of `move` and `forget` over several tables; `@Read` values are not
   written back; `@EntityId` matches the created handles; ordering across hosts; the inject behaviours of §9 (factories
@@ -357,7 +376,7 @@ later is a rename.
   NullAway and `-Xlint:all -Werror` included, on hand-written and generated code, which proves the reactor
   `ecs-processor` resolves on `annotationProcessorPaths`. If it cannot, that is a structural blocker raised at once.
 - Every check of the processor has its compile-error test; every test of the section above passes.
-- The open point on component restrictions is settled at the milestone's gate, and the vision and record amended,
+- The open point on component restrictions is settled at the Phase 2 milestones gate, and the vision and record amended,
   before implementation.
 - The spike's outcome is recorded: [flyweight-components](../decisions/flyweight-components.md) gets the numbers and
   its final status (or a new record superseding it), [DECISIONS.md](../DECISIONS.md) and vision §10.1 state the
@@ -434,7 +453,8 @@ Milestones 4–13 (several hard-code flyweight shapes) are revised before their 
   quarter of the targets dead; the baselines read the same entities column and call `isAlive` through the same `World`
   instance. Threshold ≥ 0.95.
 - **`GroupOverheadBenchmark`**: 64 `move`-shaped systems (8 hosts × 8) over 100 entities, plus 15 empty matching
-  tables left by churn; the baseline calls 64 hand-written loop classes through one abstract method. Threshold ≥ 0.90.
+  tables left by churn; the baseline calls 64 hand-written loop classes through one abstract method, each walking the
+  same 16 tables (15 of them empty), so the ratio includes skipping empty tables. Threshold ≥ 0.90.
 - **`WorldChurnBenchmark`**: between ticks, 100k entities; per operation, destroy one entity, create one, two
   `world.add`. One method, `generic`; no ratio (no hand-written equivalent): throughput reported.
 

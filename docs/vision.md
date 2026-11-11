@@ -406,14 +406,16 @@ generated system class as a grouped one.
 
 ### 4.2 Engine build
 
-`World` and `Engine` are `@Singleton` beans of the `ecs` runtime with `@Inject` constructors (the implementation
-classes `@ExposeAs` their interfaces). `World` depends only on the set of component descriptors and `EngineConfig`:
-building it assigns each component an `int` id, in a deterministic order (by binary name), and builds the layouts,
-the stores and the empty-table root. Hosts may inject `World` directly. `Engine` depends on `World`, the set of
-`SystemContribution`s and `EngineConfig`; hosts that need it inject `Provider<Engine>`, since it depends on them. Its
-`@PreDestroy` method stops the workers when the injector closes; `Engine.close()` does the same. `EngineConfig` is a
-`@Default` binding that users override with `Injector.builder().bind(...)`, and the two sets have `@Default` empty
-providers, so an application with no systems or no components still builds. Building the engine:
+`World` and `Engine` are `@Singleton` beans of the `ecs` runtime with `@Inject` constructors (the implementation classes
+`@ExposeAs` their interfaces). `World` depends only on the set of component descriptors and `EngineConfig`: building it
+assigns each component an `int` id, in a deterministic order (by binary name), and builds the layouts, the stores and
+the empty-table root. Hosts may inject `World` directly. `Engine` depends on `World`, the sets of `SystemContribution`s,
+phase descriptors and value descriptors, and `EngineConfig`; hosts that need it inject `Provider<Engine>`, since it
+depends on them. Its `@PreDestroy` method stops the workers when the injector closes; `Engine.close()` does the same.
+`EngineConfig` is a `@Default` binding that users override with `Injector.builder().bind(...)`, and the component,
+contribution and value-descriptor sets have `@Default` empty providers, so an application with no systems, components or
+provided values still builds (the phase set needs none: `ecs` always contributes its shipped phases). Building the
+engine:
 
 1. merges the phase and value descriptors, rejecting phase cycles and checking value types; each value's slot is a
    field of its descriptor, a `@Singleton` bean created by inject during engine build (section 7.19);

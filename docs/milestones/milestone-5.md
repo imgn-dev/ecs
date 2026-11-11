@@ -19,7 +19,8 @@
   rejected at record time with `IllegalArgumentException`.
 - **Skipping**: a deactivated system is skipped by one boolean read per system per tick; the schedule is not rebuilt;
   an interval system's accumulator does not grow while it is inactive (vision §7.1,
-  [system-kinds](../decisions/system-kinds.md)).
+  [system-kinds](../decisions/system-kinds.md)). A flush point belongs to the schedule, not to the system (Milestone 4):
+  buffers recorded before an inactive `@Flush` system are applied there all the same.
 - **`@Standalone`** systems: outside any group, same generated system class, same parameters and kinds; processor
   checks (vision §3.2, §7.1, [standalone-systems](../decisions/standalone-systems.md)). Standalone systems are indexed
   for handles but belong to no group's order or graph; they are never ordering targets.
@@ -29,8 +30,9 @@
 - **A system's own tick**, `handle.tick(delta)`: a tick with a group of one system, for standalone and grouped systems,
   applying its commands at its end, with the group tick's failure semantics, frozen structure (structural `World`
   calls and the immediate structural store operations throw), delta, re-entrancy and open-cursor checks (vision §4.3,
-  §7.1). The checks of `SystemGroup.tick` come first, in its order (delta, then tick running, then open cursor); an
-  inactive system then makes the call return without effect.
+  §7.1). This milestone fixes the order of the checks, the same for `SystemGroup.tick` and `handle.tick`: delta
+  (`IllegalArgumentException`), then tick running, then open cursor (`IllegalStateException`); after them, an inactive
+  system makes `handle.tick` return without effect.
 - **`engine.systems(Standalone.class)`** throws `IllegalArgumentException` (vision §7.1).
 
 ## Non-goals
@@ -228,6 +230,9 @@ Processor tests (gaia-processing-testing), one compile-error test per check:
 - An ordering constraint whose `method` names a standalone system, in the same class and in another class, read from
   sources and from class files.
 - A standalone method and a grouped method with the same name in one class; two `@Standalone` overloads.
+- A host-level `@Before`/`@After` naming a class whose systems in the constraining system's group and phase are all
+  standalone (Milestone 4's "no system in the same group and phase" error), from sources and class files; one naming a
+  class with both grouped and standalone systems compiles and orders only the grouped ones.
 - A host whose only systems are `@Standalone` is discovered and gets a contribution.
 - Standalone per-entity, no-entity and interval systems generate warning-free classes identical in shape to grouped
   ones; every generated system class passes its host to `super(info, host)`.
@@ -236,7 +241,9 @@ Runtime unit tests (`ecs`): handle views (cast check against the entry, `equals`
 preallocated `Optional`); host handle state over its systems; the in-tick flag guarding `activate`/`deactivate`;
 activation operations in a command buffer applied in record order, including activate then deactivate of the same
 target in one buffer, and `commands.activate`/`deactivate` of a `HostHandle`; a handle of another engine rejected at
-record time; the order of `handle.tick`'s checks (a bad delta throws `IllegalArgumentException` even while inactive).
+record time; the order of the checks of `handle.tick` and of `SystemGroup.tick` (a bad delta inside a tick throws
+`IllegalArgumentException`, a bad delta with a cursor open likewise; `handle.tick` with a bad delta throws it even
+while inactive).
 
 End-to-end tests (`ecs-tests`):
 
@@ -244,13 +251,14 @@ End-to-end tests (`ecs-tests`):
   application-wide one for a `@Singleton` host and the instance injected elsewhere, and the subclass instance when an
   `Injector.builder()` override binds one; `group()` is the group or empty; unknown host or method throws
   `IllegalArgumentException`; `hasSystem` answers without throwing; a lookup with a class that is not the system's host
-  throws; `SystemGroup.host` with a class that has no system in that group throws; lookups from a system during a tick
-  succeed.
+  throws `IllegalArgumentException`; `SystemGroup.host` with a class that has no system in that group throws; lookups
+  from a system during a tick succeed.
 - Between ticks, `deactivate` takes effect on the next tick; `activate` likewise, also while a cursor opened between
   ticks is open; `HostHandle` toggles every system of the host in its group, in every phase, and none in other groups.
 - During a tick, a handle's `activate`/`deactivate` throws `IllegalStateException`, from a system and from a system's
   own tick; `commands.deactivate` of a later system of the same tick lets it run (applied at the end), and a `@Flush`
-  between them stops it; `commands.activate` of a system of another group and of a standalone system applies at the
+  between them stops it; a deactivated `@Flush` system still applies the commands recorded before it, so later systems
+  of the tick see them; `commands.activate` of a system of another group and of a standalone system applies at the
   flush; a system that throws after recording activation operations: they are discarded with its buffer;
   `world.commands().deactivate(handle)` with a cursor open applies at the last close.
 - An interval system deactivated for several ticks resumes with the accumulator it had; its own tick and its group's
@@ -260,7 +268,12 @@ End-to-end tests (`ecs-tests`):
   `IllegalStateException` inside another tick (a system ticking a handle) and while a query cursor opened between
   ticks is open; structural `World` calls and immediate structural store operations from the ticked system throw; a
   throwing system discards its buffer, resets the in-tick state and rethrows, and the next tick runs normally.
-- Separate compilation: a constraint whose target was recompiled as `@Standalone` fails engine build naming both.
+- Separate compilation: a constraint whose target was recompiled as `@Standalone` fails engine build naming both; a
+  host-level constraint whose target host was recompiled with only standalone systems fails engine build with
+  Milestone 4's "no system in the group and phase" message.
+- Activation never changes the defined order: a group of interleaved hosts (constraints and tie-break mixed) ticked
+  many times with a random subset of systems inactive on each tick (fixed seed) records the remaining systems in the
+  defined order.
 - `engine.systems(Standalone.class)` throws `IllegalArgumentException`.
 
 ## Acceptance criteria
@@ -268,8 +281,8 @@ End-to-end tests (`ecs-tests`):
 ### Functional
 
 - Every test above passes in `./mvnw verify`; generated code compiles warning-free under the parent's flags.
-- Activation never changes the defined order: a group ticked with any subset of systems inactive runs the remaining
-  systems in the defined order.
+- Activation never changes the defined order, as tested: a group ticked with any subset of systems inactive runs the
+  remaining systems in the defined order.
 
 ### Performance
 
@@ -288,8 +301,9 @@ Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `l
   `commands.activate` per tick, applied at the flush. Throughput reported, no ratio: a toggle between ticks is a flag
   store behind the in-tick check, and the recorded form is gated by the tick benchmarks it runs in; `gc.alloc.rate.norm`
   < 0.01 B/op.
-- The runner's `active` read must not regress Milestone 1's `GroupOverheadBenchmark` (≥ 0.90) nor Milestone 4's
-  `PhasedGroupBenchmark` (≥ 0.95): both keep their gates, rerun in this milestone.
+- The runner's `active` read: Milestone 1's `GroupOverheadBenchmark` (≥ 0.90), Milestone 4's `NoEntitySystemBenchmark`
+  (64 no-entity systems, the most sensitive to one more load and branch per system, ≥ 0.90) and Milestone 4's
+  `PhasedGroupBenchmark` (≥ 0.95) are rerun in this milestone and keep their gates.
 - `gc.alloc.rate.norm` < 0.01 B/op for every tick benchmark in steady state.
 - The exact zero-allocation test in `ecs-tests` is extended: over N iterations of a loop that toggles handles and
   host handles between ticks, ticks groups whose systems toggle handles and host handles through `Commands`, and ticks

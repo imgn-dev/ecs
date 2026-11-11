@@ -1,9 +1,10 @@
 # Progress
 
-**Phase 2 – Milestones, step 1: drafting the milestone documents in `docs/milestones/`.** Phase 1 (vision) approved
+**Phase 2 – Milestones, step 2: per-milestone reviews** (batches of at most 5 agents; findings in
+`docs/reviews/milestone-N-review-1.md`). Phase 1 (vision) approved
 by the owner; the project skeleton (POMs, Maven wrapper, license) builds with `./mvnw verify`.
 
-- Milestones: [index](milestones/index.md) (13 milestones, drafts in progress)
+- Milestones: [index](milestones/index.md) (13 drafts)
 - Vision: [vision.md](vision.md); points for the owner: [§10](vision.md#10-points-for-the-vision-gate)
 - Decisions: [DECISIONS.md](DECISIONS.md)
 - Reviews: [round 1](reviews/vision-review-1.md), [round 2](reviews/vision-review-2.md), [round

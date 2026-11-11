@@ -1,7 +1,8 @@
 # Progress
 
-**Phase 2 – Milestones, step 2: per-milestone reviews done (round 1), all findings revised; cross-milestone follow-ups
-being applied; next: step 3, the audit of the full set.** Reviews: `docs/reviews/milestone-N-review-1.md`. Phase 1
+**Phase 2 – Milestones, round 3:** round 1 (13 reviews, audit: 10 majors) and round 2 (13 reviews, audit: 2 majors)
+are revised; round 3 re-reviews Milestones 2, 7, 8 and 11 (changed for the round-2 audit's majors), then a third
+audit. Reviews: `docs/reviews/`. Phase 1
 (vision) approved by the owner; the project skeleton (POMs, Maven wrapper, license) builds with `./mvnw verify`.
 
 - Milestones: [index](milestones/index.md) (13 drafts)

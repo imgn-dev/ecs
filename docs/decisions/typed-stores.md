@@ -37,4 +37,4 @@ Monomorphic call sites at every use, no per-entity type resolution, and a readab
 
 - Adding a component during a tick reads `positions.add(commands, entity, value)`, not `commands.add(entity, value)`.
 - Writing the current entity's component through a store while it is also a writable parameter is overwritten by the
-  write-back; documented, and the processor warns about that combination.
+  write-back; documented, and the processor emits a note about that combination.

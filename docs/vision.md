@@ -414,8 +414,8 @@ the stores and the empty-table root. Hosts may inject `World` directly. `Engine`
 `@Default` binding that users override with `Injector.builder().bind(...)`, and the two sets have `@Default` empty
 providers, so an application with no systems or no components still builds. Building the engine:
 
-1. merges the phase and value descriptors, rejecting phase cycles and checking value types; creates one slot per
-   value (section 7.19);
+1. merges the phase and value descriptors, rejecting phase cycles and checking value types; each value's slot is a
+   field of its descriptor, a `@Singleton` bean created by inject during engine build (section 7.19);
 2. calls each contribution's factory method, given the component ids and the value slots, to create the system and
    observer instances;
 3. indexes every system by host class and method name, for handles (section 7.1); checks one provider per value and
@@ -641,7 +641,8 @@ The rule: while anything iterates, the world's structure is frozen, and structur
 - **Values.** Writing component values (`positions.write(entity, position)`) is not structural and is immediate; it
   counts as write access for scheduling. In a system, writing the current entity's component through a store while
   the same component is a writable parameter is overwritten by the parameter's write-back; that is documented, and
-  the processor warns when a system has both a writable `C` parameter and a writable `Store<C>`.
+  the processor emits a note (never a warning, which would fail builds under `-Werror`) when a system has both a
+  writable `C` parameter and a writable `Store<C>`.
 
 ### 7.4 Aspect definitions for entity filtering
 
@@ -839,11 +840,12 @@ at engine build.
 
 **The defined order** is a topological sort of the group's constraint edges (explicit, phase and provider constraints)
 that, among the systems ready to run next, always picks the lowest (host binary name, declaration index); the graph's
-barrier nodes (section 7.11) carry no key and are released as soon as they are ready. Declaration order and class names
-are only this tie-break, so systems of different classes can interleave when constraints say so. There are no numeric
-priorities: numbers chosen independently in separately built modules collide and drift. A cycle is a compile error
-within one compilation and an engine-build error across modules, naming the cycle. Section 7.11 explains how parallel
-execution keeps the order's semantics.
+phase entry and exit nodes (section 7.11) carry no key and are released as soon as they are ready; a `@Flush` system is
+sorted by its own key like any system, and its barrier edges follow from the resulting order. Declaration order and
+class names are only this tie-break, so systems of different classes can interleave when constraints say so. There are
+no numeric priorities: numbers chosen independently in separately built modules collide and drift. A cycle is a compile
+error within one compilation and an engine-build error across modules, naming the cycle. Section 7.11 explains how
+parallel execution keeps the order's semantics.
 
 ### 7.10 Entity relationships
 
@@ -1110,7 +1112,8 @@ declaration, a provider and a consumer.
 - **Initial value.** Until the first provision, the slot holds the type's default (`0`, `false`, `null`). A
   reference-typed parameter is non-null unless declared `@Nullable`, so a non-`@Nullable` consumer that runs before
   the first provision throws `IllegalStateException` (one check per run, not per entity).
-- **Storage.** The engine owns one slot per value, created at engine build (section 4.2): `FloatValue`, `IntValue` and
+- **Storage.** One slot per value, held by the value's descriptor (a `@Singleton` bean) and created at engine build
+  (section 4.2): `FloatValue`, `IntValue` and
   the other primitive kinds, or `ObjectValue<T>`, all final classes of `be.imgn.ecs.spi`. Generated systems receive
   their slots at construction, so a provision is one field store and a read one field load, monomorphic and without
   boxing; no `Provider<Float>` or other wrapper is involved. A reference value is stored as is, not copied.

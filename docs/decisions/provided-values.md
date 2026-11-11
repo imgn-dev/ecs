@@ -35,9 +35,9 @@ parameter with the same annotation, without boxing (no `Provider<Float>`). The d
 - The slot holds the type's default until the first provision; a non-`@Nullable` reference consumer running before it
   throws `IllegalStateException` (one check per run). A provider may return `@Nullable T`; every consumer must
   then be `@Nullable`, checked at engine build.
-- The engine owns the slots, created at engine build; they are final classes of `be.imgn.ecs.spi`: `FloatValue`,
-  `IntValue` and the other primitive kinds, and `ObjectValue<T>`. Generated systems receive them at construction; a
-  provision is a field store, a read a field load.
+- Each value's descriptor (a `@Singleton` bean) holds its slot, created at engine build; they are final classes of
+  `be.imgn.ecs.spi`: `FloatValue`, `IntValue` and the other primitive kinds, and `ObjectValue<T>`. Generated systems
+  receive them at construction; a provision is a field store, a read a field load.
 - Values are transient: they persist until the next provision, and are not change-tracked, observed or serialized.
 
 ## Reasons

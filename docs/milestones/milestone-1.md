@@ -13,7 +13,9 @@ the component-model spike of vision §10.1, which decides how components are wri
    `-Xlint:-processing` and processor paths appended, the component-only `VisibilityModifier` suppression (if flyweights
    win), reactor `ecs-processor` on `annotationProcessorPaths` verified.
 3. **`@Component` descriptors** (§3.2, §4.1): one column per instance field, for all eight primitive types, enums and
-   other references; static `load`/`store`; default values from `new C()`; `@IntoSet` contribution.
+   other references; static `load`/`store`; default values from `new C()`; `@IntoSet` contribution. Two restrictions
+   go beyond §3.2 (no field of a parameterized type with non-wildcard arguments, no superclass other than `Object`):
+   see the open point below.
 4. **Storage** (§6, [entity-handles](../decisions/entity-handles.md)): archetype SoA tables, dense rows with
    swap-remove, entity records, handles with a 32-bit index and a 31-bit generation, index recycling and retiring,
    cached table transitions, matching of tables against systems with bit sets.
@@ -44,11 +46,12 @@ the component-model spike of vision §10.1, which decides how components are wri
   lifecycle, retention checks: Milestone 4. Until then a system needs at least one component parameter.
 - `SystemHandle<H>`, `engine.system`, `@Standalone`: Milestone 5. Provided values: Milestone 6. Change detection and
   the stamping loop variant: Milestone 7 (the spike measures stamping by hand only). Observers: Milestone 8.
-- `@EntityRef`, `ChildOf` and `ecs-processor` on the processor path of `ecs` itself: Milestone 9. Templates:
-  Milestone 10.
+- `ecs-processor` on the processor path of `ecs` itself: Milestone 4. `@EntityRef` and `ChildOf`: Milestone 9.
+  Templates: Milestone 10.
 - Worker threads, `Engine.close()` and `@PreDestroy`, access declarations: Milestone 11; the `parallel` element of
   `@GroupingAnnotation` is declared in Milestone 4 and read in Milestone 11. Codecs and `@Component(serialized)`:
-  Milestone 12. Layout hashes, `EngineConfig` filters, `ecs-testing`: Milestone 13.
+  Milestone 12. Layout hashes, conditions copied onto contributions, `EngineConfig` filters, `ecs-testing`:
+  Milestone 13.
 
 ## Modules
 
@@ -110,6 +113,7 @@ public abstract class ComponentDescriptor {
     protected ComponentDescriptor(Class<?> type, ColumnKind... columns);
     public abstract Object newInstance();                               // defaults: new C()
     public abstract void copyIn(Object value, Table table, int row);    // World.add; checked cast inside
+    public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
 }
 public enum ColumnKind { BOOLEAN, BYTE, SHORT, CHAR, INT, LONG, FLOAT, DOUBLE, REFERENCE }
 public final class Table {
@@ -118,14 +122,37 @@ public final class Table {
     public float[] floats(int column); /* ints, longs, doubles, booleans, bytes, shorts, chars */
     public Object[] references(int column);        // the typed array (String[], Layer[]); generated code casts it
 }
+public final class SystemInfo {                     // immutable class, not a record: later milestones extend it
+    public SystemInfo(String host, String method, int declarationIndex, String group, String... components);
+}                                                   // binary names throughout; Milestone 2 adds the @Flush flag
 public abstract class GeneratedSystem {
-    protected GeneratedSystem(SystemInfo info);     // host and method name, declaration index, group, required ids
-    protected Table[] tables; protected int tableCount;
+    protected GeneratedSystem(SystemInfo info);     // Milestone 5: (SystemInfo info, Object host), plus host()
+    protected Table[] tables; protected int tableCount;  // read by run()
+    public final void addTable(Table table);        // engine only: appends a matched table, growing the array
     public abstract void run(float delta);
 }
-public abstract class SystemContribution { public abstract GeneratedSystem[] create(EngineContext context); }
-public interface EngineContext { int componentId(String binaryName); World world(); }
+public abstract class SystemContribution {          // Milestone 6 adds values()
+    public abstract GeneratedSystem[] create(EngineContext context);
+}
+public interface EngineContext { int componentId(String binaryName); World world(); }  // Milestone 6: value(String)
 ```
+
+The runtime creates every reference column through `newReferenceColumn`, so its runtime type is the field's type and
+the cast in generated code holds; growth with `Arrays.copyOf` keeps that type.
+
+**Open point for the milestone's gate.** Two component restrictions go beyond vision §3.2, which allows any reference
+field type and says nothing of superclasses; the vision and [flyweight-components](../decisions/flyweight-components.md)
+are amended with the outcome before implementation.
+
+- *A field of a parameterized type with non-wildcard arguments* (`List<Item> items`). Its column would be a generic
+  array, which generated code can create and load only through an unchecked conversion, which §10.5 forbids.
+  Proposed: a compile error suggesting a wildcard field (`List<?>`) or a non-generic type
+  (`final class Items extends ArrayList<Item>`). Alternative: accept it with an unchecked suppression in generated
+  code, contradicting §10.5.
+- *A superclass other than `Object`.* Inherited fields may be inaccessible from the descriptor's package, and the
+  column layout would depend on another class, possibly from another compilation. Proposed: a compile error.
+  Alternative: accept a superclass whose instance fields all meet the field rules and are accessible from the
+  component's package, with its fields as leading columns.
 
 `World`, `Engine` and `SystemGroup` are plain interfaces; nothing requires sealing them. (Sealed types whose
 implementations sit in an internal package are fine: `ecs` is compiled as a named module, and the JVM accepts public
@@ -133,7 +160,8 @@ permitted subclasses in another package of the same run-time module, the unnamed
 
 **Generated:** `$C$$Component` (public final, extends `ComponentDescriptor`, `@IntoSet`, `@Inject` constructor,
 static `load(C, columns..., row)` and `store(C, columns..., row)`; `store` compares a reference before writing it);
-`$Host$$method$$System` (final, the loop of §4.3 without stamps, flyweights as final fields); `$Host$$Systems`
+`$Host$$method$$System` (final, the loop of §4.3 without stamps, flyweights as final fields, column arrays fetched
+once per table, never per entity); `$Host$$Systems`
 (public final, `@IntoSet(SystemContribution.class)`, `@Inject` constructor taking the host).
 
 ## Usage examples
@@ -154,6 +182,9 @@ public final class Sprite {
     public int frame;
     public boolean visible = true;
 }
+
+@Component
+public final class Target { public long entity; }   // another entity's handle; 0L for none
 ```
 
 A user group (the shipped lifecycle arrives in Milestone 4) and per-entity systems:
@@ -248,20 +279,26 @@ defaults after contributions, so a `@Default` empty set loses to any `@IntoSet`)
 inject-processor 0.1.1 has `PlanStage` default factories and depends on gaia-processing 0.1.2, the same version as
 `ecs-processor`; inject-maven-plugin 0.1.1 has `register-factories`.
 
-**Missing.** None blocking. gaia-core 0.1.2 has no primitive-keyed map; table transitions and the class-to-id lookup
-need an allocation-free `int`-to-`int` map, written in `be.imgn.ecs.internal` (open addressing). Primitive maps would
-serve other projects too: a candidate for `be.imgn.gaia.core.collect`, not a prerequisite.
+**Missing.** None blocking. gaia-core 0.1.2 has no primitive-keyed map; table transitions need an allocation-free
+`int`-to-`int` map, written in `be.imgn.ecs.internal` (open addressing). The class-to-id lookup uses a `ClassValue`
+per `World`, allocation-free once computed. Primitive maps would serve other projects too: a candidate for
+`be.imgn.gaia.core.collect`, not a prerequisite.
 
 ## Test requirements
 
-- **Spike:** each shape checked against the idiomatic loop for identical results on a small world before measuring.
+- **Spike:** each shape checked against the idiomatic loop for identical results on a small world before measuring,
+  W3's stamp columns included.
 - **Processor** (`ecs-processor`, gaia-processing-testing, annotations declared in test sources): generated sources
   for each column kind, for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a static nested host;
-  every generated source compiles under `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with
+  `store` compares a reference before writing it (assertion on the generated source); every generated source compiles
+  under `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with
   message and line, for each check: `@Component` on an interface, enum, annotation or record; an abstract, inner,
-  local or generic class; no accessible no-argument constructor; a superclass other than `Object`; no instance field
+  local or generic class; a component class not accessible from the top level of its package (a `private` nested
+  class); no accessible no-argument constructor; a superclass other than `Object`; no instance field
   (until tags); a private or final instance field; a field whose type is a type variable or a parameterized type with
-  non-wildcard arguments (its column could not be created without an unchecked conversion); a parameter that is not
+  non-wildcard arguments (its column could not be created without an unchecked conversion); a field whose type is not
+  accessible from the descriptor (a `private` member type); at a system, a field type of a component parameter not
+  accessible from the host's package (a package-private enum of another package); a parameter that is not
   a component, `World`, `@Delta float` or `@EntityId long`; a primitive without `@Delta`/`@EntityId`; `@Delta` on a
   non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`; `@Read` on a non-component; a `@Nullable`
   component (until Milestone 3); one component or `World` twice; no component parameter; a static, private, abstract
@@ -270,22 +307,26 @@ serve other projects too: a candidate for `be.imgn.gaia.core.collect`, not a pre
   component from another compilation whose descriptor is missing (not compiled with `ecs-processor`).
 - **Runtime unit tests** (`ecs`): handle packing; `0L` never issued; recycling; an index retired at generation
   2^31 − 1 (set through a package-private hook); stale handles rejected; swap-remove updates the moved entity's record
-  and nulls the vacated reference cells; growth doubles and keeps capacity; a repeated transition reuses the cached
+  and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the field's array
+  type after creation and growth; a repeated transition reuses the cached
   target; component ids independent of set iteration order; tables created before engine build matched at build,
-  later ones on creation; the `World` contracts of the API sketch; engine build with empty sets; group order; an
-  unknown key gives an empty group; re-entrant `tick`; a throwing system stops the tick, the throwable propagates
-  unchanged and the next tick runs normally.
+  later ones on creation; the `World` contracts of the API sketch; engine build with empty sets; engine build fails,
+  naming the component and the system, when a system uses a component whose descriptor is absent from the set; group
+  order; an unknown key gives an empty group; re-entrant `tick`; `tick` with a negative, NaN or infinite delta throws
+  IAE; a throwing system stops the tick, the throwable propagates unchanged and the next tick runs normally.
 - **End-to-end** (`ecs-tests`): exact results of `move` and `forget` over several tables; `@Read` values are not
   written back; `@EntityId` matches the created handles; ordering across hosts; the inject behaviours of §9 (factories
   for generated classes, a default factory for a host only a generated contribution depends on, `@Default` empty sets
   beside contributions), a `@Singleton` host shared with application code, `World` injected into a host,
-  `Provider<Engine>` in a host; the interception compile error with a real inject intercepting annotation, through
+  `Provider<Engine>` in a host; a host dependency replaced through an `Injector.builder()` override (§7.17), the
+  system seeing the replacement; the interception compile error with a real inject intercepting annotation, through
   `TestCompiler` with both processors.
 - **`ZeroAllocationTest`** (`ecs-tests`): reads `com.sun.management.ThreadMXBean.getCurrentThreadAllocatedBytes()`;
-  first asserts that two consecutive readings differ by 0; builds 10,000 entities over at least four tables and a group
-  of `move` and `forget`; warms up with 20,000 iterations of tick plus between-tick churn (destroy 100 entities,
-  create 100 with recycled indices, `world.add` and `world.remove` on existing transitions); then expects exactly 0
-  bytes over 2,000 further iterations. Later milestones extend this test.
+  fails (never passes vacuously) unless `isThreadAllocatedMemorySupported()` and `isThreadAllocatedMemoryEnabled()`
+  are both true; asserts that two consecutive readings differ by 0; builds 10,000 entities over at least four
+  tables and a group of `move` and `forget`; warms up with 20,000 iterations of tick plus between-tick churn
+  (destroy 100 entities, create 100 with recycled indices, `world.add` and `world.remove` on existing transitions);
+  then expects exactly 0 bytes over 2,000 further iterations. Later milestones extend this test.
 - **JMH smoke test** (`ecs-benchmarks`): a JUnit test running every benchmark through JMH's `Runner` with 0 forks, one
   100 ms iteration and the smallest entity count, failing on any benchmark error; part of `./mvnw verify`.
 
@@ -297,25 +338,32 @@ serve other projects too: a candidate for `be.imgn.gaia.core.collect`, not a pre
   NullAway and `-Xlint:all -Werror` included, on hand-written and generated code, which proves the reactor
   `ecs-processor` resolves on `annotationProcessorPaths`. If it cannot, that is a structural blocker raised at once.
 - Every check of the processor has its compile-error test; every test of the section above passes.
+- The open point on component restrictions is settled at the milestone's gate, and the vision and record amended,
+  before implementation.
 - The spike's outcome is recorded: [flyweight-components](../decisions/flyweight-components.md) gets the numbers and
   its final status (or a new record superseding it), [DECISIONS.md](../DECISIONS.md) and vision §10.1 state the
   result, and [build-overrides](../decisions/build-overrides.md) states whether the suppression is active.
 
 ### Performance
 
-**Harness rules** for every milestone: each benchmark class has `library`, `flyweightBaseline` and
-`idiomaticBaseline` methods over the same workload; throughput mode, one operation = one tick; `@Fork(3)` with
-`-Xms2g -Xmx2g -XX:+AlwaysPreTouch`, 5 warm-up and 5 measurement iterations of 1 s, fixed in the class; JDK 25, G1.
-Baselines use arrays of the same lengths and element types; the flyweight baseline reproduces §4.3 exactly
-(flyweight fields, static load/store helpers, a monomorphic host call), the idiomatic one indexes the arrays directly.
-A ratio is mean score / mean score; when it misses its threshold by less than the two scores' combined error, the
-benchmark is rerun once and the rerun decides. Every library benchmark has `gc.alloc.rate.norm` < 0.01 B/op under
-`-prof gc`. Results are reported with JVM, CPU, core count and OS.
+**Harness rules** for every milestone: each benchmark class has `library`, `flyweightBaseline` and `idiomaticBaseline`
+methods over the same workload, except benchmarks with no hand-written equivalent (such as `WorldChurnBenchmark`), whose
+methods and ratios are stated with them, and the spike (`flyweight`, `accessor`, `idiomatic`); throughput mode, one
+operation = one tick; `@Fork(3)` with `-Xms2g -Xmx2g -XX:+AlwaysPreTouch`, 5 warm-up and 5 measurement iterations of 1
+s, fixed in the class; JDK 25, G1. Baselines use arrays of the same lengths and element types; the flyweight baseline
+reproduces §4.3 exactly (flyweight fields, static load/store helpers, a monomorphic host call), the idiomatic one
+indexes the arrays directly. A ratio is mean score / mean score. Its relative error is √((e₁/s₁)² +
+(e₂/s₂)²), where s is a score and e its JMH error (the half-width of JMH's 99.9 % confidence interval); a weighted
+geometric mean of ratios has the relative error √(Σ (wᵢ·εᵢ)²) over the ratios' relative errors εᵢ and
+weights wᵢ. When a ratio misses its threshold by less than its error, the benchmark is rerun once and the rerun
+decides. Every library benchmark has `gc.alloc.rate.norm` < 0.01 B/op under `-prof gc`. Thresholds gate on the aarch64
+development machine; results from other machines are reported without a gate. Results are reported with JVM, CPU, core
+count and OS.
 
 **Spike** (`spike.ComponentModelSpike`, methods `flyweight`, `accessor`, `idiomatic`). The accessor shape: the
 component is an interface (`float x(); void x(float x);`), implemented by a final cursor class holding the column
 arrays and a `row` field, set per table and per row before the host call. Workloads, each at 10k, 100k and 1M entities
-in one table:
+in total, in one table except W3:
 
 - **W1 small, all fields**: `move(Position, @Read Velocity, @Delta float)`, two `float` fields each: the common case.
 - **W2 wide, one field**: `@Read Wide` (16 `float` fields) of which one is read, writing a one-field component: the
@@ -331,12 +379,14 @@ cannot devirtualize the accessor calls without a type guard; W3 also passes two 
 sites.
 
 **Decision rule** (the owner's criterion: the more performant model, with no margin for either). For each machine and
-each of the 12 cells, r = accessor score / flyweight score, with a 99 % confidence interval from the two JMH errors. A
-shape with `gc.alloc.rate.norm` ≥ 0.01 B/op in any cell is fixed or, failing that, disqualified. The workloads are
+each of the 12 cells, r = accessor score / flyweight score, with its interval from the harness rules' error. A
+shape with `gc.alloc.rate.norm` ≥ 0.01 B/op in any cell is fixed or, failing that, disqualified; if both are
+disqualified, the numbers go to the owner at a gate. The workloads are
 weighted by how common their shape is in a game loop: W1 0.4, W3 0.2, W4 0.2, W2 0.2 (wide components read partially are
 discouraged by vision §7.2, so W2 alone cannot decide), the three sizes of a workload sharing its weight equally. G =
 weighted geometric mean of the 12 ratios, with its interval propagated from the cells'. On that machine, accessors win
-if G's interval lies above 1, flyweights win if it lies below 1, and anything else is inconclusive. Two machines are
+if G's interval lies above 1, flyweights win if it lies below 1, and anything else is inconclusive; so is a result
+where the W1 cells (the common case) favour the shape that loses G, beyond their intervals. Two machines are
 measured: the aarch64 development machine and an x86-64 machine with AVX2 or wider, where vectorization favours
 accessors most; each result states JVM, CPU, core count, OS and any virtualization layer. If both give the same winner,
 it is adopted. If they differ, a result is inconclusive, or no x86-64 machine is available (the record then says that
@@ -351,10 +401,13 @@ records and Milestones 1–3 are revised, and the work stops at a gate before an
   components). Threshold ≥ 0.90.
 - **`FieldKindsBenchmark`**: `MIXED`, one field of each primitive type, an enum and a `String`, numbers updated and
   references unchanged; `WIDE`, workload W2; 100k / 1M. Threshold ≥ 0.95.
+- **`EntityIdBenchmark`**: `forget` (`Target`, `@EntityId long`, `World`) over 100k / 1M entities in one table, a
+  quarter of the targets dead; the baselines read the same entities column and call `isAlive` through the same `World`
+  instance. Threshold ≥ 0.95.
 - **`GroupOverheadBenchmark`**: 64 `move`-shaped systems (8 hosts × 8) over 100 entities, plus 15 empty matching
   tables left by churn; the baseline calls 64 hand-written loop classes through one abstract method. Threshold ≥ 0.90.
 - **`WorldChurnBenchmark`**: between ticks, 100k entities; per operation, destroy one entity, create one, two
-  `world.add`. No ratio (no hand-written equivalent): throughput reported.
+  `world.add`. One method, `generic`; no ratio (no hand-written equivalent): throughput reported.
 
 Engine build and injector creation are setup (§8.6): no throughput criterion; their time for the `ecs-tests` fixture
 is reported. The exact zero-allocation criterion is `ZeroAllocationTest` above.

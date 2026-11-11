@@ -27,7 +27,9 @@ outside `tick` (query cursors). Applying buffers happens inside `tick`, so it mu
   code.
 - `commands.create()` returns a provisional handle (bit 63 set, buffer id, sequence), unique across the flush's
   buffers. At the flush, provisional handles in `@EntityRef` columns of recorded values are remapped to the real
-  handles, created in buffer order. `Store`/`World` reject provisional handles.
+  handles, created in buffer order. A provisional handle is accepted at the flush only in a buffer applied after the
+  one that created it, or later in that same buffer; any other use throws. `Store`/`World` reject provisional
+  handles.
 - Buffers are applied at the end of the group tick in system order, then record order, worker buffers in chunk order.
   `@Flush` applies everything recorded so far after its system and is a barrier in the schedule.
 - Between ticks, changes are immediate, except while a query cursor is open: then structural calls throw, and

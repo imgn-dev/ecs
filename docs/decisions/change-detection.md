@@ -28,8 +28,9 @@ ticks, without paying for it when nobody asks.
 - A system sees rows stamped after its previous start; on its first run it sees every row as changed and added.
 - Write-back stamps `changed` when bits differ. Stores carry the value they stamp: per-system (and per-worker) store
   instances carry the system's start value; `world.store(...)` stores stamp the current value. Adds stamp both.
-- Wrap-around arithmetic; when 2^30 steps have passed since the last clamp, the next `tick` first clamps stamps and
-  last-start values older than 2^29 steps.
+- Wrap-around arithmetic; when 2^30 steps have passed since the last clamp, the next single-threaded check point (start
+  of a `tick`, of a `world.query` pass, or of a between-ticks round) first clamps stamps and the last-start values of
+  systems, queries and observers older than 2^29 steps.
 - Each table keeps, per tracked component, a latest stamp never lower than any row stamp in it, so `@Changed`
   systems skip untouched tables. Row moves, spawns, snapshot loads, adds and `Store` writes raise it (`max`), the
   clamp covers it, and generated loops raise it once per table (once per chunk for `@Parallel`) from a local flag.

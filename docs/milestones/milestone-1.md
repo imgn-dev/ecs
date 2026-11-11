@@ -126,7 +126,7 @@ public abstract class ComponentDescriptor {
                                                                         // component's first; checked cast inside
     public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
     // Milestone 2 adds newStore(...); Milestone 12 serialized(), serializedFields(), enumConstants(column),
-    // writeColumns and readColumns; Milestone 13 layoutHash(); Milestone 9 a second constructor,
+    // writeColumns, readColumns and fillDefaults; Milestone 13 layoutHash(); Milestone 9 a second constructor,
     // entityRef(column), relationTarget() and onTargetDestroyed()
 }
 public enum ColumnKind { BOOLEAN, BYTE, SHORT, CHAR, INT, LONG, FLOAT, DOUBLE, REFERENCE }
@@ -135,8 +135,9 @@ public final class Table {
     public int column(int componentId);           // first column of the component in this table
     public float[] floats(int column); /* ints, longs, doubles, booleans, bytes, shorts, chars */
     public Object[] references(int column);        // the typed array (String[], Layer[]); generated code casts it
-    // engine only (as addTable): append, swapRemove, moveRow, grow; Milestone 2 adds trim
-}
+    // engine only (as addTable): append, swapRemove, moveRow, grow; Milestone 2 adds trim, Milestone 12 the
+    // truncation its load rollback needs
+}   // Milestone 3 adds columns(); 7 changedStamps, addedStamps, latestStamp and raiseLatestStamp
 public abstract sealed class MemberInfo permits SystemInfo {   // Milestone 8 adds ObserverInfo to the permits
     MemberInfo(String host, String method, int declarationIndex);  // binary names; immutable
     public final String host(); public final String method(); public final int declarationIndex();
@@ -210,6 +211,8 @@ public final class Position { public float x; public float y; }
 @Component
 public final class Velocity { public float dx; public float dy; }
 
+public enum Layer { WORLD, UI }            // a plain enum: the type of an enum column
+
 @Component
 public final class Sprite {
     public Layer layer = Layer.WORLD;       // enum column, default from new Sprite()
@@ -229,7 +232,14 @@ A user group (the shipped lifecycle arrives in Milestone 4) and per-entity syste
 @Target(ElementType.METHOD)
 public @interface Simulation {}
 
-public final class Movement {                // no @Inject constructor: inject's default factory
+public final class Movement {                // the vision's host, reduced to move
+    private final PhysicsSettings settings;  // an application service; used by the vision's friction
+
+    @Inject
+    public Movement(PhysicsSettings settings) {
+        this.settings = settings;
+    }
+
     @Simulation
     void move(Position position, @Read Velocity velocity, @Delta float delta) {
         position.x += velocity.dx * delta;
@@ -237,7 +247,7 @@ public final class Movement {                // no @Inject constructor: inject's
     }
 }
 
-public final class TargetCleanup {
+public final class TargetCleanup {           // no @Inject constructor: inject's default factory
     @Simulation
     void forget(Target target, @EntityId long self, World world) {
         if (target.entity == self || !world.isAlive(target.entity)) {

@@ -11,7 +11,9 @@
   63 is set, and only for components with `@EntityRef` fields. A handle kept from an earlier flush is therefore
   rejected even when the same buffer has since issued as many sequences, and nothing of the round is applied. At the
   flush, every `@EntityRef` column of a recorded value with bit 63 set is mapped to its real handle through Milestone
-  2's mapping (indexed by sequence minus the start of the buffer's range), which cannot fail. Outside buffers
+  2's mapping (indexed by sequence minus the start of the buffer's range), under Milestone 2's resolution rule: one
+  compare against the creating buffer's apply position, `IllegalStateException` when that buffer has not yet
+  applied the create (Milestones 8 and 11 say when that can happen). Outside buffers
   (`world.add`, the immediate `Store.add` between ticks), a provisional handle in an `@EntityRef` field throws
   `IllegalArgumentException`. Flyweight write-backs and `Store.write` do not check it (keeping a provisional handle
   past its flush is invalid, §7.3).
@@ -167,8 +169,9 @@ public final class StoreSupport {                       // Milestones 2 and 7, p
 
 The flush and `world.add` need no generated code for relationships: the flush remaps the columns `entityRef` flags
 and links each applied relationship from the buffer's `relationTarget()` column, applying `onTargetDestroyed` when
-the target is dead; `world.add(entity, value)` copies through `copyIn` (complete) and then checks and links like
-`addRelation`; target destruction reads the policies from the descriptors.
+the target is dead; `world.add(entity, value)` checks the target like `addRelation` (provisional or not alive:
+`IllegalArgumentException`, the world unchanged) before any change, then moves the row, copies through `copyIn`
+(complete) and links; target destruction reads the policies from the descriptors.
 
 Generated: `$C$$Store extends RelationStore<C>` for each relationship component (the other stores of components
 with `@EntityRef` fields get the same reference checks in their `add` methods); descriptors through the second
@@ -226,6 +229,10 @@ public final class Targets {
 A plain reference and a relationship that keeps stale values:
 
 ```java
+// Milestone 1's Target (and Milestone 7's Hunter) keep a plain long on purpose: a handle the runtime never checks,
+// remaps or links, as Milestone 2's stale-provisional test needs; making it @EntityRef later would also make old
+// snapshots unreadable (Milestone 12's type rules)
+
 @Component
 public final class Owner {                  // not a relationship: no index, no policy, remapped at flushes
     @EntityRef
@@ -243,7 +250,7 @@ public final class LastAttacker {           // keeps the dead attacker's handle;
 Other types of the examples and benchmarks:
 
 ```java
-public final class Leader {}                                       // a tag
+@Component public final class Leader {}                            // a tag
 @Component public final class Local { public float x, y; }         // offset from the parent
 @Component public final class Global { public float x, y; }        // world position
 ```
@@ -359,7 +366,8 @@ End-to-end tests (`ecs-tests`):
   unlinked under `NONE`; a recycled target index has no sources; a self-referencing relationship destroyed; the
   order of policy application (relationship components in id order, each list in list order, cascaded sources in
   FIFO worklist order) as seen by observers;
-- adding with a dead target: exception between ticks; at a flush, each policy for a new relationship and for a
+- adding with a dead target: exception between ticks, the world unchanged (no row moved, no value written, no link)
+  for `world.add` and the immediate `Store.add`; at a flush, each policy for a new relationship and for a
   re-targeting add (`REMOVE` removes the existing relationship with its `@OnRemove` event, `NONE` unlinks from the
   old list);
 - a value-less add of a relationship component throws, through `Commands`, a store between ticks and `world.add`;

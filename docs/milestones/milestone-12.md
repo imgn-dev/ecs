@@ -178,7 +178,9 @@ string. Entity references are `long`s.
   `@OnAdd` observers run for the loaded entities before `readSnapshot` returns, with their commands applied as further
   rounds (vision §7.8). An observer that initializes a component (`health.points = max` in `@OnAdd`) thus overwrites
   loaded values; observers that must not do so on load test their own state. If an observer throws, the load and the
-  rounds already applied stay applied, the rest is discarded, and the throwable propagates (vision §4.3).
+  rounds already applied stay applied, the rest is discarded, and the throwable propagates (vision §4.3). A load
+  before engine build (a `World` injected without the engine built yet) fires no observer, like any `World` change
+  before it (Milestone 8 registers observers at engine build).
 - **Templates**: a template is written flattened (a derived template carries all its values) with its tags; reading
   one builds a new immutable template through the same matching and type rules. Entity references in templates are
   written and read as is, and reading applies `with`'s rule (Milestone 10): a relationship target that is not alive
@@ -246,6 +248,7 @@ public final class SaveGame {
 
 // restoring a save exactly (same handles): a new engine, loaded before its first tick, while its world is empty
 try (var injector = Injector.builder().build()) {
+    var engine = injector.getInstance(Engine.class);    // first: observers are registered at engine build
     injector.getInstance(SaveGame.class).load(savePath);
     // ... run this engine's loop
 }
@@ -387,7 +390,8 @@ instantiated by name.
   with a dead reference and loaded as a `@Relation` with `REMOVE` (relationship dropped, entity kept) and with
   `DESTROY_SOURCE` (source destroyed, observers seeing the events of a spawn with a dead target).
 - `@Changed`/`@Added` systems see every loaded row on their next run (the `Textures` example restores `texture`);
-  `@OnCreate`/`@OnAdd` observers fire once per loaded entity, and their commands apply before `readSnapshot` returns.
+  `@OnCreate`/`@OnAdd` observers fire once per loaded entity, and their commands apply before `readSnapshot` returns;
+  a load through a `World` obtained before the engine is built fires none.
 - An `@OnAdd` observer throwing during the load's dispatch: the loaded entities stay, the throwable propagates, and the
   next load works.
 - `readSnapshot`, `writeSnapshot` and `readTemplate` throw `IllegalStateException` during a tick, with an open

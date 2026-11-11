@@ -14,7 +14,8 @@ components through generated typed stores, and use tags. The world's structure i
    later `activate`, `deactivate` and `spawn`) reads that flag first, one compare per call, and throws
    `IllegalStateException` when it is clear. A buffer retained by its host and used by another system, of this group
    or another, or between ticks, is refused before anything is recorded. Milestone 3's `world.commands()` buffer has
-   its flag set while a cursor opened between ticks is open, Milestone 8's observer buffers while their observer runs.
+   its flag set while a cursor opened between ticks is open, Milestone 8's observer buffers while their observer runs,
+   Milestone 11's chunk buffers while their chunk runs; Milestone 11's inert per-participant buffer never.
 2. **Provisional handles** (§7.3): `commands.create()` returns bit 63 set, a 31-bit buffer id and a 32-bit sequence
    number. Sequences never reset; each buffer records the sequence range of the current flush, and a provisional
    handle outside its buffer's range is rejected (IAE), so one kept past its flush is detected. A range opens at the
@@ -24,11 +25,18 @@ components through generated typed stores, and use tags. The world's structure i
    reject provisional handles.
 3. **Applying** (§7.3): at the end of the group tick, buffers in system order (the defined order of Milestone 1), then
    record order; adds are a row move plus one `System.arraycopy` per field column from the buffer, with no per-type
-   code; provisional handles resolved to real handles created in buffer order. Since a buffer records only while its
-   system runs (scope item 1) and every flush or discard closes the ranges it covers, a provisional handle that passes
-   the range check comes from the recording system's own buffer or from one of an earlier system of the same flush,
-   so every handle is resolved when an operation using it is reached: each buffer resolves through a `long[]` indexed
-   by sequence minus the start of its flush range.
+   code; provisional handles resolved to real handles created in buffer order: each buffer resolves through a `long[]`
+   indexed by sequence minus the start of its flush range. **Resolution rule**, for every kind of buffer (systems',
+   Milestone 3's `world.commands()`, observers' in 8, chunks' in 11) and every provisional operand (a target of
+   `destroy` or of a store operation; from Milestone 9 an `@EntityRef` value; Milestone 10's spawns count as creates):
+   at a flush, a provisional handle is accepted only if the buffer that created it has already been applied in this
+   flush, or is the buffer being applied and created it earlier in record order. Each buffer keeps its apply position,
+   the number of its creates applied in the current flush (zero until the flush reaches it, kept across Milestone 8's
+   passes), so the test is one unsigned compare per provisional operand: its sequence offset below that position.
+   Anything else throws `IllegalStateException`, never reading a slot left from an earlier flush. Here systems run in
+   the order their buffers are applied and a buffer records only while its system runs (scope item 1), so a handle
+   that passed the record-time range check always passes; observers (Milestone 8) and chunks and concurrent systems
+   (Milestone 11) run in another order than their buffers apply, and the rule turns a misuse there into an exception.
 4. **`@Flush`** (§7.3, §10.3): everything recorded so far is applied right after the annotated system.
 5. **Frozen structure** (§7.3): `World.create`, `destroy`, both `add`s, `remove`, `store` and `trim` throw
    `IllegalStateException` during a tick, as does any use of a store obtained from `world.store(...)`. The immediate
@@ -45,7 +53,8 @@ components through generated typed stores, and use tags. The world's structure i
    `Store<Tag>`, rejected as component parameters; `world.add(entity, Tag.class)` and `world.add(entity, new Enemy())`.
 9. **Failure semantics** (§4.3): a throwing system stops the tick; buffers recorded since the last flush are
    discarded (their flush ranges closed, so their provisional handles are stale); what an earlier `@Flush` applied
-   stays applied; the in-tick state is reset; the throwable propagates.
+   stays applied; the in-tick state is reset; the throwable propagates. A flush that throws (the resolution rule of
+   scope item 3) stops the tick the same way: the operations it applied stay applied, the rest is discarded.
 10. **`World.trim()`** (§6 capacity): shrinks column capacities between ticks, never drops a table.
 11. **Processor** (§3.2, §7.3): `$C$$Store` generation for every component; tags accepted by the component step;
     `Commands`, `Store<C>`, `@Read Store<C>` and `@Flush` accepted by the host step. Checks (compile errors): a tag as
@@ -304,6 +313,9 @@ public final class Doubtful {
   (set through the same hook) throws ISE; a stale provisional handle (kept from the previous tick, or from a discarded
   buffer) rejected with IAE; buffer growth keeps capacity; buffer reference cells null after apply and after discard;
   apply order (system order, then record order); a provisional handle created in one buffer and used in a later one;
+  the resolution rule, through a package-private hook applying two buffers in reverse order: an operand created by
+  the buffer applied second throws ISE at the flush, the live entity whose real handle the stale slot of an earlier
+  flush holds is untouched, and the operations applied before stay applied;
   create then destroy of the same provisional handle in one buffer; ops on an entity destroyed earlier in the flush
   are skipped; overwrite of a present component without a table move (same table, same row); present tag add (class
   and instance) is a no-op; absent remove is a no-op; value-less add gives the defaults; a recorded value is copied at
@@ -358,7 +370,8 @@ Harness rules of Milestone 1. Ratios are `library` / `flyweightBaseline`; `libra
 - **`WorldChurnBenchmark`** (extended): between ticks, 100k entities; per operation, destroy one, create one, two adds
   and a tag add, so both methods extend Milestone 1's workload (scores do not compare with Milestone 1's report).
   Method `generic` (`world.add` plus `world.add(entity, Enemy.class)`) and method `typed` (world stores). Threshold
-  `typed` / `generic` ≥ 1.0: the typed path skips the class lookup and the checked copy.
+  `typed` / `generic` ≥ 0.95, typed never slower beyond noise: it skips one class lookup and a checked copy inside a
+  destroy, a create and several row moves, a difference below the harness's resolution; the ratio is reported.
 
 All benchmarks: `gc.alloc.rate.norm` < 0.01 B/op. `CommandsBenchmark` is the benchmark with entity churn of §8.1.
 `World.trim()` allocates by design and is not on the hot path: it has no throughput criterion; its test shows that

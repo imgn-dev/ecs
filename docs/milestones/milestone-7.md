@@ -67,7 +67,10 @@
   start of a `world.query` pass, when the counter has advanced 2^30 steps since the last clamp, one allocation-free
   pass sets every stamp and latest stamp older than 2^29 steps to F = `counter - 2^29`, and every system last start
   and query last start older than that to F - 1. Never-run systems are left alone. Checking at pass starts bounds a
-  world driven only between ticks. Edge behaviour, for a system or query idle more than 2^29 advances: a change is
+  world driven only between ticks here, where only `world.query` builds and passes and the `world.commands()` flush
+  at a cursor's close advance the counter outside ticks. Milestone 8 extends the clamp to observers' last starts
+  (through the same `attach` and `clampStart` hooks) and adds a check at the start of each between-ticks round, since
+  observers advance the counter there. Edge behaviour, for a system or query idle more than 2^29 advances: a change is
   never missed, but one it already saw may be seen once more (every clamped stamp lies in its next window). Clamping
   starts and stamps to the same value would do the opposite and lose a change made after the last start.
 - **Queries** (§7.5, §7.7): `@Changed`/`@Added` on a `Query` parameter use the system's window, so `count()`,
@@ -159,6 +162,7 @@ protected final int since();                      // valid after begin(): the la
 public final void attach(StoreSupport stores);    // engine only, at build (as addTable): the world's counter
 public final void clampStart(int floor);          // engine only, by the clamp: an older last start becomes floor;
                                                   // a never-run system is left alone
+                                                  // (Milestone 8 gives GeneratedObserver attach and clampStart too)
 
 // SystemInfo (Milestones 1 to 5) gains, from constants of the generated class (binary names; engine build enables
 // tracking for every component they list):
@@ -223,6 +227,22 @@ continue;` and each row with a `Stamps.within(healthChanged[row], since, start)`
 locals per run), before loading any flyweight.
 
 ## Usage examples
+
+Types used below, beyond the earlier milestones' (`SpatialGrid` and `hud` are plain user objects):
+
+```java
+@Component public final class HealthBar { public float width; }
+@Component public final class Body { public float radius; }          // a data component: insert reads radius
+@Component public record Prey() {}                                     // a tag
+
+@Component
+public final class Hunter {                                            // the nearest prey considered so far
+    public long prey;                                                  // a handle in a plain long, as Target's
+    public float distance = Float.MAX_VALUE;
+
+    public void consider(long entity, Position self, Position other) { ... }   // keeps the nearer one
+}
+```
 
 A system that reacts only to changed values, whatever the rate at which its group is ticked:
 

@@ -624,8 +624,9 @@ The rule: while anything iterates, the world's structure is frozen, and structur
   dispatch.
 - **Provisional handles.** `commands.create()` returns a provisional handle: bit 63 set, then the buffer's id and a
   sequence number, so it is unique across the buffers of a flush and never equal to a real handle (real generations
-  stay below 2^31). It can be used in
-  any buffer of the same flush, including as a value: at the flush, provisional handles in `@EntityRef` columns of
+  stay below 2^31). It can be used, including as a value, in
+  any buffer of the same flush that is applied after the one that created it, or later in that same buffer; any
+  other use throws at the flush (one compare per handle): at the flush, provisional handles in `@EntityRef` columns of
   recorded values (such as `childOf.parent = commands.create()`) are remapped to the real handles, created in buffer
   order, so handles are deterministic even with workers. `Store` and `World` reject provisional handles (a one-bit
   test); keeping one past the flush is invalid.
@@ -754,7 +755,9 @@ query can carry the same annotations.
   carry: the engine gives each system (and each worker) its own store instances, which carry the system's start
   value, and `world.store(...)` returns stores that stamp the current value. Adds stamp `added` and `changed`.
 - **Wrap-around.** Stamps are compared with wrap-around arithmetic. When the counter has advanced 2^30 steps since the
-  last clamp, the next `tick` first clamps stamps and last-start values older than 2^29 steps (a pass over the stamp
+  last clamp, the next single-threaded check point (the start of a `tick`, of a `world.query` pass, or of a
+  between-ticks round) first clamps stamps and the last-start values of systems, queries and observers older than 2^29
+  steps (a pass over the stamp
   columns, once every 2^30 steps, allocation-free), so an old stamp never reads as new.
 - **Cost.** Tracking is enabled for exactly the components that some system or query observes: at engine build for
   systems, and by a query built later when it is built (a setup-time operation that allocates the stamp columns; the

@@ -177,6 +177,8 @@ public final class Interpolation {
     }
 }
 
+@Component public final class Previous { public float x, y; }   // the position before the last update tick
+
 public final class Sprites {
     @Render                                   // after the provider: @PreRender comes first, and provider edges too
     void place(Sprite sprite, @Read Position position, @Read Previous previous, @RenderAlpha float alpha) { ... }

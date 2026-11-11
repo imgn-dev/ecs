@@ -33,6 +33,8 @@
   operations throw), delta, re-entrancy and open-cursor checks (vision §4.3, §7.1). This milestone fixes the order of
   the checks, the same for `SystemGroup.tick` and `handle.tick`: delta (`IllegalArgumentException`), then tick running,
   then open cursor (`IllegalStateException`); after them, an inactive system makes `handle.tick` return without effect.
+  Milestone 8 adds the observer check after tick running, Milestone 11 a closed-engine check between delta and tick
+  running; each extends this milestone's check-order test.
 - **`engine.systems(Standalone.class)`** throws `IllegalArgumentException` (vision §7.1).
 
 ## Non-goals
@@ -150,6 +152,8 @@ while (running) {
 A standalone system, ticked when the user decides:
 
 ```java
+@Component public final class Obstacle { public float radius; }   // read as a parameter: a data component
+
 public final class Navigation {
     @Standalone
     void rebuildPaths(@Read Position position, @Read Obstacle obstacle) { ... }

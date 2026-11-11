@@ -136,6 +136,13 @@ every value slot read (with its null check, Milestone 6) into plain fields of th
 fields from the primary instance into a worker instance and calls `stamp(start)` on that instance's stores. The chunk
 `run` reads only these fields, and passes `chunkCommands` to the user method wherever it takes `Commands`.
 
+Each participant's instance has its own `Query` parameters, made usable as a system's are (Milestones 3 and 7):
+`openNode` begins the primary instance's queries and `prepareChunks` the worker instance's, each with
+`Queries.begin(query)`, or for a change-filtered query `Queries.begin(query, since, start)` with the node's window
+(the copied fields); the chunk `run` calls `Queries.reset` after each user call; and the node's completion (on the
+thread completing it, ordered after every chunk by the finished counter) or the failure path's reset calls
+`Queries.end` on the queries of every instance begun for the node.
+
 ### Runtime behaviour
 
 - **Participants** are the workers plus the loop thread: `P = count + 1`. The primary instance (from the
@@ -195,11 +202,20 @@ fields from the primary instance into a worker instance and calls `stamp(start)`
   largest total per node. A node has at most `4P` chunks plus one per matching table; the chunk bounds and buffers
   are sized at engine build from the current matching tables, and their number grows only when the system's matching
   table count grows (a new table, a structural change), never in steady state.
+- **Provisional handles**: Milestone 2's resolution rule applies to chunk buffers, applied in chunk order. Chunks of
+  one node, and systems with no edge between them in a parallel group, may run in any order, so a handle created in
+  chunk `j` and handed through shared state to chunk `i < j` (or created by a system and used by one whose buffer is
+  applied earlier in the defined order) throws `IllegalStateException` at the flush, a failure of the tick; a handle
+  handed to a later chunk, or to a later system, resolves. The check is the same one compare per provisional operand.
 - **Flushes**: a `@Flush` node applies the buffers recorded since the last flush (systems in the defined order, each
   `@Parallel` system's chunk buffers in chunk order) and dispatches observers on the thread that completes the node
   (its run, its last chunk, or the participant completing it at once), with nothing else running. In a sequential
   group or a system's own tick, a `@Parallel` + `@Flush` node's flush runs on the loop thread after its one-node tick
   closes. The end-of-tick flush runs on the loop thread.
+- **Closed engine**: after `close()`, `SystemGroup.tick` and `SystemHandle.tick` throw `IllegalStateException`,
+  checked after the delta check and before Milestone 5's tick-running check (the order becomes delta, closed, tick
+  running, observer, open cursor); `activate()`/`deactivate()` of system and host handles and
+  `commands.activate`/`deactivate` (reachable only through `world.commands()` once closed) throw it too.
 - **Failure**: the failing participant stores its throwable in its padded slot, sets the volatile failed flag and
   unparks the participants parked in this tick; participants check the flag before taking a node or chunk, so none
   starts; each leaves once its running node or chunk finishes, without waiting for the remaining counter; once the
@@ -376,7 +392,9 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
 - `@Parallel` with `@Flush`, with `@Interval`, and on a standalone system: accepted.
 - Generated-source tests: access constants in `SystemInfo` for every parameter kind and annotation, the group's
   declaration, `openNode`, `prepareChunks`, the chunk `run` and `newWorkerInstance` only for `@Parallel` systems, no
-  raw or unchecked code under `-Xlint:all -Werror`.
+  raw or unchecked code under `-Xlint:all -Werror`; for a `@Parallel` system with a plain and a change-filtered
+  `Query` parameter, `openNode` and `prepareChunks` begin them (the windowed `Queries.begin` for the filtered one)
+  and the chunk `run` calls `Queries.reset` after each user call.
 
 **Runtime unit tests** (`ecs`):
 
@@ -397,7 +415,7 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
   allocates nothing, also under a churn that keeps the node's total volume constant while shifting the recording
   rows from the first chunks to the last ones and back every tick; chunk arrays grow in number only when the matching
   table count grows; a chunk buffer records only while its chunk runs (ISE before and after, also after the chunk
-  threw);
+  threw); `Queries.end` called on every begun instance's queries at the node's completion and after a chunk threw;
 - padding layout (JOL, test scope): the field-offset check described under *Padding*, for every padded runtime class
   and `GeneratedSystem`, in this JVM (default header) and in a child JVM started with
   `-XX:+UseCompactObjectHeaders`;
@@ -428,6 +446,11 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
 - *`@Parallel` with `@Flush`*: in a parallel group and in a sequential one, the flush applies every chunk buffer in
   chunk order after the node's last chunk and before any later system starts (a later system sees the created
   entities); in the sequential group the observers it dispatches run on the loop thread.
+- *Provisional handles across chunks*: a `@Parallel` system over two tables (at least two chunks, one worker or
+  more) passes a handle between two chunks of the node through a shared concurrent hand-off, the receiving chunk
+  waiting for it with a timeout: created in chunk `j` and used in chunk `i < j`, the flush throws
+  `IllegalStateException` (the tick fails as under *Failures*, no unrelated entity touched); created in chunk `i` and
+  used in chunk `j`, the operation reaches the created entity.
 - *Empty `@Parallel` node*: a `@Parallel` system with no matching rows (no table, then emptied tables) in a parallel
   group and in a sequential one: every tick returns, its successors run in the same tick; when it carries `@Flush`,
   its flush still applies the buffers of earlier systems, as does an inactive or non-firing `@Flush` node.
@@ -441,7 +464,11 @@ Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Sin
 - *Inactive and non-firing*: inactive systems and non-firing interval systems (`@Parallel` ones included) in a
   parallel group release their successors in the same tick.
 - *Lifecycle*: `injector.close()` and `Engine.close()` terminate every worker (joined), `close()` twice is a no-op,
-  `close()` and `tick` from inside a tick or an observer throw `IllegalStateException`, `tick` after `close()` throws.
+  `close()` and `tick` from inside a tick or an observer throw `IllegalStateException`; after `close()`,
+  `SystemGroup.tick`, `SystemHandle.tick`, `activate()`/`deactivate()` of system and host handles and
+  `commands.activate`/`deactivate` throw `IllegalStateException`; Milestone 5's check-order test extended: after
+  `close()`, a bad delta still throws `IllegalArgumentException`, and a good one `IllegalStateException` (closed)
+  even with a cursor open.
 - *Visibility*: a provider on one worker and its consumer on another; values provided in one tick read in the next.
 - *Handles*: a `@Parallel` standalone system ticked through its handle uses the workers; activation toggled through
   commands in a parallel group applies at the flush.

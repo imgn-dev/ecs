@@ -35,8 +35,8 @@
   called from an observer (Milestone 8's rule). `commands.spawn` checks the buffer's `recording` flag first, like every
   recording call (Milestone 2: `IllegalStateException` unless the buffer's owner runs), then records the operation with
   the template in a preallocated operand column and returns a provisional handle (Milestone 2), resolved at the flush in
-  buffer order like `commands.create()`. Spawning a template built by another world throws `IllegalArgumentException`
-  (one reference comparison).
+  buffer order like `commands.create()` (a create for Milestone 2's resolution rule). Spawning a template built by
+  another world throws `IllegalArgumentException` (one reference comparison).
 - **Per-spawn values** (§7.12 *Per-spawn values*): adding a component the spawned entity already has overwrites it in
   place (Milestone 2), so a parameterized recipe is a plain method of an injected class taking the caller's
   `Commands` and stores; nothing new is needed beyond spawning, and this milestone tests and benchmarks the pattern.
@@ -194,7 +194,7 @@ Relationships: a fixed target inside the template, or a per-spawn target added a
 
 ```java
 @Component public final class Turret { public int ammo; }   // a data component
-public final class Hull {}                                   // a tag
+@Component public final class Hull {}                        // a tag
 
 
 var childOf = new ChildOf();

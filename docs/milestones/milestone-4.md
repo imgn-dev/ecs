@@ -179,6 +179,8 @@ Ordering, all three forms, with the vision's `Combat` (`aim` runs before Movemen
 after them):
 
 ```java
+@Component public final class Targeting { public float range; public float cooldown; }
+
 public final class Combat {
     @Update
     @After(Movement.class)                              // every @Update system of Movement
@@ -209,6 +211,8 @@ A user phase of the shipped group, and the lifecycle in the loop:
 @PhaseAnnotation(group = Update.class, after = PostUpdate.class)
 @Target(ElementType.METHOD)
 public @interface LateUpdate {}
+
+@Component public final class Follower { public float x, y; public float lag; }   // eased towards Position
 
 public final class Followers {
     @LateUpdate

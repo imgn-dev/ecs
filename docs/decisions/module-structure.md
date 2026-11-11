@@ -1,0 +1,32 @@
+# Module structure
+
+**Status:** accepted (Phase 1, vision)
+
+## Context
+
+The brief asks for `ecs-parent`, `ecs` and `ecs-processor`, welcomes `ecs-testing`, and asks for JMH benchmarks.
+End-to-end tests need user code compiled through both ecs-processor and inject-processor against the real runtime.
+
+## Alternatives considered
+
+1. End-to-end tests inside `ecs-processor`: its tests would need the runtime, which is compiled with the processor,
+   creating a build cycle.
+2. Benchmarks in `ecs` test sources: JMH needs its own annotation processing and a runnable jar.
+3. **Separate unpublished `ecs-tests` and `ecs-benchmarks` modules** (chosen).
+
+## Decision
+
+`ecs-parent` (aggregator, inherits `be.imgn.parent:parent`); `ecs-processor` (processor path only, depends on
+gaia-processing, not on `ecs`); `ecs` (runtime, module `be.imgn.ecs`, exported `be.imgn.ecs.spi` for generated code,
+compiled with ecs-processor and inject-processor); `ecs-testing` (user test helpers); `ecs-tests` and
+`ecs-benchmarks` (not published). Reactor order: ecs-processor, ecs, ecs-testing, ecs-tests, ecs-benchmarks.
+
+## Reasons
+
+Mirrors gaia and inject (runtime / processor / testing), keeps the processor off user class paths, keeps tests and
+benchmarks out of published artifacts, and avoids a dependency cycle between the processor and the runtime.
+
+## Consequences
+
+Using a reactor module on `annotationProcessorPaths` must work (verified in Milestone 1; fallback: a hand-written
+`ChildOf` descriptor checked against a generated one).

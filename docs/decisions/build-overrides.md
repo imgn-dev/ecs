@@ -1,0 +1,36 @@
+# Two parent-setting overrides in the ecs POMs
+
+**Status:** accepted (approved by the owner at the vision gate)
+
+## Context
+
+The parent POM compiles with `-Xlint:all -Werror` and runs Checkstyle's `VisibilityModifier` on test sources too.
+gaia's `StepProcessor` claims no annotation, so javac's `processing` lint fails modules compiled with ecs-processor and
+inject-processor; component classes in tests and benchmarks have public mutable fields by design.
+
+## Alternatives considered
+
+1. Claim the annotations in ecs-processor: impossible without diverging from gaia's `StepProcessor` and would hide
+   them from inject-processor.
+2. Annotate component fields to use the parent's `ignoredAnnotations` hook: clutters every test component.
+3. **Targeted overrides, approved by the owner** (chosen).
+
+## Decision
+
+- In `ecs`, `ecs-tests` and `ecs-benchmarks`: append `-Xlint:-processing` with `<compilerArgs
+  combine.children="append">`, and the processors with `<annotationProcessorPaths combine.children="append">`, keeping
+  every other parent flag, Error Prone and NullAway.
+- In the same modules: a module-level Checkstyle suppressions file restating the parent's entries and adding
+  `VisibilityModifier` for component source files only (by path pattern). Needed only if the flyweight model is
+  chosen ([flyweight-components](flyweight-components.md)).
+- `ChildOf` in `ecs` uses the parent's documented hook, `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`
+  (not an override).
+
+## Reasons
+
+The lint failure comes from how annotation processors claim annotations, not from the code; component fields are
+public by the component model.
+
+## Consequences
+
+Generated code must still compile without warnings under the parent's flags.

@@ -24,7 +24,8 @@ All of vision §7.19 and [provided-values](../decisions/provided-values.md):
   interval system; observers as consumers once Milestone 8 delivers observers (vision §7.19 "Consumers").
 - **Engine-build checks**: exactly one provider per value in an engine, a provider for every consumed value, every
   consumer `@Nullable` when the provider returns `@Nullable T`, value types matching (vision §4.2 steps 1 and 3,
-  §7.19). All of them run on the contributions' value lists, before any factory.
+  §7.19). All of them run on the contributions' value lists, before any factory; from Milestone 13, only over the
+  members that pass the `EngineConfig` filters, so value uses of excluded hosts or members are ignored.
 - **Order**: within a group, provider-before-consumer edges join the explicit and phase constraints of the defined
   order; a consumer in an earlier phase than its provider is a cycle reported at engine build; elsewhere a consumer
   reads the value most recently provided, from an earlier tick, another group or a system's own tick (vision §7.9
@@ -128,7 +129,8 @@ public final class $ActiveCamera$$Value extends ValueDescriptor {
 }
 ```
 
-- Contributions override `values()` with one `ValueUse` per provided or consumed value of each system. Their factory
+- Contributions override `values()` with one `ValueUse` per provided or consumed value of each system (and, from
+  Milestone 8, of each observer: `method` may name an observer method, for the same type check). Their factory
   obtains a slot with a checked cast to the descriptor's final class,
   `(($ActiveCamera$$Value) context.value("com.example.ActiveCamera")).slot()`; engine build has already compared the
   kinds and types, so the cast and the `slot()` call cannot fail on a stale class (a `float` value recompiled as `int`

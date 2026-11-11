@@ -103,7 +103,8 @@ Big-endian, as `DataOutput` writes it:
    order, and the retired indices, so that loading into an empty world reproduces later handles too.
 4. Tables: table count; per non-empty table its catalogue component indices, row count, the `long` handle column, then
    each data component's serialized columns in catalogue order, each column contiguous. The root table (entities with
-   no component) is written; template tables are not. A table's components are its serialized ones, so two world
+   no component) is written; template tables are not, being outside the world's table list (Milestone 10): snapshots
+   enumerate templates separately (`writeTemplate`). A table's components are its serialized ones, so two world
    tables differing only by `serialized = false` components are written as two tables with the same component list.
 
 Strings, including names, are written as an `int` UTF-16 code-unit count (`-1` for `null`) followed by the code units

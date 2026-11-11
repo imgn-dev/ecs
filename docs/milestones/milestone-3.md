@@ -28,13 +28,15 @@ through queries; code between ticks queries the world with cursors that freeze i
    `newCursor()` on them always throws ISE.
 6. **`world.query(Aspect)`** (§7.5) between ticks: each call builds and registers a new query, kept for the world's
    lifetime (its matcher runs at every later table creation), so it is a setup operation whose result is kept and
-   reused; `Aspect` needs no equality. Using it during a tick throws.
+   reused. `Aspect` has value `equals`/`hashCode` over its component sets (Milestone 13's `ecs-testing` caches one
+   query per aspect). Using it during a tick throws.
 7. **Cursors** (§7.5): a preallocated pool per query, depth set in `EngineConfig` (1–32), tracked by an `int` in-use
    bitmask, failing fast (ISE) beyond it. A pooled cursor returns when `next()` returns `false` or on `close()`,
    whichever comes first: the return is idempotent and counts once, and cursors may return in any order. A returned
    cursor is invalid until re-issued: `next()` returns `false`, `entity()` throws ISE, `close()` does nothing; using
    it after it was re-issued to another holder is a documented misuse. Generated loops reset each `Query` parameter's
-   pool after every user call (one `int` store). `newCursor()` gives dedicated cursors kept by code between ticks.
+   pool after every user call (one `int` store; from Milestone 11 the pool index lives in a padded internal object,
+   still one store through a held reference). `newCursor()` gives dedicated cursors kept by code between ticks.
 8. **Frozen structure between ticks** (§7.3, §7.5): while a cursor opened between ticks is open, `World.create`,
    `destroy`, both `add`s, `remove` and `trim` throw ISE, as do the immediate `add`/`remove` of every store; reads,
    `has`, `isAlive`, `entityCount`, `Store.write`, recording into `world.commands()`, `world.store`, `world.query` and
@@ -80,6 +82,9 @@ public final class Aspect {                           // immutable; between tick
     public static Aspect with(Class<?>... components);  // may be empty if withAny follows
     public Aspect without(Class<?>... components);    // IAE if empty
     public Aspect withAny(Class<?>... components);    // IAE if empty
+    @Override public boolean equals(Object other);    // value equality over the component sets
+    @Override public int hashCode();
+    // Milestone 7 adds changed(...) and added(...), IAE when called with no argument
 }
 
 public final class Query {

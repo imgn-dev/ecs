@@ -12,10 +12,10 @@ the component-model spike of vision §10.1, which decides how components are wri
 2. **Build** (§5, §10.5, [build-overrides](../decisions/build-overrides.md)): module dependencies,
    `-Xlint:-processing` and processor paths appended, the component-only `VisibilityModifier` suppression (if flyweights
    win), reactor `ecs-processor` on `annotationProcessorPaths` verified.
-3. **`@Component` descriptors** (§3.2, §4.1): one column per instance field, for all eight primitive types, enums and
-   other references; static `load`/`store`; default values from `new C()`; `@IntoSet` contribution. Two restrictions
-   go beyond §3.2 (no field of a parameterized type with non-wildcard arguments, no superclass other than `Object`):
-   see the open point below.
+3. **`@Component` descriptors** (§3.2, §4.1): one column per instance field, `transient` ones included (Milestone 12
+   counts them in `SerializedField.column`), for all eight primitive types, enums and other references; static
+   `load`/`store`; default values from `new C()`; `@IntoSet` contribution. Two restrictions go beyond §3.2 (no field
+   of a parameterized type with non-wildcard arguments, no superclass other than `Object`): see the open point below.
 4. **Storage** (§6, [entity-handles](../decisions/entity-handles.md)): archetype SoA tables, dense rows with
    swap-remove, entity records, handles with a 32-bit index and a 31-bit generation, index recycling and retiring,
    cached table transitions, matching of tables against systems with bit sets.
@@ -93,8 +93,8 @@ public interface Engine {
     SystemGroup systems(Class<? extends Annotation> group);    // empty group for a key no system uses
 }
 public interface SystemGroup {
-    void tick(float delta);       // IAE: delta negative, NaN or infinite; ISE: a tick of this engine is running
-}
+    void tick(float delta);       // IAE: delta negative, NaN or infinite; ISE: a tick of this engine is running,
+}                                 // or called from an observer (Milestone 8)
 public interface World {
     long create();
     void destroy(long entity);                      // IAE if not alive
@@ -114,6 +114,8 @@ public abstract class ComponentDescriptor {
     public abstract Object newInstance();                               // defaults: new C()
     public abstract void copyIn(Object value, Table table, int row);    // World.add; checked cast inside
     public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
+    // Milestone 12 adds serialized(), serializedFields(), enumConstants(column), writeColumns and readColumns;
+    // Milestone 13 adds layoutHash()
 }
 public enum ColumnKind { BOOLEAN, BYTE, SHORT, CHAR, INT, LONG, FLOAT, DOUBLE, REFERENCE }
 public final class Table {
@@ -130,11 +132,14 @@ public abstract class GeneratedSystem {
     protected Table[] tables; protected int tableCount;  // read by run()
     public final void addTable(Table table);        // engine only: appends a matched table, growing the array
     public abstract void run(float delta);
+    // Milestone 7 adds begin() and since()
 }
 public abstract class SystemContribution {          // Milestone 6 adds values()
     public abstract GeneratedSystem[] create(EngineContext context);
+    // Milestone 8 adds observers(context); Milestone 13 adds hostType(), members() and layouts()
 }
-public interface EngineContext { int componentId(String binaryName); World world(); }  // Milestone 6: value(String)
+public interface EngineContext { int componentId(String binaryName); World world(); }  // Milestone 6: value(String);
+                                                                                     // Milestone 13: builds(method)
 ```
 
 The runtime creates every reference column through `newReferenceColumn`, so its runtime type is the field's type and

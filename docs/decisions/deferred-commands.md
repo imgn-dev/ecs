@@ -20,9 +20,9 @@ outside `tick` (query cursors). Applying buffers happens inside `tick`, so it mu
 
 ## Decision
 
-- During a tick, `World` structural calls throw; systems record into preallocated `Commands` buffers (per system and
-  per worker) laid out like tables: per component, one typed array per field, plus operation arrays. Values are copied
-  in through typed stores.
+- During a tick, `World` structural calls throw; systems record into preallocated `Commands` buffers (per system and per
+  chunk for `@Parallel` systems) laid out like tables: per component, one typed
+  array per field, plus operation arrays. Values are copied in through typed stores.
 - Applying an add or spawn is a row move plus one `System.arraycopy` per field column from the buffer: no per-type
   code.
 - `commands.create()` returns a provisional handle (bit 63 set, buffer id, sequence), unique across the flush's

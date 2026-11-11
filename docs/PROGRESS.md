@@ -1,8 +1,8 @@
 # Progress
 
-**Phase 2 – Milestones, step 2: per-milestone reviews** (batches of at most 5 agents; findings in
-`docs/reviews/milestone-N-review-1.md`). Phase 1 (vision) approved
-by the owner; the project skeleton (POMs, Maven wrapper, license) builds with `./mvnw verify`.
+**Phase 2 – Milestones, step 2: per-milestone reviews done (round 1), all findings revised; cross-milestone follow-ups
+being applied; next: step 3, the audit of the full set.** Reviews: `docs/reviews/milestone-N-review-1.md`. Phase 1
+(vision) approved by the owner; the project skeleton (POMs, Maven wrapper, license) builds with `./mvnw verify`.
 
 - Milestones: [index](milestones/index.md) (13 drafts)
 - Vision: [vision.md](vision.md); points for the owner: [§10](vision.md#10-points-for-the-vision-gate)
@@ -30,6 +30,11 @@ by the owner; the project skeleton (POMs, Maven wrapper, license) builds with `.
 Milestone 1 (§10.1); structural changes apply at tick end or user-placed `@Flush` (§10.3); both build overrides
 approved (§10.5); parallelism switched on by a user-provided `ThreadFactory` (§10.4); templates take per-spawn values
 by overwriting adds.
+
+**For the milestone gate (owner):** component restrictions in Milestone 1 (no parameterized field types, superclass
+`Object` only); one `@SuppressWarnings("unchecked")` in `world.store(Class<C>)` (Milestone 2); `@Changed({A, B})` means
+any of them (Milestone 7); option for contributions to take `Provider<H>` so filtered hosts are never created
+(Milestone 13).
 
 **Git:** repository `ecs/`, work on worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; `main` holds
 one root commit with the skeleton and the vision (the owner chose to fold Phase 1 into it); later steps commit on

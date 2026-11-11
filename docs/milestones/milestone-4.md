@@ -245,10 +245,10 @@ public final class Mistakes {
   `@AspectAnnotation` types) and `Query` parameters of no-entity systems.
 - Running `ecs-processor` on `ecs` itself is owned by this milestone: Milestone 1 proves that a reactor module resolves
   on `annotationProcessorPaths` (for `ecs-tests` and `ecs-benchmarks`); this milestone applies it to `ecs` for the
-  shipped phases, verifies it (see the functional criteria) and records the outcome in a decision record; Milestone 9
-  reuses it for `ChildOf`. The fallback, if reactor resolution is unreliable: the four phase descriptors are written by
-  hand in `ecs`, and an `ecs-tests` test compares each to the descriptor ecs-processor generates for the same
-  declaration.
+  shipped phases, verifies it (see the functional criteria) and records the outcome in a decision record, which also
+  covers `ChildOf`, compiled the same way in Milestone 9. The fallback, if reactor resolution is unreliable: the four
+  phase descriptors are written by hand in `ecs`, and an `ecs-tests` test compares each to the descriptor
+  ecs-processor generates for the same declaration.
 
 ## Prerequisites from gaia and inject
 

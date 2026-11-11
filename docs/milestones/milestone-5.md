@@ -36,8 +36,9 @@
 ## Non-goals
 
 - Observers dispatched at the end of a system's own tick, `commands.activate`/`deactivate` recorded by observers, and
-  `handle.tick` from an observer throwing (between ticks as well as during a tick): Milestone 8 (the flush path this
-  milestone uses is the one Milestone 8 extends).
+  `handle.tick`, `activate()` and `deactivate()` throwing `IllegalStateException` when called from an observer
+  (between ticks as well as during a tick; observers toggle through `commands.activate`/`deactivate`): Milestone 8
+  (the flush path this milestone uses is the one Milestone 8 extends).
 - The change counter (a system's start, the flush at the end of an own tick) and the clamp at its start: Milestone 7.
 - A provider ticked on its own updating its value: Milestone 6.
 - `@Parallel` systems ticked on their own on the workers, and inactive systems completing at once in the parallel
@@ -65,7 +66,7 @@
 public @interface Standalone {}
 
 public sealed interface Activatable permits SystemHandle, HostHandle {
-    void activate();          // IllegalStateException during any tick of the engine
+    void activate();          // IllegalStateException during any tick of the engine, or from an observer (Milestone 8)
     void deactivate();
     boolean isActive();       // HostHandle: true when every system of the host in the group is active
 }
@@ -73,8 +74,8 @@ public sealed interface Activatable permits SystemHandle, HostHandle {
 public sealed interface SystemHandle<H> extends Activatable permits be.imgn.ecs.internal.SystemView {
     H bean();
     Optional<SystemGroup> group();       // empty for a standalone system; preallocated, no allocation per call
-    void tick(float delta);              // IAE: delta negative, NaN or infinite; ISE: in a tick, or a cursor open;
-}                                        // then nothing while inactive
+    void tick(float delta);              // IAE: delta negative, NaN or infinite; ISE: in a tick, a cursor open, or
+}                                        // from an observer (Milestone 8); then nothing while inactive
 
 public sealed interface HostHandle<H> extends Activatable permits be.imgn.ecs.internal.HostView {
     H bean();
@@ -99,6 +100,7 @@ public final class Commands {                // Milestone 2's class, plus:
 public abstract class GeneratedSystem {
     protected GeneratedSystem(SystemInfo info, Object host);   // replaces Milestone 1's constructor
     public final Object host();                                // read once, at engine build
+    // Milestone 7 adds begin() and since()
 }
 public final class SystemInfo {   // Milestones 1 and 4; both null for a standalone system:
     public @Nullable String group();

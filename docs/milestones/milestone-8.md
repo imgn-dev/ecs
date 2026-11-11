@@ -21,8 +21,10 @@
 - **Generated observer classes and contributions** (§4.1): one final `$Host$$method$$Observer extends
   GeneratedObserver` per observer method, with its flyweights, stores, command buffer and query pools as fields,
   and one batch entry point; the host's `$Host$$Systems` contribution creates them next to its systems, so a host may
-  define only observers. Two observer methods of one class must have different names, since their generated classes
-  would clash; a system and an observer may share a name (`$$System` and `$$Observer` classes differ).
+  define only observers. From Milestone 13, the factory creates each observer only when `context.builds(method)`
+  holds, and the contribution's `members()` lists it as a `MemberInfo` with `observer = true`. Two observer methods
+  of one class must have different names, since their generated classes would clash; a system and an observer may
+  share a name (`$$System` and `$$Observer` classes differ).
 - **Rounds** (§7.8 *Semantics*): a round applies one buffer, one `World` structural call between ticks, or one
   immediate structural `Store` call between ticks (`add(entity, value)`, `add(entity)`, `remove(entity)`, on any
   store instance), in record order, then dispatches that round's events.
@@ -57,7 +59,8 @@
   and `world.store` stores alike (Milestone 2's `checkStructural`); `SystemGroup.tick` and `SystemHandle.tick`;
   `world.commands()`; and a handle's `activate()`/`deactivate()` (observers toggle systems through
   `commands.activate`/`deactivate`, applied as a further round). It is one observer-depth counter of the world,
-  checked off the hot path; Milestones 10 and 12 reuse it for `world.spawn` and the snapshot calls.
+  checked off the hot path; Milestone 10 adds `world.template()` and `world.spawn` to these calls, and Milestone 12
+  the snapshot calls.
 - **Failures** (§4.3): an observer that throws stops the flush; rounds already applied stay applied, the rest of the
   flush (pending events, remaining buffers, observer buffers) is discarded, the in-tick state and the observer guard
   are reset, and the first throwable is rethrown to the caller (from `tick`, or from the `World` or `Store` call

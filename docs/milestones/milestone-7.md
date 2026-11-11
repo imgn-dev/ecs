@@ -27,7 +27,8 @@
   the counter and records the new value as its start. An inactive system is never run and an interval system that does
   not fire returns before `begin()`, so both keep their last start and later see everything since it. Systems that
   neither write components (parameters or writable stores) nor filter by change do not call `begin()`: their start
-  could not be observed.
+  could not be observed. `begin()` may be called from a worker thread: Milestone 11's `openNode` calls it for a
+  `@Parallel` system on the thread starting the node.
 - **Seeing changes** (§7.7): a system sees rows whose stamp lies in its window, `since < stamp < start`, compared with
   wrap-around arithmetic as one unsigned comparison (`Stamps.within`). It never sees its own writes, which carry its
   start, in this run or the next. A system that has never run has `since = start - (2^31 - 1)`, older than any stamp

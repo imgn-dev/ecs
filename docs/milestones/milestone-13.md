@@ -178,7 +178,8 @@ public final class EntityAssert extends AbstractAssert<EntityAssert, Long> {
 long as the world (Milestone 3), so building one per assertion would grow the world's matching work and memory with
 every assertion. Keying by aspect rather than by call site lets inline `Aspect.with(...)` arguments share one query.
 The assertions therefore start from the `TestEngine`, not from a bare `World`: a static cache keyed by world would
-be shared mutable state, and its queries would keep their worlds reachable.
+be shared mutable state, and its queries would keep their worlds reachable. Template tables are not in the world's
+table list (Milestone 10), so `WorldAssert` expects none: template rows count toward no assertion.
 
 ## Usage examples
 

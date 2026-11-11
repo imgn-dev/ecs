@@ -373,7 +373,7 @@ Like inject's processor, it claims no annotation.
   - *Value parameters*: the slot (a `FloatValue`, say, a final class) handed to the constructor; its field is read
     once per run into a local. *Providers*: the returned value stored into the slot's field.
   - *`@Parallel` systems*: a `run(table, fromRow, toRow)` entry point; the engine creates one instance of the system
-    class per worker, each with its own flyweights, stores and command buffer.
+    class per worker, each with its own flyweights and stores, and one command buffer per chunk.
 - **Observer class**, one per observer method: batch methods over the entities an event affects (section 7.8).
 - **Contribution** (`$Movement$$Systems`, public final, in the host's package): an `@Inject` constructor taking the
   host, `@IntoSet(SystemContribution.class)`, and a factory method that creates the host's system and observer
@@ -478,16 +478,13 @@ stores keep C2 from vectorizing the loop. That is the price of plain classes
 ([flyweight-components](decisions/flyweight-components.md), section 10).
 
 **Failures.** If a system or observer throws, the tick stops starting systems; workers catch the `Throwable` into a
-preallocated slot and still arrive at the barrier, so nothing hangs. The command buffers recorded since the last flush
-are
-discarded (component values already written stay written, and anything an earlier `@Flush` applied stays applied; the
-structure is always consistent). If an observer throws during a flush (or between ticks), the rounds already applied
-stay applied and the rest of
-the flush is discarded, the in-tick state is reset, and the first throwable is rethrown on the loop thread with
-the others
-suppressed. Calling `tick` from inside a tick (a system or observer ticking a group or a single system) throws
-`IllegalStateException`,
-as does calling `tick` while a query cursor opened between ticks is still open.
+preallocated slot and still leave the tick they joined, so nothing hangs. The command buffers recorded since the last
+flush are discarded (component values already written stay written, and anything an earlier `@Flush` applied stays
+applied; the structure is always consistent). If an observer throws during a flush (or between ticks), the rounds
+already applied stay applied and the rest of the flush is discarded, the in-tick state is reset, and the first throwable
+is rethrown on the loop thread with the others suppressed. Calling `tick` from inside a tick (a system or observer
+ticking a group or a single system) throws `IllegalStateException`, as does calling `tick` while a query cursor opened
+between ticks is still open.
 
 ## 5. Module structure
 
@@ -630,9 +627,9 @@ The rule: while anything iterates, the world's structure is frozen, and structur
   order, so handles are deterministic even with workers. `Store` and `World` reject provisional handles (a one-bit
   test); keeping one past the flush is invalid.
 - **During a tick.** Tables neither gain nor lose rows, so no iteration can be corrupted. Systems record into their
-  own buffers (one per worker for `@Parallel` systems). Buffers are applied at the end of the tick (of the group, or a
+  own buffers (one per chunk for `@Parallel` systems). Buffers are applied at the end of the tick (of the group, or a
   system's own tick), in system
-  order, then in record order, worker buffers in chunk order. A system annotated `@Flush` has everything recorded so
+  order, then in record order, chunk buffers in chunk order. A system annotated `@Flush` has everything recorded so
   far applied right after it, as a barrier in the schedule. A structural call on `World` during a tick throws
   `IllegalStateException`.
 - **Between ticks.** `World` changes are immediate, except while a query cursor is open (section 7.5): then structural
@@ -889,10 +886,10 @@ pairs), which keeps relationships ordinary components in ordinary tables.
 
 ### 7.11 Parallelism
 
-**Access.** Each system declares its access from its signature: component parameters and `Store<C>` are writes
-unless `@Read`; aspect-only, `@Changed`, `@Added` and `Query` components are reads; `Commands` never conflicts
-(buffers are per system and per worker). State outside components (injected services) is invisible to the engine, so
-a system declares it as a resource: `@Reads(ScoreBoard.class)` or `@Writes(ScoreBoard.class)`, with any class as the
+**Access.** Each system declares its access from its signature: component parameters and `Store<C>` are writes unless
+`@Read`; aspect-only, `@Changed`, `@Added` and `Query` components are reads; `Commands` never conflicts (buffers are per
+system, and per chunk for `@Parallel` systems). State outside components (injected services) is invisible to the engine,
+so a system declares it as a resource: `@Reads(ScoreBoard.class)` or `@Writes(ScoreBoard.class)`, with any class as the
 resource key. A no-entity system is exclusive (it conflicts with every system) unless it declares its access with
 `@Reads`/`@Writes` on components or resources. Two systems of the same host always conflict, since they share host
 state. A provider writes its value and a consumer reads it, as a resource keyed by the value annotation; this implicit
@@ -916,27 +913,27 @@ every group and every `@Parallel` system on the loop thread. With it, every grou
 unless declared `@GroupingAnnotation(parallel = false)`, as the shipped `@Render` is; `EngineConfig.parallel(group,
 boolean)` overrides a declaration, for shipped groups especially.
 
-**Running the graph.** A parallel group runs its graph on the workers: each
-node has a predecessor count in an `AtomicIntegerArray`, reset each tick from a preallocated `int[]`; a system that
-finishes decrements its successors' counts, and the ones that reach zero go to the ready queue. Each node enters it
-once per tick, so the queue is an `AtomicIntegerArray` sized to the node count (systems and barrier nodes), with an
-atomic tail that producers claim slots from and an atomic head that workers take from, waiting (spin, then park) on a
-slot not yet published: no lock and no allocation. An empty barrier node completes inline, on the thread that
-brought its count to zero, without passing through the queue. An inactive system, or an interval
-system that does not fire, completes at once and releases its successors. Other groups run the defined order, which is
-a topological order of the same graph, one system after the other on the loop thread. The contract: systems share
-mutable state only through components and declared resources. Under it, the result equals sequential execution in the
-defined order. Explicit constraints are edges even between systems that do not conflict, so they also order state the
-engine cannot see.
+**Running the graph.** A parallel group runs its graph on the workers: each node has a predecessor count in an
+`AtomicIntegerArray`, reset each tick from a preallocated `int[]`; a system that finishes decrements its successors'
+counts, and the ones that reach zero go to the ready queue. Each node enters it once per tick, so the queue is an
+`AtomicIntegerArray` sized to the node count (systems and barrier nodes), with an atomic tail that producers claim slots
+from and an atomic head that workers advance only over published slots (spinning, then parking, while none is): no lock
+and no allocation. A counter of remaining nodes ends the tick, and a tick waits only for the workers that joined it
+(Milestone 11 specifies the protocol). An empty barrier node completes inline, on the thread that brought its count to
+zero, without passing through the queue. An inactive system, or an interval system that does not fire, completes at once
+and releases its successors. Other groups run the defined order, which is a topological order of the same graph, one
+system after the other on the loop thread. The contract: systems share mutable state only through components and
+declared resources. Under it, the result equals sequential execution in the defined order. Explicit constraints are
+edges even between systems that do not conflict, so they also order state the engine cannot see.
 
 **Inside a system.** A per-entity system annotated `@Parallel` has its matching rows split into chunks across the
-workers, in any group (opting a group in only concerns running different systems concurrently). The host method is
-then called concurrently, so the host must be thread-safe for that method; each worker uses its own instance of the
-generated system class, with its own flyweights, stores and command buffer. Chunks could touch the same other
-entities, so the processor rejects, on a `@Parallel` system, writable `Store` parameters and `@Read Store`
-parameters of components the system writes; writes to other entities go through `Commands`. Chunk boundaries are
-fixed per tick and command buffers are merged in chunk order, so the result is deterministic.
-Without worker threads, a `@Parallel` system runs on the loop thread in one chunk.
+workers, in any group (opting a group in only concerns running different systems concurrently). The host method is then
+called concurrently, so the host must be thread-safe for that method; each worker uses its own instance of the generated
+system class, with its own flyweights and stores, and records into one command buffer per chunk. Chunks could touch the
+same other entities, so the processor rejects, on a `@Parallel` system, writable `Store` parameters and `@Read Store`
+parameters of components the system writes; writes to other entities go through `Commands`. Chunk boundaries are fixed
+per tick and command buffers are merged in chunk order, so the result is deterministic. Without worker threads, a
+`@Parallel` system runs on the loop thread in one chunk.
 
 **False sharing.** Per-worker state is written for every entity, so it must not share cache lines between workers.
 Each worker allocates its system instances, flyweights and buffers itself, on its own thread, at engine build, so they

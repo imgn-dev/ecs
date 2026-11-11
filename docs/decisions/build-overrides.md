@@ -34,8 +34,8 @@ inject-processor; the spike's flyweight component classes have public mutable fi
   which hand-writes the flyweight model's static `load`/`store` helpers, one parameter per column
   (`load(Wide, 16 columns, row)` has 18). The approval also covered `baseline` packages; accessor baselines need no
   such helper, so the pattern no longer includes them.
-- `ChildOf` in `ecs` is an interface without fields: it needs neither a suppression nor the parent's
-  `ignoredAnnotations` hook.
+- `ChildOf` in `ecs` uses the parent's documented hook, `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`
+  (not an override).
 
 ## Reasons
 

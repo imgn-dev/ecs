@@ -1,7 +1,6 @@
 # Binary snapshots with generated codecs and a field catalogue
 
-**Status:** accepted (Phase 1, vision); format and load details added in Phase 2 (Milestone 12); property wording and
- `@NotSerialized` per [accessor-components](accessor-components.md)
+**Status:** accepted (Phase 1, vision); format and load details added in Phase 2 (Milestone 12)
 
 ## Context
 
@@ -15,14 +14,14 @@ Worlds and templates must be saved and loaded, survive component evolution, and 
 
 ## Decision
 
-- The processor generates a codec per component, property by property. Serialized properties are primitives, `String`,
-  enums (by name) and `@EntityRef long`; other reference properties must be `@NotSerialized` (on the getter) or the
-  component `@Component(serialized = false)`, else compile error.
-- Snapshots hold the catalogue (component names, property names and types), entities with generations, and tables column
+- The processor generates a codec per component, field by field. Serialized fields are primitives, `String`, enums
+  (by name) and `@EntityRef long`; other reference fields must be `transient` or the component
+  `@Component(serialized = false)`, else compile error.
+- Snapshots hold the catalogue (component names, field names and types), entities with generations, and tables column
   by column.
-- On load, properties match by name: missing → default, extra → skipped, changed type → error unless widening
+- On load, fields match by name: missing → default, extra → skipped, changed type → error unless widening
   primitive.
-- `@EntityRef` properties are remapped when loading into a non-empty world.
+- `@EntityRef` fields are remapped when loading into a non-empty world.
 - I/O through `java.io.DataOutput`/`DataInput`.
 - Format details (Milestone 12): enum values are written as an index into the constant names stored in the catalogue
   (still matched by name on load); strings are written as UTF-16 code units with an `int` count, so every string
@@ -32,7 +31,7 @@ Worlds and templates must be saved and loaded, survive component evolution, and 
 
 ## Reasons
 
-Fast, reflection-free, tolerant of added and removed properties.
+Fast, reflection-free, tolerant of added and removed fields.
 
 ## Consequences
 

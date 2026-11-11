@@ -13,17 +13,15 @@ this document was revised for them at the spike gate).
    ([accessor-components](../decisions/accessor-components.md),
    [milestone-1-spike](../benchmarks/milestone-1-spike.md)).
 2. **Build** (§5, §10.5, [build-overrides](../decisions/build-overrides.md)): module dependencies,
-   `-Xlint:-processing` and processor paths appended and reactor `ecs-processor` on `annotationProcessorPaths`
-   verified (done in step 1); left for the implementation steps: `ecs`'s suppressions file with `GeneratedSystem`'s
-   `VisibilityModifier`, the `ecs-benchmarks` patterns narrowed to the spike, the `ecs-tests` suppressions file
-   removed, and `ecs-tests`' `Position` and `Component`'s Javadoc rewritten for interfaces.
+   `-Xlint:-processing` and processor paths appended, the spike's two suppressions in `ecs-benchmarks` and
+   `GeneratedSystem`'s in `ecs`, reactor `ecs-processor` on `annotationProcessorPaths` verified (done).
 3. **`@Component` interfaces** (§3.2, §4.1): one column per property, for all eight primitive types, enums and other
    references; a descriptor (`$C$$Component`, contributed with `@IntoSet`) and two views (`$C$$View` reading and
    writing, `$C$$ReadView` whose setters throw `UnsupportedOperationException`); the optional `@Defaults` method, run
    once per world on a view of the component's defaults row when the world is built, and the check that every
-   reference property not declared `@Nullable` is non-null after it. Columns follow the getters' declaration order. A
-   property of a parameterized type (`List<Item>`) gets its typed column view through a suppressed one-line helper;
-   raw types are rejected (see *Component property types and declaration* below).
+   reference property not declared `@Nullable` is non-null after it. A property of a parameterized type (`List<Item>`)
+   gets its typed column view through a suppressed one-line helper (see *Component property types and declaration*
+   below).
 4. **Storage** (§6, [entity-handles](../decisions/entity-handles.md)): archetype SoA tables, dense rows with
    swap-remove, entity records, handles with a 32-bit index and a 31-bit generation, index recycling and retiring,
    cached table transitions, matching of tables against systems with bit sets.
@@ -42,9 +40,10 @@ this document was revised for them at the spike gate).
    tick (ISE); Milestone 5 fixes the order; Milestones 8 and 11 insert the observer and closed-engine checks.
 10. **Processor checks** (§3.2, §4.1) for components, the parameters above, hosts, group annotations on methods, and
     inject interception on system methods and their classes.
-11. **Measurement** (§8, [benchmark-gates](../decisions/benchmark-gates.md)): the `ecs-benchmarks` JMH harness with both
-    baselines, the benchmarks below, a smoke test, and the exact zero-allocation tests: `ZeroAllocationTest` in
-    `ecs-tests` and `BenchmarkAllocationTest` in `ecs-benchmarks`.
+11. **Measurement** (§8, [benchmark-criteria](../decisions/benchmark-criteria.md)): the `ecs-benchmarks` JMH harness
+    with both baselines, the benchmarks below, a smoke test, and the exact zero-allocation tests
+    ([benchmark-gates](../decisions/benchmark-gates.md)): `ZeroAllocationTest` in `ecs-tests` and
+    `BenchmarkAllocationTest` in `ecs-benchmarks`.
 
 ## Non-goals
 
@@ -131,19 +130,17 @@ public abstract class ComponentDescriptor {
                                   boolean[] nonNull);  // per column: the property name, its kind, whether a
                                                        // reference property must be non-null after @Defaults
     public abstract void defaults(Table defaults);     // runs @Defaults on a view of row 0 (nothing without one)
-    public abstract ComponentView newView();           // a $C$$View; the World creates one per component at its
-                                                       // build and reuses it for every World.add
+    public abstract ComponentView newView();           // a $C$$View, for World.add
     public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
     // Milestone 2 adds newStore(...); Milestone 12 serialized(), serializedProperties(), enumConstants(column),
     // writeColumns and readColumns; Milestone 13 layoutHash(); Milestone 9 a second constructor,
     // entityRef(column), relationTarget() and onTargetDestroyed()
 }
-public abstract class ComponentView {                  // every generated view extends it; its member names are
-    protected ComponentView();                         // reserved: no property may clash with them
-    public abstract void attachView(Table table, int column);  // takes one array per property; column: the first
-    public abstract void pointAt(int row);
-}   // Milestone 3 makes attachView final: it records the table's Columns holder and calls a generated
-    // attachColumns(Columns, int); Milestone 7 adds the tracked view's touched flag
+public abstract class ComponentView {                  // every generated view extends it
+    protected ComponentView();
+    public abstract void attach(Table table, int column);  // takes the component's column arrays; column: its first
+    public abstract void row(int row);
+}
 public enum ColumnKind { BOOLEAN, BYTE, SHORT, CHAR, INT, LONG, FLOAT, DOUBLE, REFERENCE }
 public final class Table {
     public int size(); public long[] entities();
@@ -189,11 +186,9 @@ and the cast in generated code holds; growth with `Arrays.copyOf` keeps that typ
 
 **Defaults.** Building the `World` gives each component a private one-row defaults table (not a table of the world:
 never matched, never counted), runs `defaults` on it, then checks every column flagged `nonNull` and fails, naming
-the component and the property, if one holds `null` (always the case without `@Defaults`). Every add copies the
-defaults row into the new row with one `System.arraycopy` per column, so reference defaults are shared by every
-component created from them (documented: they should be immutable). Building the `World` also creates one view per
-component with `newView()`; `World.add` attaches it to the new row and returns it through `component.cast(view)`, a
-checked cast, so no unchecked conversion is needed and no add allocates.
+the component and the property, if one holds `null`. Every add copies the defaults row into the new row with one
+`System.arraycopy` per column, then returns the view. `World.add` casts the descriptor's view with
+`component.cast(view)`, a checked cast, so no unchecked conversion is needed.
 
 **Component property types and declaration** (vision §3.2, §10.5,
 [accessor-components](../decisions/accessor-components.md), [build-overrides](../decisions/build-overrides.md)):
@@ -204,31 +199,15 @@ checked cast, so no unchecked conversion is needed and no add allocates.
   `@SuppressWarnings("unchecked") private static List<Item>[] items(Object[] column) { return (List<Item>[]) column; }`,
   the only suppressed statement in generated code. The cast is sound because only generated code stores into the
   column, from the typed setter. It costs one `checkcast` against the erasure per table change, like any reference
-  column, and C2 inlines the helper. A property of type `Object` has an `Object[]` column, taken from
-  `table.references(c)` without a cast, which javac would report as redundant.
-- *A raw type* anywhere in a property type (`List`, `List<List>`, `List[]`) is a compile error naming the property:
-  the view must override the user's raw setter with the same raw parameter type, which javac reports under
-  `[rawtypes]`. A type variable cannot occur: generic components and generic accessors are rejected.
+  column, and C2 inlines the helper. A raw property type (`List items()`) is reifiable: its column is declared in the
+  unbounded-wildcard form (`List<?>[]`), which a raw getter returns and a raw setter stores without a warning (checked
+  with javac 25 under `-Xlint:all -Werror` by the plan, arrays of raw types included), so it needs no helper. A type
+  variable cannot occur: generic components and generic accessors are rejected.
 - *A superinterface* is a compile error: inherited accessors may come from another compilation, and the column layout
   would depend on another type. Default methods that call accessors cover shared behaviour.
 - *Methods that are not properties*: default, static and private methods are allowed and generate nothing; an
-  abstract method that is not one half of a property is a compile error.
-- *Reserved names*: a property named after a public or protected method of `Object` (`hashCode`, `toString`,
-  `equals`, `clone`, `finalize`, `getClass`, `notify`, `notifyAll`, `wait`), or whose getter or setter would be
-  override-equivalent to a `ComponentView` member (`attachView`, `pointAt`; later milestones extend the list), is a
-  compile error naming the property.
-- *Accessor shape*: a `throws` clause, a varargs setter or a getter whose return type is annotated `@Nullable` on a
-  primitive is a compile error.
-- *Nullness*: jspecify's `@Nullable` (`org.jspecify.annotations.Nullable`) on the getter's return type, at the top
-  level of the type (`String @Nullable []` is a nullable array; `@Nullable String[]` is a non-null array of nullable
-  elements), makes a reference property nullable; it is a type annotation, read with javac's API from the return
-  type. The setter parameter's top-level nullness must agree with the getter's (compile error otherwise). `@EntityRef`
-  and `@NotSerialized` (later milestones) also go on the getter.
-- *Deprecation*: the generated overrides of a `@Deprecated` accessor, and the generated classes of a `@Deprecated`
-  component, carry `@Deprecated` too, so javac reports nothing; `@Deprecated(forRemoval = true)` on an accessor or a
-  component is a compile error, since javac reports `[removal]` even on a deprecated override.
-- *Generated public classes* declare their constructors explicitly, so a component in an exported package raises no
-  `missing-explicit-ctor` warning.
+  abstract method that is not one half of a property, including one redeclaring a public `Object` method
+  (`int hashCode()`), is a compile error.
 
 `World`, `Engine` and `SystemGroup` are plain interfaces; nothing requires sealing them. (Sealed types whose
 implementations sit in an internal package are fine: `ecs` is compiled as a named module, and the JVM accepts public
@@ -427,35 +406,28 @@ later is a rename.
 - **Spike** (done): each shape checked against the idiomatic loop for identical results on a small world before
   measuring, W3's stamp columns included; each shape's exact allocation per tick (`SpikeAllocationTest`).
 - **Processor** (`ecs-processor`, gaia-processing-testing, annotations declared in test sources): generated sources for
-  each column kind, for an unbounded-wildcard property type (`List<?>`), for parameterized, bounded-wildcard and
-  generic-array property types (`List<Item>`, `List<? extends Item>`, `List<Item>[]`: one suppressed typed-view helper
-  per such column and generated class, and no other `@SuppressWarnings` in any generated source), for an `Object`
-  property (no cast), for a component with default, static and private methods (no code generated for them), for
-  `@Defaults`, for a `@Deprecated` accessor and a `@Deprecated` component (`@Deprecated` on the generated overrides and
-  classes), for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a static nested host and a nested
-  component in an exported package (explicit constructors); a read view's setters throw (assertion on the generated
-  source); the descriptor's property and column order follows the getters' declaration order when setters come first and
-  getters are not in alphabetical order; its `nonNull` flags for a plain reference, an `@Nullable` one, `String
-  @Nullable []` and `@Nullable String[]`; every generated source compiles under `-Xlint:all,-processing -Werror` with no
-  warning. A compile-error test, with message and line, for each check: `@Component` on a class, enum, record or
-  annotation; a generic, sealed or local interface; a component not accessible from the top level of its package (a
-  `private` nested interface); a superinterface; no property (until tags); an abstract method that is no half of a
-  property (two parameters, a `void` getter, a setter returning a value, a generic method); a getter without its setter
-  or a setter without its getter (until Milestone 9's relationship targets); getter and setter of different types; a raw
-  type at the top of a property type, nested (`List<List>`) and in an array (`List[]`); a property named after an
-  `Object` method (`int hashCode()` with `void hashCode(int)`, `String toString()` with its setter) and one clashing
-  with a `ComponentView` member (`int pointAt()` with `void pointAt(int)`); a `throws` clause on an accessor; a varargs
-  setter; `@Nullable` on a primitive getter; setter nullness disagreeing with the getter's; `@Deprecated(forRemoval =
-  true)` on an accessor and on a component; a property type not accessible from the component's package (a `private`
-  member type); `@Defaults` on an abstract, static or private method, on one with parameters or a return value, twice in
-  one component, or outside a component (the component step also handles `be.imgn.ecs.Defaults` to find it); at a
-  system, a component parameter whose interface is not accessible from the host's package; a parameter that is not a
-  component, `World`, `@Delta float` or `@EntityId long`; a primitive without `@Delta`/`@EntityId`; `@Delta` on a
-  non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`; `@Read` on a non-component; a `@Nullable`
-  component (until Milestone 3); one component or `World` twice; no component parameter; a static, private, abstract or
-  generic system method, a non-`void` one, one declaring checked exceptions; two group annotations on one method; an
-  abstract, generic, inner or private host; an intercepting annotation on a system method or its class; a component from
-  another compilation whose descriptor is missing (not compiled with `ecs-processor`).
+  each column kind, for raw and unbounded-wildcard property types (columns in the `List<?>[]` form), for
+  parameterized, bounded-wildcard and generic-array property types (`List<Item>`, `List<? extends Item>`,
+  `List<Item>[]`: one suppressed typed-view helper per such column and generated class, and no other
+  `@SuppressWarnings` in any generated source), for a component with default, static and private methods (no code
+  generated for them), for `@Defaults`, for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a static
+  nested host and a nested component; a read view's setters throw (assertion on the generated source); every generated
+  source compiles under `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with message and line,
+  for each check: `@Component` on a class, enum, record or annotation; a generic, sealed or local interface; a
+  component not accessible from the top level of its package (a `private` nested interface); a superinterface; no
+  property (until tags); an abstract method that is no half of a property (two parameters, a `void` getter, a setter
+  returning a value, a generic method, a redeclared `Object` method such as `int hashCode()`); a getter without its
+  setter or a setter without its getter (until Milestone 9's relationship targets); getter and setter of different
+  types; a property type not accessible from the component's package (a `private` member type); `@Defaults` on an
+  abstract, static or private method, on one with parameters or a return value, twice in one component, or outside
+  a component; at a system, a component parameter whose interface is not accessible from the host's package; a
+  parameter that is not a component, `World`, `@Delta float` or `@EntityId long`; a primitive without
+  `@Delta`/`@EntityId`; `@Delta` on a non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`;
+  `@Read` on a non-component; a `@Nullable` component (until Milestone 3); one component or `World` twice; no component
+  parameter; a static, private, abstract or generic system method, a non-`void` one, one declaring checked exceptions;
+  two group annotations on one method; an abstract, generic, inner or private host; an intercepting annotation on a
+  system method or its class; a component from another compilation whose descriptor is missing (not compiled with
+  `ecs-processor`).
 - **Runtime unit tests** (`ecs`): handle packing; `0L` never issued; recycling; an index retired at generation
   2^31 − 1 (set through a package-private hook); stale handles rejected; swap-remove updates the moved entity's record
   and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the property's array
@@ -464,8 +436,7 @@ later is a rename.
   iteration order; tables created before engine build matched at build, later ones on creation; the `World`
   contracts of the API sketch (`has` with a non-component class included); the view `world.add` returns holds the
   defaults (the zero values without `@Defaults`, the values `@Defaults` set with it), writes through it reach the
-  row, and the next `World` call re-points it; two adds share a reference default's instance; `@Defaults` runs once
-  per world; world build fails, naming the component
+  row, and the next `World` call re-points it; `@Defaults` runs once per world; world build fails, naming the component
   and the property, when a non-`@Nullable` reference property is `null` after `@Defaults` (or has no `@Defaults`), and
   succeeds when the property is `@Nullable`; engine build with empty sets; engine build fails, naming the component and
   the system, when a system uses a component whose descriptor is absent from the set; group order; an unknown key
@@ -516,19 +487,17 @@ hand-written equivalent (such as `WorldChurnBenchmark`), whose methods and ratio
 (`flyweight`, `accessor`, `idiomatic`); throughput mode, one operation = one tick; `@Fork(3)` with `-Xms2g -Xmx2g
 -XX:+AlwaysPreTouch`, 5 warm-up and 5 measurement iterations of 1 s, fixed in the class; JDK 25, G1. Baselines use
 arrays of the same lengths and element types; the accessor baseline reproduces §4.3 exactly (hand-written final view
-classes implementing the same interfaces, attached per table from a table-like holder as `attachView(Table, int)` does,
-never from one parameter per array, and re-pointed per row, a monomorphic host call), the idiomatic one indexes the
-arrays directly. Like the spike, every benchmark loads at least three implementations of each component interface it
-uses before measuring (`$C$$View`, `$C$$ReadView` and the baseline's view), each through call sites of its own, never
-through the measured host methods (as the spike's `Implementors`), so class-hierarchy analysis cannot devirtualize the
-accessor calls without a type guard, as in a real application. A ratio is mean score / mean score. Its relative error is
-√((e₁/s₁)² + (e₂/s₂)²), where s is a score and e its JMH error (the half-width of JMH's 99.9 % confidence interval); a
-weighted geometric mean of ratios has the relative error √(Σ (wᵢ·εᵢ)²) over the ratios' relative errors εᵢ and weights
-wᵢ. When a ratio misses its threshold by less than its error, the benchmark is rerun once and the rerun decides. Every
-library method allocates exactly 0 bytes per operation in steady state, as `BenchmarkAllocationTest` checks;
-`gc.alloc.rate.norm` from `-prof gc` is reported, not gated (it counts JMH's own threads too). Thresholds gate on the
-aarch64 development machine; results from other machines are reported without a gate. Results are reported with JVM,
-CPU, core count and OS.
+classes implementing the same interfaces, attached per table and re-pointed per row, a monomorphic host call), the
+idiomatic one indexes the arrays directly. Like the spike, every benchmark loads at least three implementations of each
+component interface it uses before measuring (`$C$$View`, `$C$$ReadView` and the baseline's view), so class-hierarchy
+analysis cannot devirtualize the accessor calls without a type guard, as in a real application. A ratio is mean score /
+mean score. Its relative error is √((e₁/s₁)² + (e₂/s₂)²), where s is a score and e its JMH error (the half-width of
+JMH's 99.9 % confidence interval); a weighted geometric mean of ratios has the relative error √(Σ (wᵢ·εᵢ)²) over the
+ratios' relative errors εᵢ and weights wᵢ. When a ratio misses its threshold by less than its error, the benchmark is
+rerun once and the rerun decides. Every library method allocates exactly 0 bytes per operation in steady state, as
+`BenchmarkAllocationTest` checks; `gc.alloc.rate.norm` from `-prof gc` is reported, not gated (it counts JMH's own
+threads too). Thresholds gate on the aarch64 development machine; results from other machines are reported without a
+gate. Results are reported with JVM, CPU, core count and OS.
 
 - **Vectorizing hardware** (vision §8.5): whenever an x86-64 machine with AVX2 or wider is measured (the spike's,
   when available), every benchmark's `library` / `idiomaticBaseline` ratio is reported for it separately from the

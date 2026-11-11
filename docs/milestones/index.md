@@ -20,19 +20,6 @@ prerequisites from gaia/inject, test requirements and acceptance criteria. The d
 | 12 | [Serialization](milestone-12.md) | serialization | snapshots, codecs, catalogue, evolution |
 | 13 | [Modularity and testing support](milestone-13.md) | modularity | separate-compilation checks, module path, `EngineConfig` filters, required non-empty groups, several engines, `ecs-testing` |
 
-**Obligations for the revision of Milestones 4–13**, from the revision of Milestones 1–3: Milestone 7 stamps through
-`$C$$TrackedView` (generated loops, writable stores chosen per table, observers), whose store and observer setters
-raise the table's latest stamp on each change, and drops the `storeChanged` statics; Milestone 8 dispatches the events
-of an immediate add at the next call on the world, its stores or queries, or the next tick, and passes views to
-batches; Milestone 9 makes the target a getter-only `@EntityRef` property set by `RelationStore.add(commands,
-source, target)`, rejects provisional handles in the `@EntityRef` setters of views on live rows, throws on target-less
-adds, and drops `copyIn`/`storeBack`; Milestone 10 builds templates with `with(Class)` and `with(Class, Consumer)`
-(a derived template's `with` starting from the base's values) and rejects relationship components; Milestone 11 lets
-`@Parallel` systems record through `@Read` stores and gives each worker its own views; Milestone 12 serializes
-properties, uses `@NotSerialized`, fills evolved columns from the defaults row (no `fillDefaults`), exposes
-`serializedProperties()`, and rejects `null` in non-`@Nullable` properties on load; every milestone uses the accessor
-baseline and `BenchmarkAllocationTest`.
-
 Every milestone keeps steady-state zero allocation on the hot path, checked by exact per-thread counts, and states its
 own throughput criteria against the accessor-structured baseline ([benchmark-gates](../decisions/benchmark-gates.md)),
 under Milestone 1's harness rules (noise, non-regression and vectorizing-hardware reporting included). The Milestone 1

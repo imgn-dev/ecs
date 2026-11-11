@@ -2,7 +2,7 @@
 
 One line per design decision; each links to its record.
 
-- [archetype-soa-storage](decisions/archetype-soa-storage.md) — Archetype tables with one primitive (or typed reference) array per component property.
+- [archetype-soa-storage](decisions/archetype-soa-storage.md) — Archetype tables with one primitive (or typed reference) array per component field.
 - ~~[flyweight-components](decisions/flyweight-components.md) — Plain `@Component` classes, copied into reusable instances around each system call; the owner chose the more performant model, decided by benchmark at the start of Milestone 1.~~ Superseded by [accessor-components](decisions/accessor-components.md).
 - [accessor-components](decisions/accessor-components.md) — Components are `@Component` interfaces of getter/setter properties, implemented by generated views over the columns; values are always set through views (spike result, adopted by the owner).
 - [component-marker](decisions/component-marker.md) — Components carry `@Component` so their storage code is generated in their own module. — *Marked type is an interface since [accessor-components](decisions/accessor-components.md).*
@@ -29,7 +29,7 @@ One line per design decision; each links to its record.
 - [worker-threads](decisions/worker-threads.md) — A user-provided `ThreadFactory` switches parallelism on; groups are then parallel unless declared `parallel = false`.
 - [relationships](decisions/relationships.md) — Relationships are `@Relation` components with one `@EntityRef` target and an intrusive reverse index. — *Target is a getter-only property, set by `RelationStore.add` ([accessor-components](decisions/accessor-components.md)).*
 - [templates](decisions/templates.md) — Templates are private one-row tables of their target archetype; per-spawn values by overwriting adds. — *Values set through views ([accessor-components](decisions/accessor-components.md)).*
-- [serialization](decisions/serialization.md) — Binary snapshots with a property catalogue and generated codecs; load fires observers as one round; `@NotSerialized` marks non-serialized properties.
+- [serialization](decisions/serialization.md) — Binary snapshots with a field catalogue and generated codecs; load fires observers as one round.
 - [module-structure](decisions/module-structure.md) — `ecs-processor`, `ecs`, `ecs-testing`, plus unpublished `ecs-tests` and `ecs-benchmarks`.
 - [build-overrides](decisions/build-overrides.md) — `-Xlint:-processing` appended, `VisibilityModifier` for `GeneratedSystem`, and in benchmarks `VisibilityModifier` and `ParameterNumber` for the spike's flyweight code only (approved by the owner; narrowed once accessors won).
 - ~~[benchmark-criteria](decisions/benchmark-criteria.md) — Throughput ratios against a flyweight-structured baseline (idiomatic baseline reported); allocation < 0.01 B/op plus an exact zero test; scaling benchmarks for parallelism.~~ Superseded by [benchmark-gates](decisions/benchmark-gates.md).

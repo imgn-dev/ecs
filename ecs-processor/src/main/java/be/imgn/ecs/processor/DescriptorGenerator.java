@@ -1,0 +1,87 @@
+package be.imgn.ecs.processor;
+
+import be.imgn.gaia.processing.source.Annotation;
+import be.imgn.gaia.processing.source.CodeBlock;
+import be.imgn.gaia.processing.source.Field;
+import be.imgn.gaia.processing.source.JavaFile;
+import be.imgn.gaia.processing.source.Method;
+import be.imgn.gaia.processing.source.PrimitiveTypeName;
+import be.imgn.gaia.processing.source.Type;
+import javax.lang.model.element.Modifier;
+
+/// Generates `$C$$Component`, the descriptor of a component that inject contributes to the runtime's set of
+/// descriptors: its layout, its default values and the copy of a value into a row.
+final class DescriptorGenerator {
+
+    private DescriptorGenerator() {}
+
+    /// Returns the source of `$C$$Component` for a component.
+    static JavaFile generate(ComponentModel model) {
+        var kinds = model.members().stream()
+                .map(member ->
+                        CodeBlock.of("$T.$L", Names.COLUMN_KIND, member.column().kind()))
+                .toList();
+        var constructorArguments = CodeBlock.newBuilder().add("$T.class", model.type());
+        kinds.forEach(kind -> constructorArguments.add(", $L", kind));
+        var type = Type.newClassBuilder(model.descriptor())
+                .addAnnotation(Annotation.newBuilder(Names.INTO_SET)
+                        .addMember("value", "$T.class", Names.COMPONENT_DESCRIPTOR)
+                        .build())
+                .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
+                .superclass(Names.COMPONENT_DESCRIPTOR)
+                .addField(Field.newBuilder(String.class, "LAYOUT", Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+                        .initializer("$S", model.layout())
+                        .build())
+                .addMethod(Method.newConstructorBuilder()
+                        .addAnnotation(Names.INJECT)
+                        .addModifiers(Modifier.PUBLIC)
+                        .addStatement("super($L)", constructorArguments.build())
+                        .build())
+                .addMethod(Method.newBuilder("newValue")
+                        .addAnnotation(Override.class)
+                        .addModifiers(Modifier.PUBLIC)
+                        .returns(Object.class)
+                        .addStatement("return new $T()", model.impl())
+                        .build())
+                .addMethod(Method.newBuilder("copyIn")
+                        .addAnnotation(Override.class)
+                        .addModifiers(Modifier.PUBLIC)
+                        .addParameter(Object.class, "value")
+                        .addParameter(Names.TABLE, "table")
+                        .addParameter(PrimitiveTypeName.INT, "column")
+                        .addParameter(PrimitiveTypeName.INT, "row")
+                        .addStatement("$T.$$copyIn(($T) value, table, column, row)", model.impl(), model.type())
+                        .build())
+                .addMethod(newReferenceColumn(model))
+                .build();
+        return JavaFile.newBuilder(model.descriptor().packageName(), type).build();
+    }
+
+    private static Method newReferenceColumn(ComponentModel model) {
+        var method = Method.newBuilder("newReferenceColumn")
+                .addAnnotation(Override.class)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(Object[].class)
+                .addParameter(PrimitiveTypeName.INT, "column")
+                .addParameter(PrimitiveTypeName.INT, "capacity");
+        var references = model.members().stream()
+                .filter(member -> member.column().kind() == ColumnKind.REFERENCE)
+                .toList();
+        if (references.isEmpty()) {
+            return method.addStatement(
+                            "throw new $T($S + column)", IllegalArgumentException.class, "Not a reference column: ")
+                    .build();
+        }
+        var cases = CodeBlock.newBuilder().add("return switch (column) {\n").indent();
+        for (var member : references) {
+            cases.add(
+                    "case $L -> $L;\n",
+                    member.index(),
+                    TypeNames.newArray(member.column().creationType(), "capacity"));
+        }
+        cases.add("default -> throw new $T($S + column);\n", IllegalArgumentException.class, "Not a reference column: ")
+                .unindent()
+                .add("};\n");
+        return method.addCode(cases.build()).build();
+    }
+}

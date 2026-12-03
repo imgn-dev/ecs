@@ -6,11 +6,25 @@ import static java.lang.annotation.RetentionPolicy.CLASS;
 import java.lang.annotation.Retention;
 import java.lang.annotation.Target;
 
-/// Marks a class as a component: plain data stored by the engine in columns, one per instance field.
+/// Marks a type as a component: data the engine stores in columns, one per stored member.
 ///
-/// A component is a non-generic, top-level or static nested class extending `Object`, with an accessible no-argument
-/// constructor and at least one non-private, non-final instance field. `ecs-processor` generates its descriptor; the
-/// field initializers give the defaults of a new instance.
+/// A component is any class or interface that is not `final` (so neither a record nor an enum). Its stored members are
+/// its abstract accessor pairs (`T x()` with `void x(T)`) and its instance fields of any visibility, `transient` ones
+/// included, declared in it or inherited from a supertype that is not a component; a class may mix both. Static fields
+/// are not stored, and concrete methods are left as written. A component must not be generic, inner, local, sealed or
+/// private, nor extend or implement another component; a `final` instance field, an abstract method that is not an
+/// accessor pair, and a member whose name starts with `$` are compile errors.
+///
+/// `ecs-processor` generates a subclass of the component, which implements the accessors over the columns and copies
+/// the fields from the row before a system call and back after it. That subclass calls the component's no-argument
+/// constructor or, without one, its only non-private constructor with zero-valued arguments (`0`, `false`, `null`);
+/// several non-private constructors without a no-argument one, only private constructors, or a constructor declaring
+/// checked exceptions are compile errors. What that constructor produces is the component's default value, zeros for an
+/// interface; a constructor that throws on those arguments fails engine build with its exception.
+///
+/// Both shapes are fully supported, but accessors are the faster choice in hot systems: they read and write the columns
+/// directly, while fields are copied around every call. The Milestone 1 spike measured accessors 1.9 to 3.3 times
+/// faster than fields on aarch64 in the common case (a system updating two small components).
 ///
 /// @since 0.1.0
 @Retention(CLASS)

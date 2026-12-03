@@ -1,0 +1,62 @@
+package be.imgn.ecs.components;
+
+import be.imgn.ecs.spi.Table;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+
+/// `Health`'s implementation, hand-written in the generated shape: the public field copied directly, the private ones
+/// through `VarHandle`s. Columns in layout order: `armor`, `points`, `title`.
+public final class HealthImpl extends Health {
+    private static final VarHandle ARMOR;
+    private static final VarHandle TITLE;
+
+    static {
+        try {
+            var lookup = MethodHandles.privateLookupIn(Health.class, MethodHandles.lookup());
+            ARMOR = lookup.findVarHandle(Health.class, "armor", int.class);
+            TITLE = lookup.findVarHandle(Health.class, "title", String.class);
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    private int[] c0;
+    private int[] c1;
+    private String[] c2;
+    private int row;
+
+    public HealthImpl() {
+        c0 = new int[1];
+        c1 = new int[1];
+        c2 = new String[1];
+        super();
+    }
+
+    public void $attach(Table table, int first) {
+        c0 = table.ints(first);
+        c1 = table.ints(first + 1);
+        c2 = (String[]) table.references(first + 2);
+    }
+
+    public void $row(int row) {
+        this.row = row;
+    }
+
+    public void $load() {
+        ARMOR.set((Health) this, c0[row]);
+        points = c1[row];
+        TITLE.set((Health) this, c2[row]);
+    }
+
+    public void $store() {
+        c0[row] = (int) ARMOR.get((Health) this);
+        c1[row] = points;
+        c2[row] = (String) TITLE.get((Health) this);
+    }
+
+    static void $copyIn(Health value, Table table, int first, int row) {
+        table.ints(first)[row] = (int) ARMOR.get(value);
+        table.ints(first + 1)[row] = value.points;
+        table.references(first + 2)[row] = (String) TITLE.get(value);
+    }
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suppressions PUBLIC
+    "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+    "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+
+<!-- The checkstyle plugin reads a single suppressions file, so this one restates the parent's
+     (be/imgn/build/checkstyle-suppressions.xml in be.imgn.parent:parent:config) before adding the module's own. -->
+<suppressions>
+
+  <!-- Parent: generated sources, tests, module-info and package-info. -->
+  <suppress files="[\\/]generated-sources[\\/]" checks=".*"/>
+  <suppress files="[\\/]generated-test-sources[\\/]" checks=".*"/>
+  <suppress files="[\\/]src[\\/]test[\\/]" checks="MagicNumber|JavadocMethod|JavadocType|MethodLength|MethodName"/>
+  <suppress files="module-info\.java" checks="JavadocType|LineLength"/>
+  <suppress files="package-info\.java" checks="JavadocType"/>
+
+  <!-- Test components have public mutable fields by design: they test the field shape (build-overrides). -->
+  <suppress files="[\\/]src[\\/]test[\\/].*[\\/]components[\\/][^\\/]+\.java$" checks="VisibilityModifier"/>
+
+  <!-- Generated systems read the protected fields tables and tableCount in run() (build-overrides). -->
+  <suppress files="[\\/]spi[\\/]GeneratedSystem\.java$" checks="VisibilityModifier"/>
+
+</suppressions>

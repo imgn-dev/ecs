@@ -1,7 +1,9 @@
 # Plain component classes, accessed through flyweights
 
 **Status:** the owner chose "the more performant model": flyweights or accessor interfaces, decided by a benchmark
-spike at the start of Milestone 1 (vision §10.1)
+spike at the start of Milestone 1 (vision §10.1). **Amended by [component-shapes](component-shapes.md):** fields remain
+supported and keep this mechanism; components may also be interfaces or abstract classes with accessors, and need
+only not be final.
 
 ## Context
 

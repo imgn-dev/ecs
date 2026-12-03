@@ -3,7 +3,8 @@
 One line per design decision; each links to its record.
 
 - [archetype-soa-storage](decisions/archetype-soa-storage.md) — Archetype tables with one primitive (or typed reference) array per component field.
-- [flyweight-components](decisions/flyweight-components.md) — Plain `@Component` classes, copied into reusable instances around each system call; the owner chose the more performant model, decided by benchmark at the start of Milestone 1.
+- [flyweight-components](decisions/flyweight-components.md) — Plain `@Component` classes, copied into reusable instances around each system call; the owner chose the more performant model, decided by benchmark at the start of Milestone 1. — *Amended by [component-shapes](decisions/component-shapes.md).*
+- [component-shapes](decisions/component-shapes.md) — Components are any non-final `@Component` class or interface: accessor pairs work on the columns directly, fields are copied as flyweights; one generated `$C$$Impl` per component.
 - [component-marker](decisions/component-marker.md) — Components carry `@Component` so their storage code is generated in their own module.
 - [group-annotations](decisions/group-annotations.md) — Groups are user annotations meta-annotated `@GroupingAnnotation`, marker and key at once. — *Retention rule superseded by [system-ordering](decisions/system-ordering.md).*
 - ~~[parameter-resolution](decisions/parameter-resolution.md) — System parameters are resolved by type, `float` delta and `long` entity unannotated.~~ Superseded by [parameter-annotations](decisions/parameter-annotations.md).

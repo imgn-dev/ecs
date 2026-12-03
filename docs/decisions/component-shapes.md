@@ -1,7 +1,7 @@
 # Components of any shape: fields, accessors, or both
 
-**Status:** proposed to the owner (Milestone 1 spike gate). Amends [flyweight-components](flyweight-components.md);
-the vision text changes only once the owner approves.
+**Status:** accepted by the owner (2026-12-03, Milestone 1 spike gate). Amends
+[flyweight-components](flyweight-components.md).
 
 ## Context
 
@@ -43,6 +43,51 @@ only restriction is that the component type is not `final`.
   that abstract accessors avoid the per-call copy and let the JIT vectorize loops, so they are the faster choice in
   hot systems. Fields remain fully supported.
 
+## Details settled by speed
+
+The owner leaves the details that follow from this decision to the fastest option ("I just want the FASTEST stuff.
+You decide."). They are settled here; the vision states them.
+
+- **Tags.** A tag is a component with no stored member: a non-final class, abstract class or interface with no stored
+  field and no accessor pair. Records are final, so empty records are not tags.
+- **Values of any shape.** `World.newValue(Class<C>)` returns a detached `$C$$Impl` attached to its own one-row
+  columns, the class the hot path uses, so call sites that see it stay monomorphic. `new C()` still works for concrete
+  classes, and so do the user's own implementations of an interface.
+- **Default values** are those of a new detached `$C$$Impl`: what the constructor produces, zeros for an interface.
+- **Generic `world.add(entity, value)`.** A `ClassValue` maps each runtime class to its nearest `@Component`
+  supertype, computed once per class and allocation-free afterwards. A class that is two components at once is
+  rejected with `IllegalArgumentException`. Typed stores never take this path.
+- **Hierarchy.** Supertypes that are not components are allowed, and their instance fields are stored too. A
+  component that extends or implements another component is a compile error, as are generic, inner, local and
+  anonymous component types, and a private field of a superclass in another module (unreachable without `opens`).
+- **One generated class per component.** `$C$$Impl` holds the column arrays, set by `attach(...)` once per table, and
+  the row, set by `row(int)` once per row: the shape the spike measured. Accessor setters are plain array stores.
+  Writing through a `@Read` parameter is unsupported and documented as such; accessor writes through it reach
+  storage. There is no read-only class: a second class would make call sites bimorphic, the cost W3 measured.
+- **Change detection for accessor writes.** In the stamping loop variant only, the loop reads the bits of the tracked
+  accessor columns of the row before the call and compares them after it, as field write-back compares. Setters never
+  stamp: the spike's separate stamping cursor lost W3 at 10k and 100k entities because it made call sites bimorphic.
+  The change-detection milestone's benchmarks measure this choice.
+- **`@EntityRef` and relationship targets.** `@EntityRef` goes on a `long` field or on the getter of a `long` accessor
+  pair. A relation's target is a field: an accessor setter would bypass the relation index.
+- **Serialization** reads and writes columns, so private fields need nothing more. An accessor column is named after
+  its accessor. Accessor columns are always serialized; a value to leave out is declared as a `transient` field.
+- **Layout across compilations.** The descriptor publishes its layout as a constant: per column, the member name, its
+  shape (field or accessor), type, kind and `@EntityRef`. The processor reads that constant for components of earlier
+  compilations, and the layout hash covers the same data.
+- **Generated classes.** `$C$$Component` stays (layout, codec, defaults, store factory, value copy); `$C$$Impl` is
+  added. Columns are attached through fields, so the 255-slot limit of a `load(C, columns..., row)` signature is gone.
+- **Value copy** (`world.add`, `store.write`, templates' `with`) reads the source through the component's own members.
+  Those call sites stay monomorphic while one class reaches them, as with `World.newValue` values.
+- **A getter without a setter** is a compile error, except a relation's target getter. `default` methods are concrete
+  methods, not accessors.
+- **Private fields** are reached through `VarHandle`s obtained once in static initializers with `privateLookupIn`: class
+  initialization, not reflection on the hot path.
+- **Writes are immediate.** A throwing system leaves its accessor writes in place, as completed writes already stay.
+  Reference setters store without comparing; reference fields still compare before write-back.
+- **Allocation rule** (the owner's choice at the spike gate): exact per-thread allocation counts over N ticks, as
+  `SpikeAllocationTest` does, replace JMH's `-prof gc` criterion, which counts JMH's own threads.
+
 ## Reasons
 
 The user keeps the choice of shape, and each shape gets the fastest implementation it allows. The accessor shape
@@ -54,5 +99,5 @@ flyweight's cost.
 - Generated code has two mechanisms, plus their mix. The benchmarks measure each shape against its own baseline, and
   report the accessor shape against the field shape so the guidance stays backed by numbers.
 - The field shape keeps the flyweight caveat: an instance is valid only during the call.
-- The change to the vision (§3.2 components, §4.1 and §4.3 generated code, §10.1) and to Milestones 1–3 is written
-  only after the owner approves this record.
+- The vision, the records built on flyweights and Milestones 1–3 follow this record; Milestones 4–13 are revised
+  before their own plans.

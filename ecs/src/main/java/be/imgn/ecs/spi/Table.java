@@ -19,10 +19,22 @@ public final class Table {
 
     private static final int NO_TARGET = -1;
 
+    // Column kinds as byte codes for copyCell: an enum switch is measurably slower there, the flush's hot path.
+    private static final byte BOOLEAN_KIND = 0;
+    private static final byte BYTE_KIND = 1;
+    private static final byte SHORT_KIND = 2;
+    private static final byte CHAR_KIND = 3;
+    private static final byte INT_KIND = 4;
+    private static final byte LONG_KIND = 5;
+    private static final byte FLOAT_KIND = 6;
+    private static final byte DOUBLE_KIND = 7;
+    private static final byte REFERENCE_KIND = 8;
+
     private final int id;
     private final long[] mask;
     private final int[] firstColumn;
     private final int[] columnComponent;
+    private final byte[] columnKinds;
     private final int[] referenceColumns;
     private final Object[] columns;
     private final IntIntMap addTargets = new IntIntMap();
@@ -63,12 +75,14 @@ public final class Table {
                     .columnCount();
         }
         columnComponent = new int[columnCount];
+        columnKinds = new byte[columnCount];
         columns = new Object[columnCount];
         for (var component : components) {
             var descriptor = descriptors[component];
             for (var c = 0; c < descriptor.columnCount(); c++) {
                 var column = firstColumn[component] + c;
                 columnComponent[column] = component;
+                columnKinds[column] = kindCode(descriptor.kind(c));
                 columns[column] = newColumn(descriptor, c, capacity);
             }
         }
@@ -271,7 +285,7 @@ public final class Table {
             var targetFirst = target.firstColumn[component];
             if (targetFirst >= 0) {
                 var targetColumn = targetFirst + column - firstColumn[component];
-                System.arraycopy(columns[column], row, target.columns[targetColumn], targetRow, 1);
+                copyCell(columnKinds[column], columns[column], row, target.columns[targetColumn], targetRow);
             }
         }
     }
@@ -289,8 +303,8 @@ public final class Table {
         var last = --size;
         var moved = 0L;
         if (row != last) {
-            for (var column : columns) {
-                System.arraycopy(column, last, column, row, 1);
+            for (var column = 0; column < columns.length; column++) {
+                copyCell(columnKinds[column], columns[column], last, columns[column], row);
             }
             moved = entities[last];
             entities[row] = moved;
@@ -332,7 +346,7 @@ public final class Table {
         var fromFirst = from.firstColumn[componentId];
         checkArgument(first >= 0 && fromFirst >= 0, "both tables must hold the component");
         for (var column = first; column < columns.length && columnComponent[column] == componentId; column++) {
-            System.arraycopy(from.columns[fromFirst + column - first], fromRow, columns[column], row, 1);
+            copyCell(columnKinds[column], from.columns[fromFirst + column - first], fromRow, columns[column], row);
         }
     }
 
@@ -411,6 +425,37 @@ public final class Table {
             case DOUBLE -> new double[capacity];
             case REFERENCE -> descriptor.newReferenceColumn(column, capacity);
         };
+    }
+
+    private static byte kindCode(ColumnKind kind) {
+        return switch (kind) {
+            case BOOLEAN -> BOOLEAN_KIND;
+            case BYTE -> BYTE_KIND;
+            case SHORT -> SHORT_KIND;
+            case CHAR -> CHAR_KIND;
+            case INT -> INT_KIND;
+            case LONG -> LONG_KIND;
+            case FLOAT -> FLOAT_KIND;
+            case DOUBLE -> DOUBLE_KIND;
+            case REFERENCE -> REFERENCE_KIND;
+        };
+    }
+
+    // A typed store per kind: System.arraycopy on an Object-typed array takes the generic stub, several times slower
+    // for a single cell.
+    private static void copyCell(byte kind, Object from, int fromRow, Object to, int toRow) {
+        switch (kind) {
+            case BOOLEAN_KIND -> ((boolean[]) to)[toRow] = ((boolean[]) from)[fromRow];
+            case BYTE_KIND -> ((byte[]) to)[toRow] = ((byte[]) from)[fromRow];
+            case SHORT_KIND -> ((short[]) to)[toRow] = ((short[]) from)[fromRow];
+            case CHAR_KIND -> ((char[]) to)[toRow] = ((char[]) from)[fromRow];
+            case INT_KIND -> ((int[]) to)[toRow] = ((int[]) from)[fromRow];
+            case LONG_KIND -> ((long[]) to)[toRow] = ((long[]) from)[fromRow];
+            case FLOAT_KIND -> ((float[]) to)[toRow] = ((float[]) from)[fromRow];
+            case DOUBLE_KIND -> ((double[]) to)[toRow] = ((double[]) from)[fromRow];
+            // REFERENCE_KIND: the member array type is unknown here, and the value comes from an array of that type.
+            default -> ((Object[]) to)[toRow] = ((Object[]) from)[fromRow];
+        }
     }
 
     private static Object copyOf(Object column, int capacity) {

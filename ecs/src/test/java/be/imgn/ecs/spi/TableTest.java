@@ -3,6 +3,7 @@ package be.imgn.ecs.spi;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.ecs.Store;
 import be.imgn.ecs.components.FrozenDescriptor;
 import be.imgn.ecs.components.HealthDescriptor;
 import be.imgn.ecs.components.InventoryDescriptor;
@@ -15,6 +16,10 @@ class TableTest {
     // Ids: Health 0, Inventory 1, Position 2.
     private static final ComponentDescriptor[] DESCRIPTORS = {
         new HealthDescriptor(), new InventoryDescriptor(), new PositionDescriptor()
+    };
+
+    // Ids: AllKinds 0, Health 1.
+    private static final ComponentDescriptor[] ALL_KINDS_DESCRIPTORS = {new AllKindsDescriptor(), new HealthDescriptor()
     };
 
     private static Table table(int... components) {
@@ -229,5 +234,103 @@ class TableTest {
     void rejectsComponentsOutOfOrder() {
         assertThatThrownBy(() -> table(2, 0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> table(3)).isInstanceOf(IndexOutOfBoundsException.class);
+    }
+
+    @Test
+    void moveRowCopiesEveryColumnKind() {
+        var source = new Table(0, ALL_KINDS_DESCRIPTORS, new int[] {0}, 4);
+        var target = new Table(1, ALL_KINDS_DESCRIPTORS, new int[] {0, 1}, 4);
+        var row = source.append(7);
+        fillRow(source, row, 1);
+        target.append(8);
+        var targetRow = target.append(7);
+
+        source.moveRow(row, target, targetRow);
+
+        assertRow(target, targetRow, 1);
+    }
+
+    @Test
+    void swapRemoveMovesEveryColumnKind() {
+        var table = new Table(0, ALL_KINDS_DESCRIPTORS, new int[] {0}, 4);
+        for (var i = 0; i < 3; i++) {
+            fillRow(table, table.append(10 + i), i);
+        }
+
+        table.swapRemove(0);
+
+        assertRow(table, 0, 2);
+        assertRow(table, 1, 1);
+        assertThat(table.references(8)[2]).isNull();
+    }
+
+    @Test
+    void copyComponentCopiesEveryColumnKind() {
+        var source = new Table(0, ALL_KINDS_DESCRIPTORS, new int[] {0, 1}, 4);
+        var target = new Table(1, ALL_KINDS_DESCRIPTORS, new int[] {0}, 4);
+        source.append(7);
+        var row = source.append(8);
+        fillRow(source, row, 1);
+        var targetRow = target.append(8);
+
+        target.copyComponent(0, targetRow, source, row);
+
+        assertRow(target, targetRow, 1);
+    }
+
+    private static void fillRow(Table table, int row, int value) {
+        table.booleans(0)[row] = value % 2 == 1;
+        table.bytes(1)[row] = (byte) value;
+        table.shorts(2)[row] = (short) (value + 1);
+        table.chars(3)[row] = (char) ('a' + value);
+        table.ints(4)[row] = value + 2;
+        table.longs(5)[row] = value + 3L;
+        table.floats(6)[row] = value + 4f;
+        table.doubles(7)[row] = value + 5d;
+        table.references(8)[row] = "v" + value;
+    }
+
+    private static void assertRow(Table table, int row, int value) {
+        assertThat(table.booleans(0)[row]).isEqualTo(value % 2 == 1);
+        assertThat(table.bytes(1)[row]).isEqualTo((byte) value);
+        assertThat(table.shorts(2)[row]).isEqualTo((short) (value + 1));
+        assertThat(table.chars(3)[row]).isEqualTo((char) ('a' + value));
+        assertThat(table.ints(4)[row]).isEqualTo(value + 2);
+        assertThat(table.longs(5)[row]).isEqualTo(value + 3L);
+        assertThat(table.floats(6)[row]).isEqualTo(value + 4f);
+        assertThat(table.doubles(7)[row]).isEqualTo(value + 5d);
+        assertThat(table.references(8)[row]).isEqualTo("v" + value);
+    }
+
+    /// A descriptor with one column of each kind, in [ColumnKind] order; its reference column is a `String[]`.
+    private static final class AllKindsDescriptor extends ComponentDescriptor {
+        AllKindsDescriptor() {
+            super(Object.class, ColumnKind.values());
+        }
+
+        @Override
+        public Object newValue() {
+            throw new UnsupportedOperationException("No values");
+        }
+
+        @Override
+        public void copyIn(Object value, Table table, int column, int row) {
+            throw new UnsupportedOperationException("No values");
+        }
+
+        @Override
+        public void copyOut(Table table, int column, int row, Object into) {
+            throw new UnsupportedOperationException("No values");
+        }
+
+        @Override
+        public Store<?> newStore(StoreSupport support, int componentId) {
+            throw new UnsupportedOperationException("No store");
+        }
+
+        @Override
+        public Object[] newReferenceColumn(int column, int capacity) {
+            return new String[capacity];
+        }
     }
 }

@@ -439,13 +439,14 @@ later is a rename.
   defaults (what the constructor produces, setters a constructor calls included; zeros for an interface), and
   `world.add` copies them; a component inheriting a `protected` accessor pair from a supertype in another package
   round-trips through `newValue`, `world.add` and a system; a constructor that throws on its zero-valued arguments fails
-  engine build (zero-valued arguments: an `IllegalStateException` naming the component, with the exception as its
-  cause and asking for a non-private no-argument constructor), both for a component a system uses and for one no system uses; `@EntityId` matches
-  the created handles; ordering across hosts; the inject behaviours of §9 (factories for generated classes, a default
-  factory for a host only a generated contribution depends on, `@Default` empty sets beside contributions), a
-  `@Singleton` host shared with application code, `World` injected into a host, `Provider<Engine>` in a host; a host
-  dependency replaced through an `Injector.builder()` override (§7.17), the system seeing the replacement; the
-  interception compile error with a real inject intercepting annotation, through `TestCompiler` with both processors.
+  engine build (zero-valued arguments: an `IllegalStateException` naming the component, with the exception as its cause
+  and asking for a non-private no-argument constructor), both for a component a system uses and for one no system uses;
+  `@EntityId` matches the created handles; ordering across hosts; the inject behaviours of §9 (factories for generated
+  classes, a default factory for a host only a generated contribution depends on, `@Default` empty sets beside
+  contributions), a `@Singleton` host shared with application code, `World` injected into a host, `Provider<Engine>` in
+  a host; a host dependency replaced through an `Injector.builder()` override (§7.17), the system seeing the
+  replacement; the interception compile error with a real inject intercepting annotation, through `TestCompiler` with
+  both processors.
 - **`ZeroAllocationTest`** (`ecs-tests`): reads `com.sun.management.ThreadMXBean.getCurrentThreadAllocatedBytes()`;
   fails (never passes vacuously) unless `isThreadAllocatedMemorySupported()` and `isThreadAllocatedMemoryEnabled()`
   are both true; asserts that two consecutive readings differ by 0; builds 10,000 entities over at least four

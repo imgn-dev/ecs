@@ -2,8 +2,8 @@ package be.imgn.ecs.benchmarks.report;
 
 import org.openjdk.jmh.results.RunResult;
 
-/// One benchmark cell's result: its score, JMH's error (the half-width of the 99.9 % confidence interval, `NaN`
-/// with fewer than two iterations) and the allocation per operation under `-prof gc` (`NaN` without it).
+/// One benchmark cell's result: its score, JMH's error (the half-width of the 99.9 % confidence interval, `NaN` with
+/// fewer than two iterations) and the allocation per operation under `-prof gc` (`NaN` without it).
 ///
 /// @param score the mean score
 /// @param error the score's error

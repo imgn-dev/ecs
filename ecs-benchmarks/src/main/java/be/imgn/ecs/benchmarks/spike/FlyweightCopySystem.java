@@ -3,8 +3,8 @@ package be.imgn.ecs.benchmarks.spike;
 import be.imgn.ecs.benchmarks.spike.components.One;
 import be.imgn.ecs.benchmarks.spike.components.Wide;
 
-/// `$FlyweightHost$$copy$$System` (W2): every field of the `@Read Wide` is loaded and one is used; the
-/// stamping variant serves tables where `One` is tracked.
+/// `$FlyweightHost$$copy$$System` (W2): every field of the `@Read Wide` is loaded and one is used; the stamping variant
+/// serves tables where `One` is tracked.
 final class FlyweightCopySystem extends SpikeSystem {
     private final FlyweightHost host;
     private final StampCounter counter;

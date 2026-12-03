@@ -8,9 +8,9 @@ import java.lang.annotation.Target;
 
 /// Marks a class as a component: plain data stored by the engine in columns, one per instance field.
 ///
-/// A component is a non-generic, top-level or static nested class extending `Object`, with an accessible
-/// no-argument constructor and at least one non-private, non-final instance field. `ecs-processor` generates its
-/// descriptor; the field initializers give the defaults of a new instance.
+/// A component is a non-generic, top-level or static nested class extending `Object`, with an accessible no-argument
+/// constructor and at least one non-private, non-final instance field. `ecs-processor` generates its descriptor; the
+/// field initializers give the defaults of a new instance.
 ///
 /// @since 0.1.0
 @Retention(CLASS)

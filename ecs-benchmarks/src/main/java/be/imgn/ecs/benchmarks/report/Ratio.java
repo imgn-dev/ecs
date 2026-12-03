@@ -2,7 +2,8 @@ package be.imgn.ecs.benchmarks.report;
 
 import java.util.List;
 
-/// A ratio of mean scores with its relative error, √((e₁/s₁)² + (e₂/s₂)²), as the milestone's harness rules define it.
+/// A ratio of mean scores with its relative error, √((e₁/s₁)² + (e₂/s₂)²), as the milestone's harness rules
+/// define it.
 ///
 /// @param value the ratio
 /// @param relativeError its relative error (`NaN` when a score has no error)
@@ -14,8 +15,8 @@ record Ratio(double value, double relativeError) {
                 Math.hypot(numerator.relativeError(), denominator.relativeError()));
     }
 
-    /// The weighted geometric mean of ratios, with the relative error √(Σ (wᵢ·εᵢ)²); the weights are normalized to sum
-    /// to 1.
+    /// The weighted geometric mean of ratios, with the relative error √(Σ (wᵢ·εᵢ)²); the weights are
+    /// normalized to sum to 1.
     static Ratio weightedGeometricMean(List<Ratio> ratios, List<Double> weights) {
         var total = weights.stream().mapToDouble(Double::doubleValue).sum();
         var logarithm = 0.0;

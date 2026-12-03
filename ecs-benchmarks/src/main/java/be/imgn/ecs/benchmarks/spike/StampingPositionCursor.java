@@ -1,7 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/// The generated cursor of `Position` for tables where it is tracked: a setter stamps the row when the bits
-/// change.
+/// The generated cursor of `Position` for tables where it is tracked: a setter stamps the row when the bits change.
 final class StampingPositionCursor implements PositionView {
     private float[] x = new float[0];
     private float[] y = new float[0];

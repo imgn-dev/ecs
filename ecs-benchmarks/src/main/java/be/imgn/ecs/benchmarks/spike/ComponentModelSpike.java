@@ -14,10 +14,8 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 
 /// The component-model spike (vision §10.1, milestone 1): one tick of each workload in the flyweight shape, the
-/// accessor
-/// shape and an idiomatic loop over the same arrays. JMH forks every parameter combination separately, so the profile
-/// of
-/// one workload never leaks into another.
+/// accessor shape and an idiomatic loop over the same arrays. JMH forks every parameter combination separately, so the
+/// profile of one workload never leaks into another.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)

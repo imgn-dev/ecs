@@ -7,22 +7,29 @@ the component-model spike of vision §10.1, which decides how components are wri
 ## Scope
 
 1. **Component-model spike** (§10.1, [flyweight-components](../decisions/flyweight-components.md)): hand-written loops
-   in the exact shape each model would generate, the workloads, the decision rule and the record updates below. The
-   rest of this document assumes flyweights; if the spike selects accessor interfaces, it is revised first.
+   in the exact shape each model would generate, the workloads, the decision rule and the record updates below. Its
+   outcome is [component-shapes](../decisions/component-shapes.md) (numbers in
+   [milestone-1-spike](../benchmarks/milestone-1-spike.md)): components of any shape, which the rest of this document
+   specifies.
 2. **Build** (§5, §10.5, [build-overrides](../decisions/build-overrides.md)): module dependencies,
-   `-Xlint:-processing` and processor paths appended, the component-only `VisibilityModifier` suppression (if flyweights
-   win), reactor `ecs-processor` on `annotationProcessorPaths` verified.
-3. **`@Component` descriptors** (§3.2, §4.1): one column per instance field, `transient` ones included (Milestone 12
-   counts them in `SerializedField.column`), for all eight primitive types, enums and other references; static
-   `load`/`store`; default values from `new C()`; `@IntoSet` contribution. A field of a parameterized type
-   (`List<Item>`) gets its typed column view through a suppressed one-line helper, and the class extends `Object`
-   directly (see *Component field types and superclass* below). A component whose `load`/`store` would exceed the JVM's
-   255 parameter slots is a compile error naming the class.
+   `-Xlint:-processing` and processor paths appended, the component-only `VisibilityModifier` suppression for the
+   component classes with public fields that test the field shape, reactor `ecs-processor` on
+   `annotationProcessorPaths` verified.
+3. **`@Component` types** (§3.2, §4.1, [component-shapes](../decisions/component-shapes.md)): any class or interface
+   annotated `@Component` that is not `final`. One column per stored member, in layout order (§3.2): per abstract
+   accessor pair and per instance field of any visibility, declared or inherited from a supertype that is not a
+   component, `transient` ones included (Milestone 12 counts them in `SerializedField.column`), for all eight primitive
+   types, enums and other references. Generated per component: `$C$$Impl`, whose accessors read and write the columns
+   and whose `$load()`/`$store()` copy the fields (through `VarHandle`s where generated code cannot reach them), and
+   the descriptor `$C$$Component`: layout constant, value copy through the component's own members, default values
+   from a new detached `$C$$Impl`, `@IntoSet` contribution. `World.newValue(Class)`. A member of a parameterized type
+   (`List<Item>`) gets its typed column view through a suppressed one-line helper (see *Component member types and
+   supertypes* below).
 4. **Storage** (§6, [entity-handles](../decisions/entity-handles.md)): archetype SoA tables, dense rows with
    swap-remove, entity records, handles with a 32-bit index and a 31-bit generation, index recycling and retiring,
    cached table transitions, matching of tables against systems with bit sets.
 5. **`World` between ticks** (§3.2 engine setup, §7.17): immediate `create`, `destroy`, `add(entity, value)`,
-   `remove`, `has`, `isAlive`, `entityCount`.
+   `remove`, `has`, `isAlive`, `entityCount`; `newValue`, a setup-time allocation like `new`.
 6. **Per-entity systems** (§3.2 parameter table, system kinds): component parameters, `@Read`, `@Delta float`,
    `@EntityId long`, `World`; generated system classes (§4.3, stamp-free variant) and `$Host$$Systems` contributions
    (§4.1).
@@ -78,9 +85,9 @@ the component-model spike of vision §10.1, which decides how components are wri
   their declaration and replaced in `@Setup`, so NullAway needs no option. The spike lands first; whether JMH's
   generated sources pass `-Xlint:all -Werror` is known then; any exclusion it needs is submitted for approval, with
   its reason, before use.
-- **Checkstyle** (`ecs`, `ecs-tests`, `ecs-benchmarks`, flyweights only): a module-level suppressions file restating
-  the parent's entries and adding `VisibilityModifier` for component files, which live in packages named
-  `components`. In `ecs` the pattern matches test sources only
+- **Checkstyle** (`ecs`, `ecs-tests`, `ecs-benchmarks`): a module-level suppressions file restating the parent's
+  entries and adding `VisibilityModifier` for component files, which live in packages named `components`; it covers
+  the component classes with public fields, which test the field shape. In `ecs` the pattern matches test sources only
   (`[\\/]src[\\/]test[\\/].*[\\/]components[\\/][^\\/]+\.java$`); in `ecs-tests` (separately compiled components)
   and `ecs-benchmarks`, which keep components in `src/main/java`, it matches main and test sources
   (`[\\/]src[\\/](main|test)[\\/].*[\\/]components[\\/][^\\/]+\.java$`), as §10.5 approves.
@@ -106,11 +113,14 @@ public interface SystemGroup {
 public interface World {
     long create();
     void destroy(long entity);                      // IAE if not alive
-    void add(long entity, Object component);       // copies the fields; IAE if not alive, not a component, present
+    void add(long entity, Object component);       // copies the members; IAE if not alive, not a component (or two
+                                                    // at once), present
     void remove(long entity, Class<?> component);  // IAE if not alive or not a component; absent: no effect
     boolean has(long entity, Class<?> component);  // false for a dead or stale handle; IAE if not a component
     boolean isAlive(long entity);
     int entityCount();
+    <C> C newValue(Class<C> component);             // a new detached $C$$Impl holding the defaults (an allocation);
+                                                    // IAE if not a component
 }
 public final class EngineConfig {
     public static EngineConfig defaults();          // later milestones add options returning modified copies
@@ -119,9 +129,9 @@ public final class EngineConfig {
 // be.imgn.ecs.spi (generated code only; non-generic so @IntoSet keys are plain Set<X>)
 public abstract class ComponentDescriptor {
     protected ComponentDescriptor(Class<?> type, ColumnKind... columns);
-    public abstract Object newInstance();                               // defaults: new C()
-    public abstract void copyIn(Object value, Table table, int column, int row);  // World.add; column: the
-                                                                        // component's first; checked cast inside
+    public abstract Object newValue();                  // a new detached $C$$Impl: the defaults (World.newValue)
+    public abstract void copyIn(Object value, Table table, int column, int row);  // World.add, through C's own
+                                                        // members; column: the component's first; checked cast inside
     public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
     // Milestone 2 adds newStore(...); Milestone 12 serialized(), serializedFields(), enumConstants(column),
     // writeColumns, readColumns and fillDefaults; Milestone 13 layoutHash(); Milestone 9 a second constructor,
@@ -167,62 +177,84 @@ public interface EngineContext { int componentId(String binaryName); World world
 call that hands a member its own state (its command buffer, its queries) takes a `MemberInfo`, so observers obtain
 them exactly as systems do. Its constructor is package-private and the class sealed: only the SPI subclasses it.
 
-The runtime creates every reference column through `newReferenceColumn`, so its runtime type is the field's type and
+The runtime creates every reference column through `newReferenceColumn`, so its runtime type is the member's type and
 the cast in generated code holds; growth with `Arrays.copyOf` keeps that type.
 
-**Component field types and superclass** (settled by the owner at the Phase 2 milestones gate; vision §3.2, §10.5,
-[flyweight-components](../decisions/flyweight-components.md), [build-overrides](../decisions/build-overrides.md)):
+**Component member types and supertypes** (vision §3.2, §4.1, §10.5,
+[component-shapes](../decisions/component-shapes.md), [build-overrides](../decisions/build-overrides.md)):
 
-- *A field whose type is not reifiable* (JLS §4.7: `List<Item>`, `List<? extends Item>`, `List<Item>[]`) is
+- *A member whose type is not reifiable* (JLS §4.7: `List<Item>`, `List<? extends Item>`, `List<Item>[]`) is
   accepted. Its column is created as an array of the erasure (`new List<?>[capacity]`, `new List<?>[][capacity]`),
-  and each generated class that loads it gets its typed view through one private static helper,
+  and each generated class that reads or writes it gets its typed view through one private static helper,
   `@SuppressWarnings("unchecked") private static List<Item>[] items(Object[] column) { return (List<Item>[]) column; }`,
   the only suppressed statement in generated code. The cast is sound because only generated code stores into the
-  column, from the typed field. It costs one `checkcast` against the erasure per table change, like any reference
-  column, and C2 inlines the helper. A raw field type (`List items`) is reifiable: its column is declared in the
-  unbounded-wildcard form (`List<?>[]`), which loads into and stores from a raw field without a warning (checked
-  with javac 25 under `-Xlint:all -Werror`, arrays of raw types included), so it needs no helper. A type variable
-  cannot occur: generic, inner and local component classes are rejected.
-- *A superclass other than `Object`* is a compile error: inherited fields may be inaccessible from the descriptor's
-  package, and the column layout would depend on another class, possibly from another compilation.
+  column, from the typed member. It costs one `checkcast` against the erasure per table change, like any reference
+  column, and C2 inlines the helper. A raw member type (`List items`) is reifiable: its column is declared in the
+  unbounded-wildcard form (`List<?>[]`), which loads into and stores from a raw member without a warning (checked
+  with javac 25 under `-Xlint:all -Werror`, arrays of raw types included), so it needs no helper. A field typed by a
+  type variable of a generic supertype takes the type the component gives that variable; an unresolved type variable
+  is a compile error, and generic component types are rejected.
+- *Supertypes that are not components* are allowed, and their instance fields are stored too, in layout order
+  (§3.2). Fields `$C$$Impl` cannot reach directly (private ones, and package-private or `protected` fields of a
+  supertype in another package) go through `static final` `VarHandle`s obtained once, when the class initializes, with
+  `MethodHandles.privateLookupIn` on the declaring class (legal without `opens`: same module). A field of a supertype
+  in another module is a compile error. A component that extends or implements another component is a compile error.
 
 `World`, `Engine` and `SystemGroup` are plain interfaces; nothing requires sealing them. (Sealed types whose
 implementations sit in an internal package are fine: `ecs` is compiled as a named module, and the JVM accepts public
 permitted subclasses in another package of the same run-time module, the unnamed one included.)
 
-**Generated:** `$C$$Component` (public final, extends `ComponentDescriptor`, `@IntoSet`, `@Inject` constructor, static
-`load(C, columns..., row)` and `store(C, columns..., row)`, at most 255 parameter slots; `store` compares a reference
-before writing it); `$Host$$method$$System` (final, the loop of §4.3 without stamps, flyweights as final fields, column
-arrays fetched once per table, never per entity); `$Host$$Systems` (public final, `@IntoSet(SystemContribution.class)`,
-`@Inject` constructor taking `Provider<Host>`, vision §4.1; `create` calls `get()` once and passes the instance to
-every system it creates; Milestone 13 skips the call when the filters exclude every member). Milestone 9 adds
-`storeBack` (and `storeChanged`) for flyweight write-backs of relationship components; `store` stays complete for every
-add.
+**Generated:** `$C$$Impl` (public final, in the component's package; extends the class or implements the interface;
+the column arrays as fields, set by `$attach(table, firstColumn)` once per table, which fetches its own columns, and
+the row, set by `$row(int)` once per row; accessor getters return `column[row]`, setters store into it without
+comparing; `$load()` copies the fields from the row, `$store()` writes them back, comparing a reference before writing
+it; its constructor gives the instance its own one-row columns before calling `super(...)`, the component's
+no-argument constructor or else its only non-private one with zero-valued arguments; every generated member's name
+starts with `$`); `$C$$Component` (public final, extends `ComponentDescriptor`, `@IntoSet`, `@Inject` constructor; the
+layout as a constant, per column its member name, shape (field or accessor), type and kind, which the processor reads
+for components of earlier compilations; the value copy, reading the source through the component's own members);
+`$Host$$method$$System` (final, the loop of §4.3 without stamps: one `$C$$Impl` per component parameter as a final
+field, attached once per table and placed once per row, never a column lookup per entity; `$load()` before the call
+and `$store()` after it for a component with fields, `$store()` skipped for `@Read`); `$Host$$Systems` (public final,
+`@IntoSet(SystemContribution.class)`, `@Inject` constructor taking `Provider<Host>`, vision §4.1; `create` calls
+`get()` once and passes the instance to every system it creates; Milestone 13 skips the call when the filters exclude
+every member). Milestone 9 adds the `@EntityRef` flag to the layout constant and makes the write-back skip the target
+field of relationship components; the value copy stays complete for every add.
 
 ## Usage examples
 
-Components, with several column kinds and a default (`byte`, `short`, `char` and `double` columns appear in the
-processor tests and `FieldKindsBenchmark`):
+Components of both shapes, with several column kinds and a default (`byte`, `short`, `char` and `double` columns
+appear in the processor tests and `FieldKindsBenchmark`):
 
 ```java
 @Component
-public final class Position { public float x; public float y; }
+public interface Position {                 // accessor pairs: the faster shape
+    float x();
+    void x(float x);
+    float y();
+    void y(float y);
+}
 
 @Component
-public final class Velocity { public float dx; public float dy; }
+public interface Velocity {
+    float dx();
+    void dx(float dx);
+    float dy();
+    void dy(float dy);
+}
 
 public enum Layer { WORLD, UI }            // a plain enum: the type of an enum column
 
 @Component
-public final class Sprite {
-    public Layer layer = Layer.WORLD;       // enum column, default from new Sprite()
+public class Sprite {                       // fields: a plain class, copied around each call
+    public Layer layer = Layer.WORLD;       // enum column, default from the constructor
     public String name = "";                // reference column
     public int frame;
     public boolean visible = true;
 }
 
 @Component
-public final class Target { public long entity; }   // another entity's handle; 0L for none
+public class Target { public long entity; }   // another entity's handle; 0L for none
 ```
 
 A user group (the shipped lifecycle arrives in Milestone 4) and per-entity systems:
@@ -242,8 +274,8 @@ public final class Movement {                // the vision's host, reduced to mo
 
     @Simulation
     void move(Position position, @Read Velocity velocity, @Delta float delta) {
-        position.x += velocity.dx * delta;
-        position.y += velocity.dy * delta;
+        position.x(position.x() + velocity.dx() * delta);
+        position.y(position.y() + velocity.dy() * delta);
     }
 }
 
@@ -264,13 +296,13 @@ try (var injector = Injector.create()) {
     var engine = injector.getInstance(Engine.class);
     var world = engine.world();
     var simulation = engine.systems(Simulation.class);
-    var position = new Position();
-    var velocity = new Velocity();
+    var position = world.newValue(Position.class);   // a detached value of an interface component
+    var velocity = world.newValue(Velocity.class);
     for (int i = 0; i < 10_000; i++) {
-        position.x = i;
-        velocity.dx = 1;
+        position.x(i);
+        velocity.dx(1);
         long entity = world.create();
-        world.add(entity, position);         // copies the fields; the instance is not kept
+        world.add(entity, position);         // copies the members; the instance is not kept
         world.add(entity, velocity);
     }
     while (running) {
@@ -303,6 +335,11 @@ public final class Broken {
     @Simulation @Logged void c(Position p) {}           // @Logged intercepts (inject): allocates per call
     @Simulation void d(@Read World world) {}            // @Read on a non-component; no component parameter
 }
+
+@Component public final class Mass { public float kg; }    // a final type
+@Component public record Charge(float amount) {}          // a record (implicitly final)
+@Component public interface Speed { float value(); }      // a getter without its setter
+@Component public class Ammo { public final int max = 6; } // a final instance field
 ```
 
 ## Dependencies
@@ -326,7 +363,8 @@ inject-processor 0.2.0 has `PlanStage` default factories and depends on gaia-pro
 
 **Missing.** None blocking. gaia-core 0.2.0 has no primitive-keyed map; table transitions need an allocation-free
 `int`-to-`int` map, written in `be.imgn.ecs.internal` (open addressing). The class-to-id lookup uses a `ClassValue`
-per `World`, allocation-free once computed. Primitive maps would serve other projects too: a candidate for gaia,
+per `World`, mapping each runtime class (a user subclass or implementation included) to its nearest `@Component`
+supertype once, allocation-free afterwards. Primitive maps would serve other projects too: a candidate for gaia,
 not a prerequisite. Proposed API: `be.imgn.gaia.core.collect.IntIntMap` (mutable, open addressing, no boxing) with
 `int get(int key)` (`NoSuchElementException` when absent), `int getOrDefault(int key, int defaultValue)`,
 `void put(int key, int value)` and `int size()`; the ecs-internal class has this shape, so adopting the gaia one
@@ -337,19 +375,28 @@ later is a rename.
 - **Spike:** each shape checked against the idiomatic loop for identical results on a small world before measuring,
   W3's stamp columns included.
 - **Processor** (`ecs-processor`, gaia-processing-testing, annotations declared in test sources): generated sources for
-  each column kind, for a `transient` field (it gets a column), for raw and unbounded-wildcard field types (columns in
-  the `List<?>[]` form), for parameterized, bounded-wildcard and generic-array field types (`List<Item>`, `List<?
-  extends Item>`, `List<Item>[]`: one suppressed typed-view helper per such column and generated class, and no other
+  each column kind, as a field and as an accessor pair; for an accessor interface, a field class, a mixed abstract
+  class (fields and accessor pairs) and a component extending a non-component superclass with fields; for a private
+  field and a package-private field of a supertype in another package (both through a `static final` `VarHandle` from
+  `privateLookupIn`, no other reflection), for a `transient` field (it gets a column) and a static field (none); for a
+  field typed by a type variable of a generic supertype; for a component without a no-argument constructor (its only
+  non-private one called with zero values); for raw and unbounded-wildcard member types (columns in the `List<?>[]`
+  form), for parameterized, bounded-wildcard and generic-array member types (`List<Item>`, `List<? extends Item>`,
+  `List<Item>[]`: one suppressed typed-view helper per such column and generated class, and no other
   `@SuppressWarnings` in any generated source), for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a
-  static nested host; `store` compares a reference before writing it (assertion on the generated source); every
-  generated source compiles under `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with message
-  and line, for each check: `@Component` on an interface, enum, annotation or record; an abstract, inner, local or
-  generic class; a component class not accessible from the top level of its package (a `private` nested class); no
-  accessible no-argument constructor; a superclass other than `Object`; no instance field (until tags); a private or
-  final instance field; `load`/`store` beyond 255 parameter slots (253 `int` fields compile, 254 do not; likewise 126
-  and 127 `long` fields); a field whose type is not accessible from the descriptor (a `private` member type); at a
-  system, a field type of a component parameter not accessible from the host's package (a package-private enum of
-  another package); a parameter that is not a component, `World`, `@Delta float` or `@EntityId long`; a primitive
+  static nested host; the layout constant follows layout order (superclass chain from the topmost, interfaces
+  depth-first, the component last; fields before accessor pairs; by name), and an accessor inherited along two paths
+  is one column; `$store()` compares a reference field before writing it, and a reference setter stores without
+  comparing (assertions on the generated source); every generated source compiles under
+  `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with message and line, for each check:
+  `@Component` on a final class, a record, an enum or an annotation type; a generic, inner, local, anonymous, sealed or `private`
+  component type; a component that extends or implements another component; an abstract method that is not an
+  accessor pair; a getter without its setter, a setter without its getter; a final instance field; a member whose
+  name starts with `$`; two stored members with the same name; a field of a supertype in another module; a field
+  typed by an unresolved type variable; several non-private constructors without a no-argument one, only private
+  constructors, a constructor declaring checked exceptions; no stored member (until tags); a member whose type is not
+  accessible from the component's package (a `private` member type of another class); a parameter that is not a
+  component, `World`, `@Delta float` or `@EntityId long`; a primitive
   without `@Delta`/`@EntityId`; `@Delta` on a non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`;
   `@Read` on a non-component; a `@Nullable` component (until Milestone 3); one component or `World` twice; no component
   parameter; a static, private, abstract or generic system method, a non-`void` one, one declaring checked exceptions;
@@ -358,17 +405,24 @@ later is a rename.
   `ecs-processor`).
 - **Runtime unit tests** (`ecs`): handle packing; `0L` never issued; recycling; an index retired at generation
   2^31 − 1 (set through a package-private hook); stale handles rejected; swap-remove updates the moved entity's record
-  and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the field's array
-  type (the erasure for a parameterized field type) after creation and growth; a `List<Item>` field round-trips
+  and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the member's array
+  type (the erasure for a parameterized member type) after creation and growth; a `List<Item>` field round-trips
   through `world.add` and a system; a repeated transition reuses the cached target; component ids independent of set
   iteration order; tables created before engine build matched at build, later ones on creation; the `World`
-  contracts of the API sketch (`has` with a non-component class included); `newInstance()` returns the field
-  initializers' values and `world.add` of it stores them; engine build with empty sets; engine build fails, naming
-  the component and the system, when a system uses a component whose descriptor is absent from the set; group order;
-  an unknown key gives an empty group; re-entrant `tick`; `tick` with a negative, NaN or infinite delta throws IAE; a
-  throwing system stops the tick, the throwable propagates unchanged and the next tick runs normally.
-- **End-to-end** (`ecs-tests`): exact results of `move` and `forget` over several tables; `@Read` values are not
-  written back; `@EntityId` matches the created handles; ordering across hosts; the inject behaviours of §9 (factories
+  contracts of the API sketch (`has` with a non-component class included); `world.add` of a subclass or of a user's
+  own implementation stores it as its component; a class that is two components at once is rejected with IAE;
+  `newValue` returns the defaults and `world.add` of it stores them; engine build with empty sets; engine build
+  fails, naming the component and the system, when a system uses a component whose descriptor is absent from the
+  set; group order; an unknown key gives an empty group; re-entrant `tick`; `tick` with a negative, NaN or infinite
+  delta throws IAE; a throwing system stops the tick, the throwable propagates unchanged and the next tick runs
+  normally.
+- **End-to-end** (`ecs-tests`): exact results of `move` and `forget` over several tables, and of systems over a field
+  class with a private field and over a mixed abstract class (fields, accessor pairs, a concrete method using both, a
+  non-component superclass with a field), so accessor interfaces, fields reached directly and through `VarHandle`s,
+  and their mix all run through generated code; `@Read` fields are not written back; `newValue` of each shape holds
+  the defaults (what the constructor produces, setters a constructor calls included; zeros for an interface), and
+  `world.add` copies them; a constructor that throws on its zero-valued arguments fails engine build with its
+  exception; `@EntityId` matches the created handles; ordering across hosts; the inject behaviours of §9 (factories
   for generated classes, a default factory for a host only a generated contribution depends on, `@Default` empty sets
   beside contributions), a `@Singleton` host shared with application code, `World` injected into a host,
   `Provider<Engine>` in a host; a host dependency replaced through an `Injector.builder()` override (§7.17), the
@@ -377,11 +431,15 @@ later is a rename.
 - **`ZeroAllocationTest`** (`ecs-tests`): reads `com.sun.management.ThreadMXBean.getCurrentThreadAllocatedBytes()`;
   fails (never passes vacuously) unless `isThreadAllocatedMemorySupported()` and `isThreadAllocatedMemoryEnabled()`
   are both true; asserts that two consecutive readings differ by 0; builds 10,000 entities over at least four
-  tables and a group of `move` and `forget`; warms up with 20,000 iterations of tick plus between-tick churn
-  (destroy 100 entities, create 100 with recycled indices, `world.add` and `world.remove` on existing transitions);
-  then expects exactly 0 bytes over 2,000 further iterations. Later milestones extend this test.
+  tables and a group of `move` and `forget` (accessors and fields); warms up with 20,000 iterations of tick plus
+  between-tick churn (destroy 100 entities, create 100 with recycled indices, `world.add` and `world.remove` on
+  existing transitions); then expects exactly 0 bytes over 2,000 further iterations. Later milestones extend this
+  test.
 - **JMH smoke test** (`ecs-benchmarks`): a JUnit test running every benchmark through JMH's `Runner` with 0 forks, one
   100 ms iteration and the smallest entity count, failing on any benchmark error; part of `./mvnw verify`.
+- **Benchmark allocation test** (`ecs-benchmarks`): as `SpikeAllocationTest` does, for every library benchmark
+  workload and shape, the benchmark thread's allocated bytes over 2,000 operations after 20,000 of warm-up are exactly
+  0, with the same support checks as `ZeroAllocationTest`.
 
 ## Acceptance criteria
 
@@ -391,29 +449,38 @@ later is a rename.
   NullAway and `-Xlint:all -Werror` included, on hand-written and generated code, which proves the reactor
   `ecs-processor` resolves on `annotationProcessorPaths`. If it cannot, that is a structural blocker raised at once.
 - Every check of the processor has its compile-error test; every test of the section above passes.
-- The spike's outcome is recorded: [flyweight-components](../decisions/flyweight-components.md) gets the numbers and
-  its final status (or a new record superseding it), [DECISIONS.md](../DECISIONS.md) and vision §10.1 state the
-  result, and [build-overrides](../decisions/build-overrides.md) states whether the suppression is active.
+- The spike's outcome is recorded: [milestone-1-spike](../benchmarks/milestone-1-spike.md) holds the numbers,
+  [component-shapes](../decisions/component-shapes.md) amends
+  [flyweight-components](../decisions/flyweight-components.md), [DECISIONS.md](../DECISIONS.md) and vision §10.1
+  state the result, and [build-overrides](../decisions/build-overrides.md) states the suppression for the component
+  classes with public fields.
 
 ### Performance
 
-**Harness rules** for every milestone: each benchmark class has `library`, `flyweightBaseline` and `idiomaticBaseline`
-methods over the same workload, except benchmarks with no hand-written equivalent (such as `WorldChurnBenchmark`), whose
-methods and ratios are stated with them, and the spike (`flyweight`, `accessor`, `idiomatic`); throughput mode, one
-operation = one tick; `@Fork(3)` with `-Xms2g -Xmx2g -XX:+AlwaysPreTouch`, 5 warm-up and 5 measurement iterations of 1
-s, fixed in the class; JDK 25, G1. Baselines use arrays of the same lengths and element types; the flyweight baseline
-reproduces §4.3 exactly (flyweight fields, static load/store helpers, a monomorphic host call), the idiomatic one
-indexes the arrays directly. A ratio is mean score / mean score. Its relative error is √((e₁/s₁)² +
+**Harness rules** for every milestone: each benchmark class runs its workload with its components in each shape it
+measures, with, per shape, a library method and a hand-written baseline of the same shape (`accessor` and
+`accessorBaseline` for accessor components, `field` and `fieldBaseline` for field components), plus one
+`idiomaticBaseline`, all over the same workload, except benchmarks with no hand-written equivalent (such as
+`WorldChurnBenchmark`), whose methods and ratios are stated with them, and the spike (`flyweight`, `accessor`,
+`idiomatic`); throughput mode, one operation = one tick; `@Fork(3)` with `-Xms2g -Xmx2g -XX:+AlwaysPreTouch`, 5
+warm-up and 5 measurement iterations of 1 s, fixed in the class; JDK 25, G1. Baselines use arrays of the same lengths
+and element types; each shape baseline reproduces §4.3 exactly for its shape (a final implementation class holding the
+column arrays and the row, attached per table and placed per row; for fields, the copy into the instance before the
+call and the write-back after it; a monomorphic host call), the idiomatic one indexes the arrays directly. Gates are
+set against the baseline of the same shape; the ratios to `idiomaticBaseline` and `accessor` / `field` are reported.
+A ratio is mean score / mean score. Its relative error is √((e₁/s₁)² +
 (e₂/s₂)²), where s is a score and e its JMH error (the half-width of JMH's 99.9 % confidence interval); a weighted
 geometric mean of ratios has the relative error √(Σ (wᵢ·εᵢ)²) over the ratios' relative errors εᵢ and
 weights wᵢ. When a ratio misses its threshold by less than its error, the benchmark is rerun once and the rerun
-decides. Every library benchmark has `gc.alloc.rate.norm` < 0.01 B/op under `-prof gc`. Thresholds gate on the aarch64
-development machine; results from other machines are reported without a gate. Results are reported with JVM, CPU, core
-count and OS.
+decides. Every library workload allocates nothing in steady state, verified exactly per thread by the benchmark
+allocation test above, as `SpikeAllocationTest` does; JMH's `-prof gc` counts every thread, its own included, so it
+is not a criterion. Thresholds gate on the aarch64 development machine; results from other machines are reported
+without a gate. Results are reported with JVM, CPU, core count and OS.
 
 - **Vectorizing hardware** (vision §8.5): whenever an x86-64 machine with AVX2 or wider is measured (the spike's,
-  when available), every benchmark's `library` / `idiomaticBaseline` ratio is reported for it separately from the
-  aarch64 one, at every milestone's code review; a run is never skipped because the two ratios happen to agree.
+  when available), every benchmark's library / `idiomaticBaseline` ratios and its `accessor` / `field` ratio are
+  reported for it separately from the aarch64 ones, at every milestone's code review; a run is never skipped because
+  the ratios happen to agree.
 - **Noise rule**: scores taken in different sessions drift by several percent (heat, turbo), so a gate comparing two
   builds, or two sessions, is never finer than 0.95, and is measured only by the non-regression protocol below.
 - **Non-regression**: a benchmark that must not regress against the build before a milestone runs both builds in one
@@ -440,8 +507,9 @@ sites.
 
 **Decision rule** (the owner's criterion: the more performant model, with no margin for either). For each machine and
 each of the 12 cells, r = accessor score / flyweight score, with its interval from the harness rules' error. A
-shape with `gc.alloc.rate.norm` ≥ 0.01 B/op in any cell is fixed or, failing that, disqualified; if both are
-disqualified, the numbers go to the owner at a gate. The workloads are
+shape that allocates in any cell (`SpikeAllocationTest`: the benchmark thread's bytes, exactly; the owner's choice at
+the spike gate over JMH's `-prof gc`, which counts JMH's own threads) is fixed or, failing that, disqualified; if both
+are disqualified, the numbers go to the owner at a gate. The workloads are
 weighted by how common their shape is in a game loop: W1 0.4, W3 0.2, W4 0.2, W2 0.2 (wide components read partially are
 discouraged by vision §7.2, so W2 alone cannot decide), the three sizes of a workload sharing its weight equally. G =
 weighted geometric mean of the 12 ratios, with its interval propagated from the cells'. On that machine, accessors win
@@ -450,26 +518,29 @@ where the W1 cells (the common case) favour the shape that loses G, beyond their
 measured: the aarch64 development machine and an x86-64 machine with AVX2 or wider, where vectorization favours
 accessors most; each result states JVM, CPU, core count, OS and any virtualization layer. If both give the same winner,
 it is adopted. If they differ, a result is inconclusive, or no x86-64 machine is available (the record then says that
-case is unmeasured), the numbers go to the owner at a gate. Ratios to `idiomatic` are reported for both shapes. If
-flyweights win, the milestone continues and the numbers are part of its code review; if accessors win, the vision, the
-records and Milestones 1–3 are revised at the spike's gate, where the work stops before any code generation, and
-Milestones 4–13 (several hard-code flyweight shapes) are revised before their plans are written.
+case is unmeasured), the numbers go to the owner at a gate. Ratios to `idiomatic` are reported for both shapes.
+Outcome ([milestone-1-spike](../benchmarks/milestone-1-spike.md)): accessors win on aarch64 (G = 3.44), x86-64 is
+unmeasured, and the owner decided components of any shape at the gate
+([component-shapes](../decisions/component-shapes.md)). The vision, the records and Milestones 1–3 follow that
+decision; Milestones 4–13 (several hard-code flyweight shapes) are revised before their plans are written.
 
-**Library benchmarks** (thresholds: `library` / `flyweightBaseline`; `library` / `idiomaticBaseline` reported):
+**Library benchmarks** (thresholds: `accessor` / `accessorBaseline` and `field` / `fieldBaseline`, each; ratios to
+`idiomaticBaseline` and `accessor` / `field` reported). Each runs in both shapes except where stated:
 
 - **`IterationBenchmark`**: W1's `move` over 10k / 100k / 1M entities in one table. Threshold ≥ 0.90 / 0.95 / 0.95.
 - **`FragmentationBenchmark`**: `move` over 100k / 1M entities spread evenly over 64 tables (six one-`byte` marker
   components). Threshold ≥ 0.90.
-- **`FieldKindsBenchmark`**: `MIXED`, one field of each primitive type, an enum and a `String`, numbers updated and
+- **`FieldKindsBenchmark`**: `MIXED`, one member of each primitive type, an enum and a `String`, numbers updated and
   references unchanged; `WIDE`, workload W2; 100k / 1M. Threshold ≥ 0.95.
 - **`EntityIdBenchmark`**: `forget` (`Target`, `@EntityId long`, `World`) over 100k / 1M entities in one table, a
   quarter of the targets dead; the baselines read the same entities column and call `isAlive` through the same `World`
   instance. Threshold ≥ 0.95.
 - **`GroupOverheadBenchmark`**: 64 `move`-shaped systems (8 hosts × 8) over 100 entities, plus 15 empty matching
-  tables left by churn; the baseline calls 64 hand-written loop classes through one abstract method, each walking the
-  same 16 tables (15 of them empty), so the ratio includes skipping empty tables. Threshold ≥ 0.90.
+  tables left by churn; accessor shape only, since it measures dispatch and empty-table skipping, not the shape: the
+  baseline calls 64 hand-written loop classes through one abstract method, each walking the same 16 tables (15 of them
+  empty), so the ratio includes skipping empty tables. Threshold ≥ 0.90.
 - **`WorldChurnBenchmark`**: between ticks, 100k entities; per operation, destroy one entity, create one, two
   `world.add`. One method, `generic`; no ratio (no hand-written equivalent): throughput reported.
 
 Engine build and injector creation are setup (§8.6): no throughput criterion; their time for the `ecs-tests` fixture
-is reported. The exact zero-allocation criterion is `ZeroAllocationTest` above.
+is reported. The exact zero-allocation criteria are `ZeroAllocationTest` and the benchmark allocation test above.

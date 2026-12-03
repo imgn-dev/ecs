@@ -6,9 +6,9 @@ components through generated typed stores, and use tags. The world's structure i
 ## Scope
 
 1. **`Commands`** (§7.3, [deferred-commands](../decisions/deferred-commands.md)): `create` and `destroy` on the
-   buffer, adds and removes through stores; preallocated columnar buffers (per component one typed array per field,
-   plus operation arrays) that grow by doubling and keep their capacity; one buffer per system. Reference cells of a
-   buffer are cleared when it is applied or discarded, so it retains no garbage. A buffer records only while its
+   buffer, adds and removes through stores; preallocated columnar buffers (per component one typed array per stored
+   member, plus operation arrays) that grow by doubling and keep their capacity; one buffer per system. Reference cells
+   of a buffer are cleared when it is applied or discarded, so it retains no garbage. A buffer records only while its
    owner runs: the engine sets the buffer's `recording` flag right before its system's run and clears it right after
    (also when the run throws), and every recording call (`create`, `destroy`, the store operations taking `Commands`,
    later `activate`, `deactivate` and `spawn`) reads that flag first, one compare per call, and throws
@@ -25,7 +25,7 @@ components through generated typed stores, and use tags. The world's structure i
    creates (the length limit of its resolution array; ISE beyond); exhausting the ids throws ISE. `Store` and `World`
    reject provisional handles.
 3. **Applying** (§7.3): at the end of the group tick, buffers in system order (the defined order of Milestone 1), then
-   record order; adds are a row move plus one `System.arraycopy` per field column from the buffer, with no per-type
+   record order; adds are a row move plus one `System.arraycopy` per column from the buffer, with no per-type
    code; provisional handles resolved to real handles created in buffer order: each buffer resolves through a `long[]`
    indexed by sequence minus the start of its flush range. **Resolution rule**, for every kind of buffer (systems',
    Milestone 3's `world.commands()`, observers' in 8, chunks' in 11) and every provisional operand (a target of
@@ -62,8 +62,11 @@ components through generated typed stores, and use tags. The world's structure i
 7. **Adding a present component** (§7.3, §7.12): overwrites its value in place, without a table move; a present tag is
    a no-op. Applies to `World.add` (whose Milestone 1 "IAE if present" becomes this overwrite), store adds between
    ticks and command adds at a flush.
-8. **Tags** (§3.2, §7.13): `@Component` classes without instance fields and empty records; no columns; legal as
-   `Store<Tag>`, rejected as component parameters; `world.add(entity, Tag.class)` and `world.add(entity, new Enemy())`.
+8. **Tags** (§3.2, §7.13): components with no stored member (no stored field, no accessor pair): an empty interface,
+   or a class or abstract class without stored fields; no columns; legal as `Store<Tag>`, rejected as component
+   parameters; `world.add(entity, Tag.class)` and `world.add(entity, value)` with any instance of the tag type
+   (`new Frozen()`, `world.newValue(Enemy.class)`). Records are not components (Milestone 1), so empty records are not
+   tags.
 9. **Failure semantics** (§4.3): a throwing system stops the tick; buffers recorded since the last flush are
    discarded (their flush ranges closed, so their provisional handles are stale); what an earlier `@Flush` applied
    stays applied; the in-tick state is reset; the throwable propagates. A flush that throws (the resolution rule of
@@ -71,17 +74,19 @@ components through generated typed stores, and use tags. The world's structure i
 10. **`World.trim()`** (§6 capacity): shrinks column capacities between ticks, never drops a table.
 11. **Processor** (§3.2, §7.3): `$C$$Store` generation for every component; tags accepted by the component step;
     `Commands`, `Store<C>`, `@Read Store<C>` and `@Flush` accepted by the host step. Checks (compile errors): a tag as
-    a component parameter; a record with components; `Store` raw, with a wildcard or with a non-component argument;
+    a component parameter; `Store` raw, with a wildcard or with a non-component argument;
     `Store<C>` whose `C` comes from another compilation without `$C$$Store`; `Store<C>` twice for one `C` (a
     `@Read Store<C>` beside a `Store<C>` counts as twice); `Commands` twice; `@Read` on `Commands`; `@Flush` on a
     method that is not a system; a system whose only parameters are `Commands` or stores (no component parameter,
     until Milestone 4). A writable `C` beside a writable `Store<C>`
-    gives a note (`Diagnostic.Kind.NOTE`), never a warning, so `-Werror` builds pass (§7.3 values; documented).
+    gives a note (`Diagnostic.Kind.NOTE`), never a warning, so `-Werror` builds pass (§7.3 values; documented): a
+    store write to the current entity is overwritten by the parameter's write-back if `C` has fields, and mixes with
+    the parameter's accessor writes otherwise.
 
 ## Non-goals
 
 - Remapping provisional handles inside `@EntityRef` columns: Milestone 9. Until then a provisional handle stored in a
-  component field stays provisional (documented).
+  component stays provisional (documented).
 - `Query`, cursors, `Store.read(cursor, into)`, `world.commands()` and freezing by open cursors: Milestone 3.
 - `Commands` in no-entity systems (they arrive in Milestone 4); `@Flush` as a barrier node of the group graph:
   Milestone 4 (here it is a point in the sequential order). `@Flush` on standalone systems and
@@ -171,12 +176,12 @@ public final class SystemInfo {                      // Milestone 1 constructor 
 }
 ```
 
-A value-less add on a data component adds the defaults the no-argument constructor gives (§3.2); on a tag store,
-`read` and `write` copy nothing after the presence check, so tags follow the same rules as components with zero
-fields. A buffer's columns for a component are laid out like a one-component `Table`, so generated stores write
-recorded values with the descriptor's static `store` and the flush copies them with `System.arraycopy`. Operations
-applied at a flush skip an entity that is no longer alive (destroyed earlier in the same flush); removing an absent
-component is a no-op everywhere.
+A value-less add on a data component adds the defaults, the values of a new detached `$C$$Impl` (§3.2): what the
+constructor produces, zeros for an interface's accessors. On a tag store, `read` and `write` copy nothing after the
+presence check, so tags follow the same rules as components with no stored member. A buffer's columns for a component
+are laid out like a one-component `Table`, so generated stores copy recorded values in with the descriptor's value
+copy and the flush copies them with `System.arraycopy`. Operations applied at a flush skip an entity that is no longer
+alive (destroyed earlier in the same flush); removing an absent component is a no-op everywhere.
 
 **`world.store(Class<C>)`** maps a `Class<C>` to the `Store<?>` the descriptor creates and returns it as `Store<C>`:
 the one unchecked conversion in the runtime, through a single private helper annotated
@@ -185,8 +190,10 @@ Approved by the owner at the Phase 2 milestones gate on condition that it is not
 signature or Javadoc, and callers receive `Store<C>` with no cast or suppression of their own
 ([typed-stores](../decisions/typed-stores.md)).
 
-**Generated:** `$C$$Store` (public final, in the component's package, extends `Store<C>`, every operation a direct
-static call into `$C$$Component`; `read` and `write` decode and validate the handle once, through `locate`). The
+**Generated:** `$C$$Store` (public final, in the component's package, extends `Store<C>`, so user call sites stay
+monomorphic; values are copied in and out by `$C$$Component`'s value copy, which reads and writes through the
+component's own members, so any instance of `C` works: a `world.newValue` value, `new` on a class, or the user's own
+implementation of an interface; `read` and `write` decode and validate the handle once, through `locate`). The
 generated contribution `$Host$$Systems` takes the system's buffer from `context.commands(info)`, creates one store per
 system parameter, `new $C$$Store(context.stores(), id, readOnly, commands)` (the buffer as the store's owner), and
 passes both to the generated system's constructor, which passes them straight to the host call. The contribution
@@ -200,20 +207,25 @@ All examples use the `@Simulation` group and the components of Milestone 1, plus
 
 ```java
 @Component
-public final class Health { public int points; }
+public class Health { public int points; }    // fields
 
 @Component
-public final class Portal { public float x; public float y; }
+public interface Portal {                     // accessors
+    float x();
+    void x(float x);
+    float y();
+    void y(float y);
+}
 ```
 
 Tags:
 
 ```java
 @Component
-public final class Enemy {}           // no instance fields: a tag
+public interface Enemy {}             // nothing stored: a tag
 
 @Component
-public record Frozen() {}             // an empty record is a tag too
+public class Frozen {}                // a class without stored fields: a tag too
 ```
 
 Structural changes during a tick, with a provisional handle used again in the same buffer. `Decay` runs before
@@ -227,8 +239,13 @@ public final class Decay {
 }
 
 public final class Respawn {
-    private final Position position = new Position();   // reused for every add
+    private final Position position;                    // reused for every add
     private final Health health = new Health();
+
+    @Inject
+    public Respawn(World world) {
+        position = world.newValue(Position.class);      // Position is an interface
+    }
 
     @Simulation
     void respawn(@Read Health current, @EntityId long entity, Commands commands,
@@ -236,8 +253,8 @@ public final class Respawn {
         if (current.points <= 0) {
             commands.destroy(entity);
             long fresh = commands.create();              // provisional until the end of the tick
-            position.x = 0;
-            position.y = 0;
+            position.x(0);
+            position.y(0);
             health.points = 100;
             positions.add(commands, fresh, position);    // copied into the buffer now
             healths.add(commands, fresh, health);
@@ -251,26 +268,36 @@ Random access through stores, and a flush point:
 
 ```java
 public final class Chase {
-    private final Position goal = new Position();
+    private final Position goal;
+
+    @Inject
+    public Chase(World world) {
+        goal = world.newValue(Position.class);
+    }
 
     @Simulation
     void chase(Position position, @Read Target target, @Read Store<Position> positions) {
         if (positions.has(target.entity)) {
             positions.read(target.entity, goal);
-            position.x += (goal.x - position.x) * 0.1f;
-            position.y += (goal.y - position.y) * 0.1f;
+            position.x(position.x() + (goal.x() - position.x()) * 0.1f);
+            position.y(position.y() + (goal.y() - position.y()) * 0.1f);
         }
     }
 }
 
 public final class Reinforcements {
-    private final Position at = new Position();
+    private final Position at;
+
+    @Inject
+    public Reinforcements(World world) {
+        at = world.newValue(Position.class);
+    }
 
     @Simulation
     @Flush                                // entities recorded up to here exist for the systems after this one
     void arrive(@Read Portal portal, Commands commands, Store<Position> positions) {
-        at.x = portal.x;
-        at.y = portal.y;
+        at.x(portal.x());
+        at.y(portal.y());
         positions.add(commands, commands.create(), at);
     }
 }
@@ -280,6 +307,7 @@ Between ticks, through typed stores (allocation-free in steady state) or the gen
 
 ```java
 var positions = world.store(Position.class);     // once, at setup
+var position = world.newValue(Position.class);   // once, at setup
 long entity = world.create();
 positions.add(entity, position);                 // immediate
 positions.add(entity, position);                 // present: overwritten in place
@@ -293,7 +321,7 @@ Compile note and errors:
 ```java
 public final class Doubtful {
     @Simulation
-    void a(Position p, Store<Position> positions) {}   // note: write-back overwrites store writes to this entity
+    void a(Position p, Store<Position> positions) {}   // note: store writes to this entity mix with p's
     @Simulation
     void b(Enemy enemy) {}                             // error: Enemy is a tag; use Store<Enemy>
     @Simulation
@@ -303,10 +331,10 @@ public final class Doubtful {
 
 ## Dependencies
 
-- **Milestone 1**: descriptors with static `load`/`store` and defaults, archetype tables and cached transitions, entity
-  records and handles, `World`, generated systems and contributions with `MemberInfo`, `SystemInfo` and
-  `EngineContext`, groups and their defined order, `tick` with its re-entrancy and failure rules, the JMH harness and
-  `ZeroAllocationTest`.
+- **Milestone 1**: descriptors with their value copy and defaults, `$C$$Impl` and `World.newValue`, archetype tables
+  and cached transitions, entity records and handles, `World`, generated systems and contributions with `MemberInfo`,
+  `SystemInfo` and `EngineContext`, groups and their defined order, `tick` with its re-entrancy and failure rules, the
+  JMH harness and `ZeroAllocationTest`.
 
 ## Prerequisites from gaia and inject
 
@@ -317,14 +345,15 @@ public final class Doubtful {
 
 ## Test requirements
 
-- **Processor**: generated `$C$$Store` for a data component, for a component with every column kind, for a tag class
-  and for an empty-record tag; generated systems with `Commands`, `Store<C>` and `@Read Store<C>` parameters; all
-  compile with no warning under `-Xlint:all,-processing -Werror`. Tags accepted by the component step (a class without
-  instance fields and an empty record): this replaces Milestone 1's "no instance field" compile-error test. The note:
+- **Processor**: generated `$C$$Store` for an accessor component, a field component and one mixing both, for a
+  component with every column kind, and for an interface tag and a class tag; generated systems with `Commands`,
+  `Store<C>` and `@Read Store<C>` parameters; all compile with no warning under `-Xlint:all,-processing -Werror`. Tags
+  accepted by the component step (an empty interface, a class and an abstract class without stored fields): this
+  replaces Milestone 1's compile-error test for a component with no stored member. An empty `@Component` record stays
+  a compile error (Milestone 1's record check, tested here with an empty record). The note:
   emitted for a writable `C` beside a writable `Store<C>`, the compilation succeeding under
   `-Xlint:all,-processing -Werror`; none with `@Read Store<C>` or `@Read C`. A compile-error test, with message and
-  line, for each check of scope item 11 (the record check keeps Milestone 1's test, message updated; `Store<C>` twice
-  covers `@Read Store<C>` beside `Store<C>`).
+  line, for each check of scope item 11 (`Store<C>` twice covers `@Read Store<C>` beside `Store<C>`).
 - **Runtime unit tests** (`ecs`): provisional handle layout (bit 63, buffer id, sequence), uniqueness across buffers,
   rejection by `Store` and `World`; sequences continuing across flushes; a buffer whose range opens with fewer than
   2^31 sequences left (set through a package-private hook) takes a fresh id and its handles resolve; id exhaustion
@@ -339,8 +368,10 @@ public final class Doubtful {
   apply positions (a reverse-order apply through the hook again throws ISE rather than reading a slot);
   create then destroy of the same provisional handle in one buffer; ops on an entity destroyed earlier in the flush
   are skipped; overwrite of a present component without a table move (same table, same row); present tag add (class
-  and instance) is a no-op; absent remove is a no-op; value-less add gives the defaults; a recorded value is copied at
-  record time (a later mutation of the instance has no effect); `remove` through `Commands`; `Commands.destroy` and
+  and instance) is a no-op; absent remove is a no-op; value-less add gives the defaults (a class's constructor values,
+  zeros for an interface); store `read`, `write` and both `add`s with values of each origin (`world.newValue`, `new`
+  on a class, the user's own implementation of an interface), each reading exact values; a recorded value is copied
+  at record time (a later mutation of the instance has no effect); `remove` through `Commands`; `Commands.destroy` and
   recording adds on a dead real handle throw IAE; `Store.read` throws IAE on a dead, provisional or `C`-less entity;
   `has` false for a stale handle; `read`/`write` on a tag store; `@Read` store `write` and recording throw ISE; a
   buffer retained by its host refused (ISE, nothing recorded, the world unchanged after the flush) for `create`,
@@ -372,30 +403,34 @@ public final class Doubtful {
 
 ### Performance
 
-Harness rules of Milestone 1. Ratios are `library` / `flyweightBaseline`; `library` / `idiomaticBaseline` reported.
+Harness rules of Milestone 1. Ratios are `library` / the shape baseline, the hand-written loop with the structure the
+generated code has for each component's shape (vision §8.5); `library` / `idiomaticBaseline` reported.
 
 - **`CommandsBenchmark`**: `move`, `decay` and `respawn` over 100k entities, points spread over 1–100 (1 %) or 1–10
   (10 %) and reset to the top of the range, so 1 % or 10 % of the entities are destroyed and recreated per tick with
-  two adds (`Position`, `Health`) and a tag. The flyweight baseline runs the same flyweight loops, then applies the
-  same changes to hand-written arrays of the same layout (entity records, swap-remove, column append) with the
-  library's transition sequence: create into the empty table, then one move per add and per tag, each with its column
-  lookups. The idiomatic baseline appends each recreated entity straight into its final table. Threshold ≥ 0.80 at
-  1 %, ≥ 0.60 at 10 %.
+  two adds (`Position`, `Health`) and a tag. The shape baseline runs the same loops (accessors over attached columns
+  for `Position` and `Velocity`, `Health`'s field loaded and written back), then applies the same changes to
+  hand-written arrays of the same layout (entity records, swap-remove, column append) with the library's transition
+  sequence: create into the empty table, then one move per add and per tag, each with its column lookups. The
+  idiomatic baseline appends each recreated entity straight into its final table. Threshold ≥ 0.80 at 1 %, ≥ 0.60 at
+  10 %.
 - **`StoreAccessBenchmark`**: 100k / 1M entities, each reading a random other entity's `Position` through
-  `@Read Store<Position>` and writing its own component. Flyweight baseline: the same handle decoding, generation
-  check and record lookup (once per read, as `locate` does), per-table column lookup and flyweight load,
-  hand-written; idiomatic: direct row indexes into a single table's arrays. Threshold ≥ 0.90.
+  `@Read Store<Position>` and writing its own component. Shape baseline: the same handle decoding, generation
+  check and record lookup (once per read, as `locate` does), per-table column lookup and copy into the scratch value
+  through its accessors, hand-written; idiomatic: direct row indexes into a single table's arrays. Threshold ≥ 0.90.
 - **`EmptyCommandsBenchmark`**: one engine with two groups of the 64 systems of `GroupOverheadBenchmark`. Method
   `library` ticks the group whose systems each also take a `Commands` and a `Store<Position>` they do not use, with
   one `@Flush` in the middle; method `withoutCommands` ticks the group of the same systems without them. The ratio
   includes setting and clearing each buffer's recording flag around its system. Threshold
-  `library` / `withoutCommands` ≥ 0.95; `library` / `flyweightBaseline` (as in `GroupOverheadBenchmark`) reported.
+  `library` / `withoutCommands` ≥ 0.95; `library` / the shape baseline (as in `GroupOverheadBenchmark`) reported.
 - **`WorldChurnBenchmark`** (extended): between ticks, 100k entities; per operation, destroy one, create one, two adds
   and a tag add, so both methods extend Milestone 1's workload (scores do not compare with Milestone 1's report).
   Method `generic` (`world.add` plus `world.add(entity, Enemy.class)`) and method `typed` (world stores). Threshold
   `typed` / `generic` ≥ 0.95, typed never slower beyond noise: it skips one class lookup and a checked copy inside a
   destroy, a create and several row moves, a difference below the harness's resolution; the ratio is reported.
 
-All benchmarks: `gc.alloc.rate.norm` < 0.01 B/op. `CommandsBenchmark` is the benchmark with entity churn of §8.1.
+Every benchmark workload allocates exactly 0 bytes over N ticks after warm-up, counted per thread (the loop thread
+and every worker) as Milestone 1's harness does ([benchmark-criteria](../decisions/benchmark-criteria.md)); JMH's
+`-prof gc` is not a criterion. `CommandsBenchmark` is the benchmark with entity churn of §8.1.
 `World.trim()` allocates by design and is not on the hot path: it has no throughput criterion; its test shows that
 steady state is allocation-free again after it.

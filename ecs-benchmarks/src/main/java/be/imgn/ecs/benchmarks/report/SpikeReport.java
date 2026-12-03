@@ -67,33 +67,12 @@ final class SpikeReport {
         }
         var out = new StringBuilder();
         out.append("# Milestone 1: component-model spike\n\n");
-        machine(out);
+        out.append(machine.markdown());
         verdict(out, ratios.isEmpty() ? null : Ratio.weightedGeometricMean(ratios, weights), w1);
         cellTable(out);
         idiomaticTable(out);
         method(out);
         return out.toString();
-    }
-
-    private void machine(StringBuilder out) {
-        out.append("## Machine\n\n")
-                .append("- JVM: ")
-                .append(machine.jvm())
-                .append('\n')
-                .append("- CPU: ")
-                .append(machine.cpu())
-                .append(", SIMD: ")
-                .append(machine.vectorWidth())
-                .append('\n')
-                .append("- Cores: ")
-                .append(machine.cores())
-                .append('\n')
-                .append("- OS: ")
-                .append(machine.os())
-                .append('\n')
-                .append("- Virtualization: ")
-                .append(machine.virtualization())
-                .append("\n\n");
     }
 
     private void verdict(StringBuilder out, @Nullable Ratio g, List<Ratio> w1) {

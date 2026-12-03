@@ -17,8 +17,8 @@
   <!-- Components have public mutable fields by design (build-overrides). -->
   <suppress files="[\\/]src[\\/](main|test)[\\/].*[\\/]components[\\/][^\\/]+\.java$" checks="VisibilityModifier"/>
 
-  <!-- Spike and flyweight baselines hand-write the generated static load/store helpers, one parameter per column
+  <!-- The spike hand-writes the flyweight shape's static load/store helpers, one parameter per column
        (build-overrides). -->
-  <suppress files="[\\/]src[\\/]main[\\/].*[\\/](spike|baseline)[\\/][^\\/]+\.java$" checks="ParameterNumber"/>
+  <suppress files="[\\/]src[\\/]main[\\/].*[\\/]spike[\\/][^\\/]+\.java$" checks="ParameterNumber"/>
 
 </suppressions>

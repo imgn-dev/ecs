@@ -1,0 +1,83 @@
+package be.imgn.ecs.benchmarks;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
+import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
+import be.imgn.ecs.benchmarks.entityid.EntityIdBenchmark;
+import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
+import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
+import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
+import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
+import be.imgn.ecs.benchmarks.spike.ComponentModelSpike;
+import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.Param;
+import org.openjdk.jmh.runner.Runner;
+import org.openjdk.jmh.runner.RunnerException;
+import org.openjdk.jmh.runner.options.OptionsBuilder;
+import org.openjdk.jmh.runner.options.TimeValue;
+import org.openjdk.jmh.runner.options.VerboseMode;
+
+/// Runs every benchmark of the module through JMH's `Runner`, in this JVM (no fork), one 100 ms iteration at its
+/// smallest entity count, and fails on any benchmark error: the harness's smoke check, part of `./mvnw verify`.
+class JmhSmokeTest {
+
+    private static final String ENTITIES = "entities";
+
+    static Stream<Class<?>> benchmarks() {
+        return Stream.of(
+                IterationBenchmark.class,
+                FragmentationBenchmark.class,
+                FieldKindsBenchmark.class,
+                EntityIdBenchmark.class,
+                GroupOverheadBenchmark.class,
+                WorldChurnBenchmark.class,
+                EngineBuildBenchmark.class,
+                ComponentModelSpike.class);
+    }
+
+    @ParameterizedTest
+    @MethodSource("benchmarks")
+    void runs(Class<?> benchmark) throws RunnerException, NoSuchFieldException {
+        var options = new OptionsBuilder()
+                .include("^" + Pattern.quote(benchmark.getName()) + "\\.")
+                .forks(0)
+                .warmupIterations(0)
+                .measurementIterations(1)
+                .measurementTime(TimeValue.milliseconds(100))
+                .shouldFailOnError(true)
+                .verbosity(VerboseMode.SILENT);
+        if (Arrays.stream(benchmark.getDeclaredFields())
+                .anyMatch(field -> field.getName().equals(ENTITIES))) {
+            options.param(ENTITIES, smallest(benchmark));
+        }
+
+        var results = new Runner(options.build()).run();
+
+        assertThat(results)
+                .extracting(result -> result.getParams().getBenchmark())
+                .map(name -> name.substring(name.lastIndexOf('.') + 1))
+                .containsAll(Arrays.stream(benchmark.getMethods())
+                        .filter(method -> method.isAnnotationPresent(Benchmark.class))
+                        .map(Method::getName)
+                        .toList());
+        assertThat(results)
+                .allSatisfy(result ->
+                        assertThat(result.getPrimaryResult().getScore()).isPositive());
+    }
+
+    private static String smallest(Class<?> benchmark) throws NoSuchFieldException {
+        return Arrays.stream(benchmark
+                        .getDeclaredField(ENTITIES)
+                        .getAnnotation(Param.class)
+                        .value())
+                .min((a, b) -> Integer.compare(Integer.parseInt(a), Integer.parseInt(b)))
+                .orElseThrow();
+    }
+}

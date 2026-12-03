@@ -31,6 +31,16 @@ record Machine(String jvm, String cpu, int cores, String os, String virtualizati
                 vectorWidth(cpuInfo));
     }
 
+    boolean isAarch64() {
+        return os.endsWith("aarch64");
+    }
+
+    /// The report section naming the machine.
+    String markdown() {
+        return "## Machine\n\n- JVM: " + jvm + "\n- CPU: " + cpu + ", SIMD: " + vectorWidth + "\n- Cores: " + cores
+                + "\n- OS: " + os + "\n- Virtualization: " + virtualization + "\n\n";
+    }
+
     boolean isX86WithAvx2() {
         return vectorWidth.startsWith("AVX");
     }

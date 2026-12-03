@@ -1,5 +1,7 @@
 import be.imgn.ecs.internal.$EngineImpl$$Factory;
+import be.imgn.ecs.internal.$Wiring$$componentDescriptors$$Factory;
 import be.imgn.ecs.internal.$Wiring$$engineConfig$$Factory;
+import be.imgn.ecs.internal.$Wiring$$systemContributions$$Factory;
 import be.imgn.ecs.internal.$WorldImpl$$Factory;
 
 /// The imgn ecs runtime and its public API.
@@ -16,5 +18,7 @@ module be.imgn.ecs {
     provides be.imgn.inject.context.Factory with
             $EngineImpl$$Factory,
             $WorldImpl$$Factory,
-            $Wiring$$engineConfig$$Factory;
+            $Wiring$$componentDescriptors$$Factory,
+            $Wiring$$engineConfig$$Factory,
+            $Wiring$$systemContributions$$Factory;
 }

@@ -7,7 +7,7 @@ exactly 0 bytes; the [implementation review](reviews/milestone-1-implementation-
 
 - Awaiting: the owner's code-gate review of Milestone 1.
 - Next, after the gate: Milestone 2 (structural changes, stores and tags): its plan, then implementation. Milestones
-  4–13 are revised for component-shapes before their own plans.
+  4–13 are revised for component-shapes before their own plans. Milestone 14 (the guide) comes last.
 - Dependency: inject 0.2.1-SNAPSHOT (fixes gathered for one inject release; pinned once released).
 - x86-64 (AVX2 or wider) is unmeasured.
 

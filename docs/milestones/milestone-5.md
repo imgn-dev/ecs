@@ -302,8 +302,8 @@ End-to-end tests (`ecs-tests`):
   remaining systems in the defined order.
 - The documentation of system declaration (Milestone 4) adds `@Standalone` as the third way: the package
   documentation gets an example. The docs of `@Standalone`, `@GroupingAnnotation` and `@PhaseAnnotation` each list
-  all three ways, say there is no `@System` annotation, and link to the package documentation. So does the guide,
-  once there is one.
+  all three ways, say there is no `@System` annotation, and link to the package documentation. The guide does too
+  (Milestone 14).
 
 ### Performance
 

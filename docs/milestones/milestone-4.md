@@ -374,7 +374,7 @@ End-to-end tests (`ecs-tests`):
 - The documentation says there is no `@System` annotation, and why: it would shadow `java.lang.System`. It lists
   every way to declare a system: a group annotation, or a phase annotation. The package documentation says this
   with an example of each. The docs of `@GroupingAnnotation`, `@PhaseAnnotation`, `Engine` and `SystemGroup` repeat
-  it and link to the package documentation. So does the guide, once there is one.
+  it and link to the package documentation. The guide does too (Milestone 14).
 
 ### Performance
 

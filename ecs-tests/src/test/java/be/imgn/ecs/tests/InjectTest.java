@@ -8,8 +8,12 @@ import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.tests.Readings.PositionReading;
 import be.imgn.ecs.tests.components.$Charge$$Component;
+import be.imgn.ecs.tests.components.$Enemy$$Component;
+import be.imgn.ecs.tests.components.$Frozen$$Component;
+import be.imgn.ecs.tests.components.$Health$$Component;
 import be.imgn.ecs.tests.components.$Inventory$$Component;
 import be.imgn.ecs.tests.components.$Mob$$Component;
+import be.imgn.ecs.tests.components.$Portal$$Component;
 import be.imgn.ecs.tests.components.$Position$$Component;
 import be.imgn.ecs.tests.components.$Shield$$Component;
 import be.imgn.ecs.tests.components.$Sprite$$Component;
@@ -34,8 +38,12 @@ class InjectTest {
 
     private static final List<Class<?>> DESCRIPTORS = List.of(
             $Charge$$Component.class,
+            $Enemy$$Component.class,
+            $Frozen$$Component.class,
+            $Health$$Component.class,
             $Inventory$$Component.class,
             $Mob$$Component.class,
+            $Portal$$Component.class,
             $Position$$Component.class,
             $Shield$$Component.class,
             $Sprite$$Component.class,
@@ -45,15 +53,25 @@ class InjectTest {
 
     private static final List<Class<?>> CONTRIBUTIONS = List.of(
             $Caretaker$$Systems.class,
+            $Chase$$Systems.class,
+            $Decay$$Systems.class,
+            $Gate$$Systems.class,
             $Inspection$$Systems.class,
+            $Meddler$$Systems.class,
             $Movement$$Systems.class,
             $OrderA$$Systems.class,
             $OrderA$Nested$$Systems.class,
             $OrderB$$Systems.class,
             $Recharger$$Systems.class,
             $Referee$$Systems.class,
+            $Reinforcements$$Systems.class,
+            $Respawn$$Systems.class,
+            $Saboteur$$Systems.class,
+            $Scout$$Systems.class,
             $Spawner$$Systems.class,
-            $TargetCleanup$$Systems.class);
+            $TargetCleanup$$Systems.class,
+            $Warden$$Systems.class,
+            $Welcome$$Systems.class);
 
     @Test
     void factoriesExistForTheHosts() {

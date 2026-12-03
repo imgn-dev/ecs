@@ -31,6 +31,18 @@ public final class Readings {
         return type.cast(reading);
     }
 
+    /// Returns what the last inspection read of a component, by entity.
+    <R> Map<Long, R> all(Class<R> type) {
+        var all = new HashMap<Long, R>();
+        readings.forEach((entity, read) -> {
+            var reading = read.get(type);
+            if (reading != null) {
+                all.put(entity, type.cast(reading));
+            }
+        });
+        return all;
+    }
+
     /// Tells whether the last inspection read a component of an entity.
     boolean has(long entity, Class<?> type) {
         return readings.getOrDefault(entity, Map.of()).containsKey(type);
@@ -51,6 +63,8 @@ public final class Readings {
     record ShieldReading(float level) {}
 
     record SpriteReading(Layer layer, String name, int frame, boolean visible) {}
+
+    record HealthReading(int points) {}
 
     record TargetReading(long entity) {}
 

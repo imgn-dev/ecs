@@ -3,6 +3,7 @@ package be.imgn.ecs.tests;
 import be.imgn.ecs.EntityId;
 import be.imgn.ecs.Read;
 import be.imgn.ecs.tests.Readings.ChargeReading;
+import be.imgn.ecs.tests.Readings.HealthReading;
 import be.imgn.ecs.tests.Readings.InventoryReading;
 import be.imgn.ecs.tests.Readings.MobReading;
 import be.imgn.ecs.tests.Readings.PositionReading;
@@ -11,6 +12,7 @@ import be.imgn.ecs.tests.Readings.SpriteReading;
 import be.imgn.ecs.tests.Readings.StaminaReading;
 import be.imgn.ecs.tests.Readings.TargetReading;
 import be.imgn.ecs.tests.components.Charge;
+import be.imgn.ecs.tests.components.Health;
 import be.imgn.ecs.tests.components.Inventory;
 import be.imgn.ecs.tests.components.Mob;
 import be.imgn.ecs.tests.components.Position;
@@ -64,6 +66,11 @@ public final class Inspection {
     @Inspect
     void charge(@Read Charge charge, @EntityId long entity) {
         readings.put(entity, new ChargeReading(charge.value));
+    }
+
+    @Inspect
+    void health(@Read Health health, @EntityId long entity) {
+        readings.put(entity, new HealthReading(health.points));
     }
 
     @Inspect

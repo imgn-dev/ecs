@@ -571,6 +571,21 @@ class ComponentGenerationTest {
                 .contains(
                         "super(0, (String) null, false, 0L, 0f, 0d, (byte) 0, (short) 0, (char) 0, (List<String>) null,"
                                 + " (int[]) null);");
+        assertThat(compilation)
+                .generatedSourceFile("example.$Stamina$$Component")
+                .contains("""
+                    @Override
+                    public Object newValue() {
+                        try {
+                            return new $Stamina$$Impl();
+                        } catch (RuntimeException e) {
+                            throw new IllegalStateException(\
+                "Component " + Stamina.class.getName() + ": its constructor threw " + e + \
+                " on the zero values (0, false, null) $Stamina$$Impl passes it; \
+                add a non-private (for example protected) no-argument constructor that sets valid defaults", e);
+                        }
+                    }
+                """);
     }
 
     @Test

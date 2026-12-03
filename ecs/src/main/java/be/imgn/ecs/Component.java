@@ -20,7 +20,8 @@ import java.lang.annotation.Target;
 /// constructor or, without one, its only non-private constructor with zero-valued arguments (`0`, `false`, `null`);
 /// several non-private constructors without a no-argument one, only private constructors, or a constructor declaring
 /// checked exceptions are compile errors. What that constructor produces is the component's default value, zeros for an
-/// interface; a constructor that throws on those arguments fails engine build with its exception.
+/// interface; a constructor that throws on those arguments fails engine build with an `IllegalStateException` that
+/// names the component, has that exception as its cause and asks for a non-private no-argument constructor.
 ///
 /// Both shapes are fully supported, but accessors are the faster choice in hot systems: they read and write the columns
 /// directly, while fields are copied around every call. The Milestone 1 spike measured accessors 1.9 to 3.3 times

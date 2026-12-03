@@ -37,12 +37,7 @@ final class DescriptorGenerator {
                         .addModifiers(Modifier.PUBLIC)
                         .addStatement("super($L)", constructorArguments.build())
                         .build())
-                .addMethod(Method.newBuilder("newValue")
-                        .addAnnotation(Override.class)
-                        .addModifiers(Modifier.PUBLIC)
-                        .returns(Object.class)
-                        .addStatement("return new $T()", model.impl())
-                        .build())
+                .addMethod(newValue(model))
                 .addMethod(Method.newBuilder("copyIn")
                         .addAnnotation(Override.class)
                         .addModifiers(Modifier.PUBLIC)
@@ -55,6 +50,32 @@ final class DescriptorGenerator {
                 .addMethod(newReferenceColumn(model))
                 .build();
         return JavaFile.newBuilder(model.descriptor().packageName(), type).build();
+    }
+
+    // A constructor called with zero values may reject them: the world creates a default value when it is built, so
+    // that failure ends engine build, and the message tells the author how to fix the component.
+    private static Method newValue(ComponentModel model) {
+        var method = Method.newBuilder("newValue")
+                .addAnnotation(Override.class)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(Object.class);
+        if (model.constructorArguments().isEmpty()) {
+            return method.addStatement("return new $T()", model.impl()).build();
+        }
+        return method.beginControlFlow("try")
+                .addStatement("return new $T()", model.impl())
+                .nextControlFlow("catch ($T e)", RuntimeException.class)
+                .addStatement(
+                        "throw new $T($S + $T.class.getName() + $S + e + $S, e)",
+                        IllegalStateException.class,
+                        "Component ",
+                        model.type(),
+                        ": its constructor threw ",
+                        " on the zero values (0, false, null) " + model.impl().simpleName()
+                                + " passes it; add a non-private (for example protected) no-argument constructor"
+                                + " that sets valid defaults")
+                .endControlFlow()
+                .build();
     }
 
     private static Method newReferenceColumn(ComponentModel model) {

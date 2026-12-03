@@ -570,6 +570,9 @@ method, and not on a package-private one (checked with javac 25). Drift between 
 
 ## Decisions taken by this plan
 
+- An accessor pair declared with a raw type is a compile error (`ComponentErrorsTest.rawAccessorType`): its
+  override in `$C$$Impl` would repeat the raw type and fail user builds under `-Werror`. An accessor declaring checked
+  exceptions is a compile error too, since the value copy calls it directly.
 - `componentId` returns `-1` for an unknown component, so engine build can name the system.
 - The report tool runs JMH through its API rather than parsing JSON (no JSON dependency), without `-prof gc` for the
   library benchmarks.

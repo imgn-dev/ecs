@@ -23,6 +23,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
@@ -277,7 +278,11 @@ final class ComponentModeler {
                 setter,
                 "The setter " + describe(setter) + " has no getter: add " + parameterType(container, setter) + " "
                         + setter.getSimpleName() + "()"));
-        pairs.values().forEach(list -> list.forEach(pair -> checkThrows(pair, errors)));
+        pairs.values()
+                .forEach(list -> list.forEach(pair -> {
+                    checkThrows(pair, errors);
+                    checkRaw(pair, errors);
+                }));
         return pairs;
     }
 
@@ -285,6 +290,27 @@ final class ComponentModeler {
         return ((ExecutableType) types.asMemberOf(container, setter))
                 .getParameterTypes()
                 .getFirst();
+    }
+
+    // Overriding an accessor declared with a raw type repeats the raw type in $C$$Impl, so javac warns about code the
+    // user cannot edit, which fails builds under -Werror.
+    private void checkRaw(Pair pair, Errors errors) {
+        if (isRaw(pair.getter().getReturnType())
+                || isRaw(pair.setter().getParameters().getFirst().asType())) {
+            errors.report(
+                    pair.getter(),
+                    "The accessor " + describe(pair.getter()) + " uses a raw type, which the generated implementation"
+                            + " would repeat: give the type its arguments");
+        }
+    }
+
+    private static boolean isRaw(TypeMirror type) {
+        if (type instanceof ArrayType array) {
+            return isRaw(array.getComponentType());
+        }
+        return type instanceof DeclaredType declared
+                && declared.getTypeArguments().isEmpty()
+                && !((TypeElement) declared.asElement()).getTypeParameters().isEmpty();
     }
 
     private void checkThrows(Pair pair, Errors errors) {

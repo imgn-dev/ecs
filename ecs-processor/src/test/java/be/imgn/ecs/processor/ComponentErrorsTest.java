@@ -253,6 +253,23 @@ class ComponentErrorsTest {
     }
 
     @Test
+    void rawAccessorType() {
+        assertRawError("uses a raw type", "List items()", """
+                package example;
+
+                import be.imgn.ecs.Component;
+                import java.util.List;
+
+                @Component
+                public interface Broken {
+                    List items();
+
+                    void items(List items);
+                }
+                """);
+    }
+
+    @Test
     void accessorDeclaringCheckedExceptions() {
         assertComponentError("declares checked exceptions", "float value()", """
                 package example;

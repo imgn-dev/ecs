@@ -374,6 +374,12 @@ defaults after contributions, so a `@Default` empty set loses to any `@IntoSet`)
 inject-processor 0.2.0 has `PlanStage` default factories and depends on gaia-processing 0.2.0, the same version as
 `ecs-processor`; inject-maven-plugin 0.2.0 has `register-factories`.
 
+**Found missing during implementation and fixed in inject.** inject-processor 0.2.0 generated raw-typed factories
+for `@Provides` methods returning a parameterized type, so the `@Default` empty `Set<ComponentDescriptor>` and
+`Set<SystemContribution>` failed `-Xlint:all -Werror`. Fixed in inject (with three other processor bugs); at the
+owner's request ecs depends on inject 0.2.1-SNAPSHOT until inject 0.2.1 is released, after which `inject.version`
+is pinned to it.
+
 **Missing.** None blocking. gaia-core 0.2.0 has no primitive-keyed map; table transitions need an allocation-free
 `int`-to-`int` map, written in `be.imgn.ecs.internal` (open addressing). The class-to-id lookup uses a `ClassValue`
 per `World`, mapping each runtime class (a user subclass or implementation included) to its nearest `@Component`

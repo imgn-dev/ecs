@@ -1,0 +1,148 @@
+package be.imgn.ecs.tests;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import be.imgn.ecs.Engine;
+import be.imgn.ecs.World;
+import be.imgn.ecs.spi.ComponentDescriptor;
+import be.imgn.ecs.spi.SystemContribution;
+import be.imgn.ecs.tests.Readings.PositionReading;
+import be.imgn.ecs.tests.components.$Inventory$$Component;
+import be.imgn.ecs.tests.components.$Mob$$Component;
+import be.imgn.ecs.tests.components.$Position$$Component;
+import be.imgn.ecs.tests.components.$Shield$$Component;
+import be.imgn.ecs.tests.components.$Sprite$$Component;
+import be.imgn.ecs.tests.components.$Stamina$$Component;
+import be.imgn.ecs.tests.components.$Target$$Component;
+import be.imgn.ecs.tests.components.$Velocity$$Component;
+import be.imgn.ecs.tests.components.Position;
+import be.imgn.ecs.tests.components.Simulation;
+import be.imgn.ecs.tests.components.Target;
+import be.imgn.ecs.tests.components.Velocity;
+import be.imgn.inject.Injector;
+import be.imgn.inject.Key;
+import be.imgn.inject.TypeLiteral;
+import be.imgn.inject.context.Factory;
+import java.lang.reflect.Type;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/// The inject behaviours the engine relies on (vision §9), with the classes both processors generated.
+class InjectTest {
+
+    private static final List<Class<?>> DESCRIPTORS = List.of(
+            $Inventory$$Component.class,
+            $Mob$$Component.class,
+            $Position$$Component.class,
+            $Shield$$Component.class,
+            $Sprite$$Component.class,
+            $Stamina$$Component.class,
+            $Target$$Component.class,
+            $Velocity$$Component.class);
+
+    private static final List<Class<?>> CONTRIBUTIONS = List.of(
+            $Caretaker$$Systems.class,
+            $Inspection$$Systems.class,
+            $Movement$$Systems.class,
+            $OrderA$$Systems.class,
+            $OrderA$Nested$$Systems.class,
+            $OrderB$$Systems.class,
+            $Referee$$Systems.class,
+            $Spawner$$Systems.class,
+            $TargetCleanup$$Systems.class);
+
+    @Test
+    void factoriesExistForTheHosts() {
+        try (var injector = Injector.create()) {
+            // TargetCleanup has no @Inject constructor: only the contribution's Provider<TargetCleanup> asks for it.
+            for (var host : List.of(TargetCleanup.class, Movement.class, OrderA.Nested.class, Spawner.class)) {
+                assertThat(injector.getBeanDefinition(Key.of(host)))
+                        .as(host.getName())
+                        .get()
+                        .isInstanceOf(Factory.class);
+            }
+        }
+    }
+
+    // inject creates beans through generated factories only, so these instances prove the factories of the generated
+    // descriptors and contributions exist.
+    @Test
+    void contributionsReplaceTheDefaultEmptySets() {
+        try (var injector = Injector.create()) {
+            var descriptors = injector.getInstance(new TypeLiteral<Set<ComponentDescriptor>>() {});
+            var contributions = injector.getInstance(new TypeLiteral<Set<SystemContribution>>() {});
+
+            assertThat(descriptors).<Type>extracting(Object::getClass).containsExactlyInAnyOrderElementsOf(DESCRIPTORS);
+            assertThat(contributions)
+                    .<Type>extracting(Object::getClass)
+                    .containsExactlyInAnyOrderElementsOf(CONTRIBUTIONS);
+        }
+    }
+
+    @Test
+    void singletonHostSharedWithApplicationCode() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var spawner = injector.getInstance(Spawner.class);
+            var at = engine.world().newValue(Position.class);
+
+            spawner.spawn(at);
+            spawner.spawn(at);
+            engine.systems(Scoring.class).tick(1);
+
+            assertThat(spawner.seen()).isEqualTo(2);
+            assertThat(injector.getInstance(Spawner.class)).isSameAs(spawner);
+        }
+    }
+
+    @Test
+    void worldInjectedIntoAHost() {
+        try (var injector = Injector.create()) {
+            var spawner = injector.getInstance(Spawner.class);
+            var engine = injector.getInstance(Engine.class);
+
+            assertThat(spawner.world()).isSameAs(engine.world()).isSameAs(injector.getInstance(World.class));
+        }
+    }
+
+    @Test
+    void providerOfEngineInAHost() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var referee = injector.getInstance(Referee.class);
+            var world = engine.world();
+            world.add(world.create(), world.newValue(Target.class));
+            world.create();
+
+            engine.systems(Scoring.class).tick(1);
+
+            assertThat(referee.engine()).isSameAs(engine);
+            assertThat(referee.counted()).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void anInjectorOverrideReachesTheSystem() {
+        try (var injector = Injector.builder()
+                .bind(PhysicsSettings.class, new PhysicsSettings(2))
+                .build()) {
+            var engine = injector.getInstance(Engine.class);
+            var world = engine.world();
+            var entity = world.create();
+            var position = world.newValue(Position.class);
+            position.x(1);
+            var velocity = world.newValue(Velocity.class);
+            velocity.dx(3);
+            velocity.dy(-1);
+            world.add(entity, position);
+            world.add(entity, velocity);
+
+            engine.systems(Simulation.class).tick(0.5f);
+            engine.systems(Inspect.class).tick(0);
+
+            assertThat(injector.getInstance(Readings.class).get(entity, PositionReading.class))
+                    .isEqualTo(new PositionReading(4, -1));
+        }
+    }
+}

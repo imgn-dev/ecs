@@ -20,15 +20,41 @@
             <groupId>be.imgn.ecs</groupId>
             <artifactId>ecs</artifactId>
         </dependency>
+        <!-- The generated descriptors, contributions and inject factories refer to inject's types directly. -->
+        <dependency>
+            <groupId>be.imgn.inject</groupId>
+            <artifactId>inject</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>
         </dependency>
 
-        <!-- For the reactor order: ecs-processor is on the processor path below. -->
+        <!-- For the reactor order (ecs-processor is on the processor path below), and for the fixtures the tests
+             compile with both processors. -->
         <dependency>
             <groupId>be.imgn.ecs</groupId>
             <artifactId>ecs-processor</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>be.imgn.inject</groupId>
+            <artifactId>inject-processor</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>be.imgn.gaia</groupId>
+            <artifactId>gaia-processing-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

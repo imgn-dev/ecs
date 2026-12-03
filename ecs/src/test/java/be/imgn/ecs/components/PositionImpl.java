@@ -51,4 +51,9 @@ public final class PositionImpl implements Position {
         table.floats(first)[row] = value.x();
         table.floats(first + 1)[row] = value.y();
     }
+
+    static void $copyOut(Table table, int first, int row, Position into) {
+        into.x(table.floats(first)[row]);
+        into.y(table.floats(first + 1)[row]);
+    }
 }

@@ -314,6 +314,55 @@ public final class Table {
         }
     }
 
+    /// Copies one component's cells from a row of another table holding it into a row of this one; engine-only.
+    ///
+    /// @param componentId the component's id
+    /// @param row the row in this table
+    /// @param from the other table, of the same world
+    /// @param fromRow the row in the other table
+    /// @throws NullPointerException if `from` is `null`
+    /// @throws IllegalArgumentException if one of the tables does not hold the component
+    /// @throws IndexOutOfBoundsException if a row is not a row of its table, or if `componentId` is not a component
+    /// id of the world
+    /// @since 0.1.0
+    public void copyComponent(int componentId, int row, Table from, int fromRow) {
+        checkIndex(row, size);
+        checkIndex(fromRow, from.size);
+        var first = firstColumn[componentId];
+        var fromFirst = from.firstColumn[componentId];
+        checkArgument(first >= 0 && fromFirst >= 0, "both tables must hold the component");
+        for (var column = first; column < columns.length && columnComponent[column] == componentId; column++) {
+            System.arraycopy(from.columns[fromFirst + column - first], fromRow, columns[column], row, 1);
+        }
+    }
+
+    /// Removes every row, keeping the capacity; engine-only. The reference cells are cleared, so the table keeps no
+    /// reference to removed values.
+    ///
+    /// @since 0.1.0
+    public void clear() {
+        for (var column : referenceColumns) {
+            Arrays.fill((Object[]) columns[column], 0, size, null);
+        }
+        Arrays.fill(entities, 0, size, 0L);
+        size = 0;
+    }
+
+    /// Shrinks the capacity of every array to the number of rows, or to one row if the table is empty; engine-only.
+    /// Reference columns keep their runtime type.
+    ///
+    /// @since 0.1.0
+    public void trim() {
+        var capacity = Math.max(size, 1);
+        if (capacity == entities.length) {
+            return;
+        }
+        entities = Arrays.copyOf(entities, capacity);
+        for (var column = 0; column < columns.length; column++) {
+            columns[column] = copyOf(columns[column], capacity);
+        }
+    }
+
     /// Returns the cached table reached by adding a component to this one; engine-only.
     ///
     /// @param componentId the added component's id

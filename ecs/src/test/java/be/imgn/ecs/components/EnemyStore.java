@@ -1,0 +1,90 @@
+package be.imgn.ecs.components;
+
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.ecs.Commands;
+import be.imgn.ecs.Store;
+import be.imgn.ecs.spi.StoreSupport;
+import org.jspecify.annotations.Nullable;
+
+/// `Enemy`'s store, hand-written in the generated shape of a tag: `read` and `write` stop after the column check,
+/// adds only record.
+public final class EnemyStore extends Store<Enemy> {
+    public EnemyStore(StoreSupport support, int componentId, boolean readOnly, @Nullable Commands owner) {
+        super(support, componentId, readOnly, owner);
+    }
+
+    @Override
+    public void read(long entity, Enemy into) {
+        requireNonNull(into, "into");
+        checkAccess();
+        long location = support().locate(entity);
+        var table = support().table((int) (location >>> 32));
+        if (table.column(componentId()) < 0) {
+            throw support().missing(entity, componentId());
+        }
+    }
+
+    @Override
+    public void write(long entity, Enemy from) {
+        requireNonNull(from, "from");
+        checkWritable();
+        checkOwnerRunning();
+        checkAccess();
+        long location = support().locate(entity);
+        var table = support().table((int) (location >>> 32));
+        if (table.column(componentId()) < 0) {
+            throw support().missing(entity, componentId());
+        }
+    }
+
+    @Override
+    public boolean has(long entity) {
+        checkAccess();
+        return support().has(entity, componentId());
+    }
+
+    @Override
+    public void add(Commands commands, long entity, Enemy value) {
+        requireNonNull(commands, "commands");
+        requireNonNull(value, "value");
+        checkWritable();
+        support().record(commands, entity, componentId());
+    }
+
+    @Override
+    public void add(Commands commands, long entity) {
+        requireNonNull(commands, "commands");
+        checkWritable();
+        support().record(commands, entity, componentId());
+    }
+
+    @Override
+    public void add(long entity, Enemy value) {
+        requireNonNull(value, "value");
+        checkWritable();
+        checkStructural();
+        support().addValue(entity, componentId(), value);
+    }
+
+    @Override
+    public void add(long entity) {
+        checkWritable();
+        checkStructural();
+        support().addDefault(entity, componentId());
+    }
+
+    @Override
+    public void remove(Commands commands, long entity) {
+        requireNonNull(commands, "commands");
+        checkWritable();
+        support().recordRemove(commands, entity, componentId());
+    }
+
+    @Override
+    public void remove(long entity) {
+        checkWritable();
+        checkStructural();
+        support().remove(entity, componentId());
+    }
+}

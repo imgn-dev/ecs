@@ -51,4 +51,9 @@ public final class VelocityImpl implements Velocity {
         table.floats(first)[row] = value.dx();
         table.floats(first + 1)[row] = value.dy();
     }
+
+    static void $copyOut(Table table, int first, int row, Velocity into) {
+        into.dx(table.floats(first)[row]);
+        into.dy(table.floats(first + 1)[row]);
+    }
 }

@@ -59,4 +59,10 @@ public final class HealthImpl extends Health {
         table.ints(first + 1)[row] = value.points;
         table.references(first + 2)[row] = (String) TITLE.get(value);
     }
+
+    static void $copyOut(Table table, int first, int row, Health into) {
+        ARMOR.set(into, table.ints(first)[row]);
+        into.points = table.ints(first + 1)[row];
+        TITLE.set(into, (String) table.references(first + 2)[row]);
+    }
 }

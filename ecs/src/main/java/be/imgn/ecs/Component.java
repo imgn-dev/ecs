@@ -24,6 +24,10 @@ import java.lang.annotation.Target;
 /// `IllegalStateException` that names the component, has that exception as its cause and asks for a non-private
 /// no-argument constructor.
 ///
+/// A component storing nothing (an empty interface, or a class without stored fields) is a tag: an entity has it or
+/// not. A tag has no columns, so systems reach it through a `Store` parameter rather than as a component parameter.
+/// Records are not components, so an empty record is not a tag.
+///
 /// Both shapes are fully supported, but accessors are the faster choice in hot systems: they read and write the
 /// columns directly, while fields are copied around every call. The Milestone 1 spike measured accessors 1.9 to 3.3
 /// times faster than fields on aarch64 in the common case (a system updating two small components).

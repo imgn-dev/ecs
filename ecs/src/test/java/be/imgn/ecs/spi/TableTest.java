@@ -3,6 +3,7 @@ package be.imgn.ecs.spi;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.ecs.components.FrozenDescriptor;
 import be.imgn.ecs.components.HealthDescriptor;
 import be.imgn.ecs.components.InventoryDescriptor;
 import be.imgn.ecs.components.PositionDescriptor;
@@ -119,6 +120,86 @@ class TableTest {
 
         assertThat(target.floats(0)[targetRow]).isEqualTo(2f);
         assertThat(target.floats(1)[targetRow]).isEqualTo(3f);
+    }
+
+    @Test
+    void copyComponentCopiesOneComponentsCells() {
+        var source = table(0, 2);
+        var target = new Table(1, DESCRIPTORS, new int[] {2}, 4);
+        var row = source.append(7);
+        source.ints(0)[row] = 1;
+        source.floats(3)[row] = 2f;
+        source.floats(4)[row] = 3f;
+        target.append(8);
+        var targetRow = target.append(7);
+
+        target.copyComponent(2, targetRow, source, row);
+
+        assertThat(target.floats(0)).startsWith(0f, 2f);
+        assertThat(target.floats(1)).startsWith(0f, 3f);
+        assertThatThrownBy(() -> target.copyComponent(0, targetRow, source, row))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> target.copyComponent(2, 2, source, row)).isInstanceOf(IndexOutOfBoundsException.class);
+    }
+
+    @Test
+    void clearKeepsTheCapacityAndClearsReferences() {
+        var table = table(0);
+        for (var i = 0; i < 5; i++) {
+            var row = table.append(10 + i);
+            table.references(2)[row] = "t" + i;
+        }
+
+        table.clear();
+
+        assertThat(table.size()).isZero();
+        assertThat(table.capacity()).isEqualTo(8);
+        assertThat(table.references(2)).containsOnlyNulls();
+        assertThat(table.entities()).containsOnly(0L);
+    }
+
+    @Test
+    void trimShrinksToTheRowsOrOneRow() {
+        var table = table(0, 1);
+        for (var i = 0; i < 5; i++) {
+            var row = table.append(10 + i);
+            table.ints(1)[row] = i;
+        }
+        table.swapRemove(4);
+
+        table.trim();
+
+        assertThat(table.capacity()).isEqualTo(4);
+        assertThat(table.ints(1)).containsExactly(0, 1, 2, 3);
+        assertThat(table.references(2)).isExactlyInstanceOf(String[].class).hasSize(4);
+        assertThat(table.references(3)).isExactlyInstanceOf(List[].class).hasSize(4);
+        assertThat(table.entities()).containsExactly(10, 11, 12, 13);
+
+        while (table.size() > 0) {
+            table.swapRemove(0);
+        }
+        table.trim();
+        assertThat(table.capacity()).isEqualTo(1);
+        table.append(1);
+        table.append(2);
+        assertThat(table.capacity()).isEqualTo(2);
+    }
+
+    @Test
+    void aTagHasNoColumns() {
+        var descriptors = new ComponentDescriptor[] {new FrozenDescriptor(), new PositionDescriptor()};
+        var tag = new Table(0, descriptors, new int[] {0}, 4);
+        var both = new Table(1, descriptors, new int[] {0, 1}, 4);
+
+        assertThat(tag.contains(0)).isTrue();
+        assertThat(tag.column(0)).isZero();
+        assertThatThrownBy(() -> tag.references(0)).isInstanceOf(IndexOutOfBoundsException.class);
+        assertThat(both.column(1)).isZero();
+        var row = tag.append(5);
+        var bothRow = both.append(5);
+        tag.moveRow(row, both, bothRow);
+        both.copyComponent(0, bothRow, tag, row);
+        assertThat(both.floats(0)).hasSize(4);
     }
 
     @Test

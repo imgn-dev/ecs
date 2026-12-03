@@ -1,0 +1,73 @@
+package be.imgn.ecs;
+
+import be.imgn.ecs.internal.ApiAccess;
+import be.imgn.ecs.internal.CommandBuffer;
+
+/// A system's buffer of structural changes, applied at the end of its group's tick, or earlier at a [Flush].
+///
+/// A system receives its buffer as a parameter, and records entity creations and destructions on it, and component
+/// adds and removes through the [Store] parameters of the same system: `positions.add(commands, entity, value)`.
+/// During a tick the world's structure is frozen, so iteration never sees a table change under it; the buffers of a
+/// group are applied in the group's system order, then in record order.
+///
+/// A buffer records only while its system runs. Every recording call, including the store calls that take the
+/// buffer, throws [IllegalStateException] otherwise, before recording anything: a buffer kept by its host and used
+/// by another system, of the same group or another, or between ticks, is refused.
+///
+/// @since 0.1.0
+public final class Commands {
+
+    static {
+        ApiAccess.commands(new Access());
+    }
+
+    private final CommandBuffer buffer;
+
+    private Commands(CommandBuffer buffer) {
+        this.buffer = buffer;
+    }
+
+    /// Records the creation of an entity without components, and returns its provisional handle.
+    ///
+    /// The handle has bit 63 set, so it is never a real handle. Until the buffer is applied, it is accepted by this
+    /// buffer's later calls and by the store calls taking this buffer, so the new entity can get its components;
+    /// once the buffer is applied, the entity has a real handle and the provisional one is stale: [World] and
+    /// [Store] reject provisional handles, and so does any buffer after the flush. A provisional handle stored in a
+    /// component stays provisional.
+    ///
+    /// @return the provisional handle of the entity
+    /// @throws IllegalStateException if the buffer's system is not running, or if the buffer already holds 2^31 − 1
+    /// creations since its last flush
+    /// @since 0.1.0
+    public long create() {
+        return buffer.create();
+    }
+
+    /// Records the destruction of an entity, skipped at the flush if the entity is no longer alive by then.
+    ///
+    /// @param entity the entity's real handle, or a provisional handle of the current flush
+    /// @throws IllegalStateException if the buffer's system is not running
+    /// @throws IllegalArgumentException if a real handle is not alive, or if a provisional handle is stale
+    /// @since 0.1.0
+    public void destroy(long entity) {
+        buffer.destroy(entity);
+    }
+
+    /// Tells whether the buffer records, that is whether its system is running.
+    boolean recording() {
+        return buffer.recording();
+    }
+
+    // The engine's bridge to the constructor and the buffer, which are not part of the API.
+    private static final class Access implements ApiAccess.CommandsAccess {
+        @Override
+        public Commands newCommands(CommandBuffer buffer) {
+            return new Commands(buffer);
+        }
+
+        @Override
+        public CommandBuffer buffer(Commands commands) {
+            return commands.buffer;
+        }
+    }
+}

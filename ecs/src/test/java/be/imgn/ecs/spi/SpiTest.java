@@ -25,6 +25,17 @@ class SpiTest {
     }
 
     @Test
+    void systemInfoTellsWhetherTheSystemFlushes() {
+        assertThat(new SystemInfo("a.Host", "m", 0, "a.G", "a.C").flush()).isFalse();
+        var info = new SystemInfo("a.Host", "m", 0, "a.G", true, "a.C", "a.D");
+
+        assertThat(info.flush()).isTrue();
+        assertThat(info.components()).containsExactly("a.C", "a.D");
+        assertThatThrownBy(() -> new SystemInfo("a.Host", "m", -1, "a.G", true))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void systemInfoChecksItsArguments() {
         assertThatThrownBy(() -> new SystemInfo("a.Host", "move", -1, "a.G", "a.C"))
                 .isInstanceOf(IllegalArgumentException.class);

@@ -1,8 +1,10 @@
 package be.imgn.ecs.internal;
 
+import static be.imgn.gaia.core.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.ecs.EngineConfig;
+import be.imgn.ecs.Store;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.Table;
@@ -10,6 +12,7 @@ import be.imgn.inject.ExposeAs;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /// The world: entity records, the tables and the component registry.
 ///
@@ -19,9 +22,18 @@ import java.util.Set;
 @ExposeAs({World.class, WorldImpl.class})
 public final class WorldImpl implements World {
 
+    private static final int SCRATCH_CAPACITY = 1;
+
     private final ComponentRegistry registry;
     private final Tables tables;
     private final EntityRecords records = new EntityRecords();
+    private final BufferIds bufferIds = new BufferIds();
+    private final Flusher flusher = new Flusher();
+    private final StoreSupportImpl support;
+    // Indexed by component id, each created on first use.
+    private final @Nullable Store<?>[] stores;
+    private final @Nullable Table[] scratch;
+    private boolean ticking;
 
     /// Creates a world over a set of components.
     ///
@@ -33,31 +45,27 @@ public final class WorldImpl implements World {
         requireNonNull(config, "config");
         registry = new ComponentRegistry(components);
         tables = new Tables(registry.descriptors());
+        stores = new Store<?>[registry.size()];
+        scratch = new Table[registry.size()];
+        support = new StoreSupportImpl(this);
     }
 
     @Override
     public long create() {
-        var entity = records.allocate();
-        var root = tables.root();
-        records.place(EntityRecords.index(entity), root.id(), root.append(entity));
-        return entity;
+        checkNotTicking();
+        return createEntity();
     }
 
     @Override
     public void destroy(long entity) {
+        checkNotTicking();
         checkAlive(entity);
-        var index = EntityRecords.index(entity);
-        var table = tables.get(records.table(index));
-        var row = records.row(index);
-        var moved = table.swapRemove(row);
-        if (moved != 0L) {
-            records.moveTo(EntityRecords.index(moved), row);
-        }
-        records.free(index);
+        destroyEntity(entity);
     }
 
     @Override
     public void add(long entity, Object component) {
+        checkNotTicking();
         requireNonNull(component, "component");
         var type = switch (registry.resolve(component.getClass())) {
             case ComponentType resolved -> resolved;
@@ -67,50 +75,36 @@ public final class WorldImpl implements World {
                         + String.join(", ", ambiguous.components()));
         };
         checkAlive(entity);
-        var index = EntityRecords.index(entity);
-        var source = tables.get(records.table(index));
-        if (source.contains(type.id())) {
-            throw new IllegalArgumentException("Entity " + entity + " already has component "
-                    + type.descriptor().type().getName());
-        }
-        var target = tables.withComponent(source, type.id());
-        var targetRow = target.append(entity);
-        // The value is copied before the row moves, and its row dropped if the copy throws (the user's own getter),
-        // so a failed add leaves the entity exactly as it was.
-        var copied = false;
-        try {
-            type.descriptor().copyIn(component, target, target.column(type.id()), targetRow);
-            copied = true;
-        } finally {
-            if (!copied) {
-                target.swapRemove(targetRow);
-            }
-        }
-        finishMove(index, source, target, targetRow);
+        addValue(entity, type.id(), component);
+    }
+
+    @Override
+    public void add(long entity, Class<?> component) {
+        checkNotTicking();
+        requireNonNull(component, "component");
+        var type = componentType(component);
+        checkAlive(entity);
+        addValue(entity, type.id(), type.defaultInstance());
     }
 
     @Override
     public void remove(long entity, Class<?> component) {
+        checkNotTicking();
         requireNonNull(component, "component");
         var type = componentType(component);
         checkAlive(entity);
-        var index = EntityRecords.index(entity);
-        var source = tables.get(records.table(index));
-        if (source.contains(type.id())) {
-            move(index, source, tables.withoutComponent(source, type.id()));
-        }
+        removeComponent(entity, type.id());
     }
 
     @Override
     public boolean has(long entity, Class<?> component) {
         requireNonNull(component, "component");
-        var type = componentType(component);
-        return records.isAlive(entity)
-                && tables.get(records.table(EntityRecords.index(entity))).contains(type.id());
+        return hasComponent(entity, componentType(component).id());
     }
 
     @Override
     public boolean isAlive(long entity) {
+        checkNotProvisional(entity);
         return records.isAlive(entity);
     }
 
@@ -123,6 +117,21 @@ public final class WorldImpl implements World {
     public <C> C newValue(Class<C> component) {
         requireNonNull(component, "component");
         return component.cast(componentType(component).descriptor().newValue());
+    }
+
+    @Override
+    public <C> Store<C> store(Class<C> component) {
+        checkState(!ticking, "World.store cannot be called during a tick; take the store as a system parameter");
+        requireNonNull(component, "component");
+        return worldStore(component);
+    }
+
+    @Override
+    public void trim() {
+        checkNotTicking();
+        for (var id = 0; id < tables.count(); id++) {
+            tables.get(id).trim();
+        }
     }
 
     /// Returns a component's id by binary name.
@@ -161,6 +170,153 @@ public final class WorldImpl implements World {
         return records;
     }
 
+    BufferIds bufferIds() {
+        return bufferIds;
+    }
+
+    Flusher flusher() {
+        return flusher;
+    }
+
+    StoreSupportImpl support() {
+        return support;
+    }
+
+    ComponentDescriptor[] descriptors() {
+        return registry.descriptors();
+    }
+
+    String componentName(int componentId) {
+        return registry.type(componentId).descriptor().type().getName();
+    }
+
+    Object defaults(int componentId) {
+        return registry.type(componentId).defaultInstance();
+    }
+
+    boolean ticking() {
+        return ticking;
+    }
+
+    void ticking(boolean ticking) {
+        this.ticking = ticking;
+    }
+
+    /// Returns where a live entity's row is: its table id in the high 32 bits, the row in the low ones.
+    long locate(long entity) {
+        checkAlive(entity);
+        var index = EntityRecords.index(entity);
+        return (long) records.table(index) << Integer.SIZE | records.row(index);
+    }
+
+    /// Tells whether a real handle is alive.
+    boolean isAliveEntity(long entity) {
+        return records.isAlive(entity);
+    }
+
+    /// Tells whether an entity is alive and has a component.
+    boolean hasComponent(long entity, int componentId) {
+        checkNotProvisional(entity);
+        return records.isAlive(entity)
+                && tables.get(records.table(EntityRecords.index(entity))).contains(componentId);
+    }
+
+    /// Creates an entity in the empty table.
+    long createEntity() {
+        var entity = records.allocate();
+        var root = tables.root();
+        records.place(EntityRecords.index(entity), root.id(), root.append(entity));
+        return entity;
+    }
+
+    /// Destroys a live entity.
+    void destroyEntity(long entity) {
+        var index = EntityRecords.index(entity);
+        var table = tables.get(records.table(index));
+        var row = records.row(index);
+        var moved = table.swapRemove(row);
+        if (moved != 0L) {
+            records.moveTo(EntityRecords.index(moved), row);
+        }
+        records.free(index);
+    }
+
+    /// Adds a component with a value to a live entity, or overwrites it in place if present.
+    void addValue(long entity, int componentId, Object value) {
+        var descriptor = registry.type(componentId).descriptor();
+        var index = EntityRecords.index(entity);
+        var source = tables.get(records.table(index));
+        if (source.contains(componentId)) {
+            overwrite(source, records.row(index), componentId, descriptor, value);
+            return;
+        }
+        var target = tables.withComponent(source, componentId);
+        var targetRow = target.append(entity);
+        // The value is copied before the row moves, and its row dropped if the copy throws (the user's own getter),
+        // so a failed add leaves the entity exactly as it was.
+        var copied = false;
+        try {
+            descriptor.copyIn(value, target, target.column(componentId), targetRow);
+            copied = true;
+        } finally {
+            if (!copied) {
+                target.swapRemove(targetRow);
+            }
+        }
+        finishMove(index, source, target, targetRow);
+    }
+
+    /// Adds a component to a live entity from a row of a buffer's table, or overwrites it in place if present.
+    void addFrom(long entity, int componentId, Table buffer, int slot) {
+        var index = EntityRecords.index(entity);
+        var source = tables.get(records.table(index));
+        if (source.contains(componentId)) {
+            source.copyComponent(componentId, records.row(index), buffer, slot);
+            return;
+        }
+        var target = tables.withComponent(source, componentId);
+        var targetRow = target.append(entity);
+        target.copyComponent(componentId, targetRow, buffer, slot);
+        finishMove(index, source, target, targetRow);
+    }
+
+    /// Removes a component from a live entity; nothing happens if it does not have it.
+    void removeComponent(long entity, int componentId) {
+        var index = EntityRecords.index(entity);
+        var source = tables.get(records.table(index));
+        if (source.contains(componentId)) {
+            move(index, source, tables.withoutComponent(source, componentId));
+        }
+    }
+
+    /// Checks that a handle is real and alive.
+    void checkAlive(long entity) {
+        checkNotProvisional(entity);
+        if (!records.isAlive(entity)) {
+            throw new IllegalArgumentException("Entity " + entity + " is not alive");
+        }
+    }
+
+    // The value goes through a one-row scratch table first, so a copy that throws (the user's own getter) leaves
+    // the entity's row as it was.
+    private void overwrite(Table table, int row, int componentId, ComponentDescriptor descriptor, Object value) {
+        if (descriptor.columnCount() == 0) {
+            return;
+        }
+        var scratchTable = scratch[componentId];
+        if (scratchTable == null) {
+            scratchTable = new Table(0, registry.descriptors(), new int[] {componentId}, SCRATCH_CAPACITY);
+            scratch[componentId] = scratchTable;
+        }
+        var scratchRow = scratchTable.append(0L);
+        try {
+            descriptor.copyIn(value, scratchTable, scratchTable.column(componentId), scratchRow);
+            table.copyComponent(componentId, row, scratchTable, scratchRow);
+        } finally {
+            scratchTable.clear();
+        }
+    }
+
     // Moves a live entity's row to another table; the cells of components the target lacks are dropped, and those
     // of components the source lacks are left for the caller.
     private void move(int index, Table source, Table target) {
@@ -191,10 +347,28 @@ public final class WorldImpl implements World {
         return type;
     }
 
-    private void checkAlive(long entity) {
-        if (!records.isAlive(entity)) {
-            throw new IllegalArgumentException("Entity " + entity + " is not alive");
+    private void checkNotTicking() {
+        checkState(!ticking, "Structural changes are frozen during a tick; record them through Commands");
+    }
+
+    private static void checkNotProvisional(long entity) {
+        if (entity < 0) {
+            throw new IllegalArgumentException("Entity " + entity
+                    + " is a provisional handle from Commands.create; it is real only once its buffer is applied");
         }
+    }
+
+    // The one unchecked conversion of the runtime. Invariant: the descriptor of a component C creates its generated
+    // $C$$Store, which extends Store<C>, and stores[id] holds only what the descriptor of component id created.
+    @SuppressWarnings("unchecked")
+    private <C> Store<C> worldStore(Class<C> component) {
+        var type = componentType(component);
+        var store = stores[type.id()];
+        if (store == null) {
+            store = type.descriptor().newStore(support, type.id());
+            stores[type.id()] = store;
+        }
+        return (Store<C>) store;
     }
 
     private static IllegalArgumentException notAComponent(Class<?> type) {

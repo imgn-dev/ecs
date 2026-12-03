@@ -1,7 +1,9 @@
 package be.imgn.ecs.components;
 
+import be.imgn.ecs.Store;
 import be.imgn.ecs.spi.ColumnKind;
 import be.imgn.ecs.spi.ComponentDescriptor;
+import be.imgn.ecs.spi.StoreSupport;
 import be.imgn.ecs.spi.Table;
 
 /// `Health`'s descriptor, hand-written in the generated shape.
@@ -18,6 +20,16 @@ public final class HealthDescriptor extends ComponentDescriptor {
     @Override
     public void copyIn(Object value, Table table, int column, int row) {
         HealthImpl.$copyIn((Health) value, table, column, row);
+    }
+
+    @Override
+    public void copyOut(Table table, int column, int row, Object into) {
+        HealthImpl.$copyOut(table, column, row, (Health) into);
+    }
+
+    @Override
+    public Store<?> newStore(StoreSupport support, int componentId) {
+        return new HealthStore(support, componentId, false, null);
     }
 
     @Override

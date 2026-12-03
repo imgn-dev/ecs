@@ -46,4 +46,8 @@ public final class InventoryImpl extends Inventory {
     static void $copyIn(Inventory value, Table table, int first, int row) {
         table.references(first)[row] = (List<?>) ITEMS.get(value);
     }
+
+    static void $copyOut(Table table, int first, int row, Inventory into) {
+        ITEMS.set(into, (List<?>) table.references(first)[row]);
+    }
 }

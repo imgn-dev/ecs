@@ -1,13 +1,17 @@
 package be.imgn.ecs.internal;
 
+import static be.imgn.gaia.core.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.ecs.Commands;
 import be.imgn.ecs.Engine;
 import be.imgn.ecs.EngineConfig;
 import be.imgn.ecs.SystemGroup;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.MemberInfo;
+import be.imgn.ecs.spi.StoreSupport;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.spi.Table;
 import be.imgn.inject.ExposeAs;
@@ -21,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /// The engine: creates the systems of every contribution, groups and orders them, and matches tables against them.
 ///
@@ -38,7 +43,7 @@ public final class EngineImpl implements Engine {
     private final GeneratedSystem[] systems;
     private final long[][] masks;
     private final Map<String, SystemGroupImpl> groups = new HashMap<>();
-    private boolean ticking;
+    private final Context context;
 
     /// Builds the engine.
     ///
@@ -50,11 +55,12 @@ public final class EngineImpl implements Engine {
     public EngineImpl(WorldImpl world, Set<SystemContribution> contributions, EngineConfig config) {
         requireNonNull(config, "config");
         this.world = world;
-        var context = new Context(world);
+        context = new Context(world);
         var created = new ArrayList<GeneratedSystem>();
         for (var contribution : contributions) {
             created.addAll(List.of(contribution.create(context)));
         }
+        context.built();
         created.sort(ORDER);
         systems = created.toArray(GeneratedSystem[]::new);
         masks = new long[systems.length][];
@@ -64,8 +70,7 @@ public final class EngineImpl implements Engine {
             byGroup.computeIfAbsent(systems[i].info().group(), group -> new ArrayList<>())
                     .add(systems[i]);
         }
-        byGroup.forEach((group, members) ->
-                groups.put(group, new SystemGroupImpl(this, members.toArray(GeneratedSystem[]::new))));
+        byGroup.forEach((group, members) -> groups.put(group, group(members)));
         world.tableListener(this::match);
     }
 
@@ -77,15 +82,18 @@ public final class EngineImpl implements Engine {
     @Override
     public SystemGroup systems(Class<? extends Annotation> group) {
         requireNonNull(group, "group");
-        return groups.computeIfAbsent(group.getName(), name -> new SystemGroupImpl(this, new GeneratedSystem[0]));
+        return groups.computeIfAbsent(group.getName(), name -> group(List.of()));
     }
 
-    boolean ticking() {
-        return ticking;
-    }
-
-    void ticking(boolean ticking) {
-        this.ticking = ticking;
+    private SystemGroupImpl group(List<GeneratedSystem> members) {
+        var systems = members.toArray(GeneratedSystem[]::new);
+        @Nullable CommandBuffer[] buffers = new CommandBuffer[systems.length];
+        var flush = new boolean[systems.length];
+        for (var i = 0; i < systems.length; i++) {
+            buffers[i] = context.buffer(systems[i].info());
+            flush[i] = systems[i].info().flush();
+        }
+        return new SystemGroupImpl(world, systems, buffers, flush);
     }
 
     private long[] mask(GeneratedSystem system) {
@@ -111,10 +119,49 @@ public final class EngineImpl implements Engine {
         }
     }
 
-    private record Context(WorldImpl world) implements EngineContext {
+    // Buffers are keyed by host and declaration index, which identify a member whichever MemberInfo instance names it.
+    private record MemberKey(String host, int declarationIndex) {}
+
+    private static final class Context implements EngineContext {
+        private final WorldImpl world;
+        private final Map<MemberKey, CommandBuffer> buffers = new HashMap<>();
+        private boolean built;
+
+        Context(WorldImpl world) {
+            this.world = world;
+        }
+
         @Override
         public int componentId(String binaryName) {
             return world.componentId(binaryName);
+        }
+
+        @Override
+        public World world() {
+            return world;
+        }
+
+        @Override
+        public StoreSupport stores() {
+            return world.support();
+        }
+
+        @Override
+        public Commands commands(MemberInfo member) {
+            requireNonNull(member, "member");
+            checkState(!built, "Buffers are created only while the engine is built");
+            return buffers.computeIfAbsent(
+                            new MemberKey(member.host(), member.declarationIndex()), key -> new CommandBuffer(world))
+                    .commands();
+        }
+
+        void built() {
+            built = true;
+        }
+
+        @Nullable
+        CommandBuffer buffer(MemberInfo member) {
+            return buffers.get(new MemberKey(member.host(), member.declarationIndex()));
         }
     }
 }

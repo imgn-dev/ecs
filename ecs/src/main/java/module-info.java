@@ -8,7 +8,7 @@ import be.imgn.ecs.internal.$WorldImpl$$Factory;
 module be.imgn.ecs {
     requires be.imgn.gaia.core;
     requires be.imgn.inject;
-    requires static org.jspecify;
+    requires static transitive org.jspecify;
 
     exports be.imgn.ecs;
     exports be.imgn.ecs.spi;

@@ -1,5 +1,6 @@
 package be.imgn.ecs.spi;
 
+import be.imgn.ecs.Commands;
 import be.imgn.ecs.World;
 
 /// What the engine hands to [SystemContribution#create(EngineContext)] for building systems.
@@ -20,4 +21,22 @@ public interface EngineContext {
     /// @return the world
     /// @since 0.1.0
     World world();
+
+    /// Returns the world's store support, for the systems' `Store` parameters.
+    ///
+    /// @return the store support
+    /// @since 0.1.0
+    StoreSupport stores();
+
+    /// Returns a member's buffer, for its `Commands` parameter and as the owner of its `Store` parameters.
+    ///
+    /// The first call for a member creates its buffer; later calls return the same one. A system's buffer is
+    /// applied at the end of its group's tick, in the group's system order, or earlier by a `@Flush` system.
+    ///
+    /// @param member the member's metadata, the one its generated system reports
+    /// @return the member's buffer
+    /// @throws NullPointerException if `member` is `null`
+    /// @throws IllegalStateException if the engine is already built
+    /// @since 0.1.0
+    Commands commands(MemberInfo member);
 }

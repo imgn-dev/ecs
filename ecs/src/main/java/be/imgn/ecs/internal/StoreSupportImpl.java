@@ -1,0 +1,86 @@
+package be.imgn.ecs.internal;
+
+import be.imgn.ecs.Commands;
+import be.imgn.ecs.spi.StoreSupport;
+import be.imgn.ecs.spi.Table;
+
+/// The world's side of the generated stores.
+final class StoreSupportImpl extends StoreSupport {
+
+    private static final ApiAccess.CommandsAccess COMMANDS = ApiAccess.commands();
+
+    private final WorldImpl world;
+
+    StoreSupportImpl(WorldImpl world) {
+        this.world = world;
+    }
+
+    @Override
+    public long locate(long entity) {
+        return world.locate(entity);
+    }
+
+    @Override
+    public Table table(int tableId) {
+        return world.tables().get(tableId);
+    }
+
+    @Override
+    public IllegalArgumentException missing(long entity, int componentId) {
+        return new IllegalArgumentException(
+                "Entity " + entity + " lacks component " + world.componentName(componentId));
+    }
+
+    @Override
+    public boolean has(long entity, int componentId) {
+        return world.hasComponent(entity, componentId);
+    }
+
+    @Override
+    public int record(Commands commands, long entity, int componentId) {
+        return COMMANDS.buffer(commands).recordAdd(entity, componentId);
+    }
+
+    @Override
+    public void unrecord(Commands commands) {
+        COMMANDS.buffer(commands).unrecord();
+    }
+
+    @Override
+    public Table buffer(Commands commands, int componentId) {
+        return COMMANDS.buffer(commands).table(componentId);
+    }
+
+    @Override
+    public void recordRemove(Commands commands, long entity, int componentId) {
+        COMMANDS.buffer(commands).recordRemove(entity, componentId);
+    }
+
+    @Override
+    public Object defaults(int componentId) {
+        return world.defaults(componentId);
+    }
+
+    @Override
+    public void addValue(long entity, int componentId, Object value) {
+        world.checkAlive(entity);
+        world.addValue(entity, componentId, value);
+    }
+
+    @Override
+    public void addDefault(long entity, int componentId) {
+        world.checkAlive(entity);
+        world.addValue(entity, componentId, world.defaults(componentId));
+    }
+
+    @Override
+    public void remove(long entity, int componentId) {
+        world.checkAlive(entity);
+        world.removeComponent(entity, componentId);
+    }
+
+    @Override
+    public boolean ticking() {
+        return world.ticking();
+    }
+}

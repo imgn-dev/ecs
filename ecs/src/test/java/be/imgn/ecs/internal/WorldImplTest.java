@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.ecs.EngineConfig;
+import be.imgn.ecs.Store;
 import be.imgn.ecs.components.Health;
 import be.imgn.ecs.components.HealthDescriptor;
 import be.imgn.ecs.components.HealthImpl;
@@ -14,6 +15,7 @@ import be.imgn.ecs.components.Velocity;
 import be.imgn.ecs.components.VelocityDescriptor;
 import be.imgn.ecs.spi.ColumnKind;
 import be.imgn.ecs.spi.ComponentDescriptor;
+import be.imgn.ecs.spi.StoreSupport;
 import be.imgn.ecs.spi.Table;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -113,14 +115,18 @@ class WorldImplTest {
     }
 
     @Test
-    void rejectsAComponentAlreadyPresent() {
+    void overwritesAComponentAlreadyPresentInPlace() {
         var entity = world.create();
         world.add(entity, position(1, 2));
+        world.add(world.create(), position(5, 6));
+        var table = world.tableOf(entity);
+        var row = world.rowOf(entity);
 
-        assertThatThrownBy(() -> world.add(entity, position(3, 4)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("already has");
-        assertThat(x(entity)).isEqualTo(1f);
+        world.add(entity, position(3, 4));
+
+        assertThat(world.tableOf(entity)).isSameAs(table);
+        assertThat(world.rowOf(entity)).isEqualTo(row);
+        assertThat(x(entity)).isEqualTo(3f);
     }
 
     @Test
@@ -392,6 +398,16 @@ class WorldImplTest {
         @Override
         public void copyIn(Object value, Table table, int column, int row) {
             table.ints(column)[row] = ((Counted) value).count;
+        }
+
+        @Override
+        public void copyOut(Table table, int column, int row, Object into) {
+            ((Counted) into).count = table.ints(column)[row];
+        }
+
+        @Override
+        public Store<?> newStore(StoreSupport support, int componentId) {
+            throw new UnsupportedOperationException("Counted has no store");
         }
 
         @Override

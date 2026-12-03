@@ -3,9 +3,12 @@ package be.imgn.ecs.spi;
 import static java.util.Objects.checkIndex;
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.ecs.Store;
+
 /// The description of a component, generated as `$C$$Component` and contributed to `Set<ComponentDescriptor>`.
 ///
-/// It gives the component's columns in layout order, its default values, and the copy of a value into a row.
+/// It gives the component's columns in layout order, its default values, the copies of a value into and out of a
+/// row, and the component's store. A tag, a component storing nothing, has no column.
 ///
 /// @since 0.1.0
 public abstract class ComponentDescriptor {
@@ -73,6 +76,24 @@ public abstract class ComponentDescriptor {
     /// @throws ClassCastException if `value` is not an instance of the component type
     /// @since 0.1.0
     public abstract void copyIn(Object value, Table table, int column, int row);
+
+    /// Copies a row into a value's stored members, writing the value through the component's own members.
+    ///
+    /// @param table the table holding the row
+    /// @param column the component's first column in that table
+    /// @param row the row
+    /// @param into an instance of the component type
+    /// @throws ClassCastException if `into` is not an instance of the component type
+    /// @since 0.1.0
+    public abstract void copyOut(Table table, int column, int row, Object into);
+
+    /// Creates the component's store for `World.store`, which belongs to no system.
+    ///
+    /// @param support the world's store support
+    /// @param componentId the component's id in that world
+    /// @return a new writable `$C$$Store` without owner
+    /// @since 0.1.0
+    public abstract Store<?> newStore(StoreSupport support, int componentId);
 
     /// Creates a reference column: an array of the member's type, or of its erasure for a parameterized type.
     ///

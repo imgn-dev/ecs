@@ -1,21 +1,18 @@
 # Progress
 
-**Phase 3 – Milestone 1, applying [component-shapes](decisions/component-shapes.md) (accepted by the owner,
-2026-12-03).** Steps 1 (build scaffolding) and 2 (spike) are done; the owner approved the plan to apply the decision.
-Now: step 2 of that plan, the vision revision, which ends at the vision gate.
+**Phase 3 – Milestone 1, implementation (steps 3 and 4 in parallel).** The owner approved the vision for
+[component-shapes](decisions/component-shapes.md), accepted all Phase 2 deltas, ruled `final` instance fields a compile
+error, and asked to go straight to implementation (no milestones or plan gate unless something blocks). Milestones 1–3
+and the [Milestone 1 plan](plans/milestone-1.md) are revised and reviewed
+([review](reviews/milestones-1-3-shapes-review.md)).
 
-1. Decision record completed and accepted (details settled by speed, allocation rule). Done.
-2. Vision revision for the new component model, plus the list of Phase 2 vision changes the milestones rely on
-   (`reviews/vision-phase2-deltas.md`), for the owner to accept or reject item by item. One consolidated review,
-   then the **vision gate**.
-3. Milestones 1–3 revised, notes in Milestones 4–13, Milestone 1 plan steps 3–7 re-planned; reviews, audit, plan
-   compliance check, then **one combined milestones and plan gate**.
-4. Milestone 1 implementation, review, code gate.
+- Step 3 (runtime, `ecs`): branch `m1-runtime` in `.claude/worktrees/m1-runtime`.
+- Step 4 (processor, `ecs-processor`): branch `m1-processor` in `.claude/worktrees/m1-processor`.
+- Next: merge both into `ecs-design`, then step 5 (end to end), step 6 (benchmarks and report), step 7 (records),
+  implementation review, code gate.
 
-- Spike report: [benchmarks/milestone-1-spike.md](benchmarks/milestone-1-spike.md); implementation notes:
-  [plans/milestone-1-notes.md](plans/milestone-1-notes.md)
-- Milestone: [milestone-1.md](milestones/milestone-1.md); plan: [plans/milestone-1.md](plans/milestone-1.md)
+- Milestone: [milestone-1.md](milestones/milestone-1.md); notes: [plans/milestone-1-notes.md](plans/milestone-1-notes.md)
 - Vision: [vision.md](vision.md) (edited only with the owner's approval); decisions: [DECISIONS.md](DECISIONS.md)
 
-**Git:** repository `ecs/`, worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; `main` holds one root
-commit with the skeleton and the vision; later work commits on `ecs-design`.
+**Git:** repository `ecs/`, worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; step branches are
+squashed and merged into it.

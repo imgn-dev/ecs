@@ -24,6 +24,15 @@
 
     <dependencies>
         <dependency>
+            <groupId>be.imgn.ecs</groupId>
+            <artifactId>ecs</artifactId>
+        </dependency>
+        <!-- Generated factories and contributions use inject types directly. -->
+        <dependency>
+            <groupId>be.imgn.inject</groupId>
+            <artifactId>inject</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.openjdk.jmh</groupId>
             <artifactId>jmh-core</artifactId>
         </dependency>
@@ -89,7 +98,7 @@
                     <suppressionsLocation>${project.basedir}/checkstyle-suppressions.xml</suppressionsLocation>
                 </configuration>
             </plugin>
-            <!-- A runnable jar: the spike runs on another machine with java -jar, its dependencies in lib/. -->
+            <!-- A runnable jar: the reports run on another machine with java -jar, its dependencies in lib/. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>

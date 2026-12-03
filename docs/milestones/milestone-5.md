@@ -300,6 +300,10 @@ End-to-end tests (`ecs-tests`):
 - Every test above passes in `./mvnw verify`; generated code compiles warning-free under the parent's flags.
 - Activation never changes the defined order, as tested: a group ticked with any subset of systems inactive runs the
   remaining systems in the defined order.
+- The documentation of system declaration (Milestone 4) adds `@Standalone` as the third way: the package
+  documentation gets an example. The docs of `@Standalone`, `@GroupingAnnotation` and `@PhaseAnnotation` each list
+  all three ways, say there is no `@System` annotation, and link to the package documentation. So does the guide,
+  once there is one.
 
 ### Performance
 

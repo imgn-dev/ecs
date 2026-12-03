@@ -371,6 +371,10 @@ End-to-end tests (`ecs-tests`):
 - The defined order of a group is identical across runs and class-path orders, as tested, and equals the order the
   vision's examples state. It is independent of the JVM by construction: its key uses only binary names and
   declaration indices, never hash codes or identity order.
+- The documentation says there is no `@System` annotation, and why: it would shadow `java.lang.System`. It lists
+  every way to declare a system: a group annotation, or a phase annotation. The package documentation says this
+  with an example of each. The docs of `@GroupingAnnotation`, `@PhaseAnnotation`, `Engine` and `SystemGroup` repeat
+  it and link to the package documentation. So does the guide, once there is one.
 
 ### Performance
 

@@ -2,6 +2,10 @@ package be.imgn.ecs;
 
 /// The systems of one group, run together by [#tick(float)].
 ///
+/// The systems of a group are the methods annotated with its group annotation, an annotation type marked
+/// [GroupingAnnotation]; there is no `@System` annotation. The [package documentation][be.imgn.ecs] shows how to
+/// declare one.
+///
 /// @since 0.1.0
 public interface SystemGroup {
 

@@ -4,6 +4,9 @@ import java.lang.annotation.Annotation;
 
 /// The engine: the world and the systems that run over it, grouped by their group annotation.
 ///
+/// A system is a method annotated with a group annotation, an annotation type marked [GroupingAnnotation]; there is
+/// no `@System` annotation. The [package documentation][be.imgn.ecs] shows how to declare one.
+///
 /// The engine is an inject singleton; obtain it from the injector, or inject `Provider<Engine>` into a class that
 /// systems depend on.
 ///

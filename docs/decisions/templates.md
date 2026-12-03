@@ -1,6 +1,7 @@
 # Templates are one-row tables of their target archetype
 
-**Status:** accepted (Phase 1, vision); per-spawn values confirmed by the owner at the vision gate
+**Status:** accepted (Phase 1, vision); per-spawn values confirmed by the owner at the vision gate. Amended by
+[component-shapes](component-shapes.md).
 
 ## Context
 
@@ -13,8 +14,9 @@ Entity templates (prefabs) must spawn fast, during a tick too, without allocatio
 
 ## Decision
 
-`world.template().with(value)...build()` copies values (references shallowly) into a one-row table of the target
-archetype, excluded from system and query matching. `derive()` extends a template. Spawning (`world.spawn`,
+`world.template().with(value)...build()` copies values through the component's own members (references shallowly),
+so any instance of the type works, into a one-row table of the target archetype, excluded from system and query
+matching. `derive()` extends a template. Spawning (`world.spawn`,
 `commands.spawn`) inserts a row into the cached target table with one array copy per column.
 
 Per-spawn values: adding a component the entity already has overwrites its value in place, without a table move, so

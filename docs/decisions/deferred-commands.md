@@ -1,7 +1,8 @@
 # Structural changes are frozen during iteration and buffered in columnar commands
 
 **Status:** accepted by the owner (user-placed `@Flush`, never after every system); a system's own tick applies its
-buffers at its end, like a group tick ([unified-system-handles](unified-system-handles.md))
+buffers at its end, like a group tick ([unified-system-handles](unified-system-handles.md)). Amended by
+[component-shapes](component-shapes.md).
 
 ## Context
 
@@ -22,8 +23,8 @@ outside `tick` (query cursors). Applying buffers happens inside `tick`, so it mu
 
 - During a tick, `World` structural calls throw; systems record into preallocated `Commands` buffers (per system and per
   chunk for `@Parallel` systems) laid out like tables: per component, one typed
-  array per field, plus operation arrays. Values are copied in through typed stores.
-- Applying an add or spawn is a row move plus one `System.arraycopy` per field column from the buffer: no per-type
+  array per stored member, plus operation arrays. Values are copied in through typed stores.
+- Applying an add or spawn is a row move plus one `System.arraycopy` per column from the buffer: no per-type
   code.
 - `commands.create()` returns a provisional handle (bit 63 set, buffer id, sequence), unique across the flush's
   buffers. At the flush, provisional handles in `@EntityRef` columns of recorded values are remapped to the real
@@ -47,4 +48,4 @@ handles included, are deterministic.
 
 A system does not see the structural changes of earlier systems of the same tick unless a `@Flush` separates them.
 Component value writes (`Store.write`) are immediate, not structural. Hierarchies can be spawned in one buffer
-(`childOf.parent = commands.create()`).
+(`childOf.parent = commands.create()`, a field: see [relationships](relationships.md)).

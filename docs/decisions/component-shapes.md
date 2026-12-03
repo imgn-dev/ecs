@@ -79,7 +79,7 @@ You decide."). They are settled here; the vision states them.
   added. Columns are attached through fields, so the 255-slot limit of a `load(C, columns..., row)` signature is gone.
 - **Value copy** (`world.add`, `store.write`, templates' `with`) reads the source through the component's own members.
   Those call sites stay monomorphic while one class reaches them, as with `World.newValue` values.
-- **A getter without a setter** is a compile error, except a relation's target getter. `default` methods are concrete
+- **A getter without a setter** (or a setter without a getter) is a compile error. `default` methods are concrete
   methods, not accessors.
 - **Private fields** are reached through `VarHandle`s obtained once in static initializers with `privateLookupIn`: class
   initialization, not reflection on the hot path.

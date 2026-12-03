@@ -1,7 +1,7 @@
 # Change detection with per-row added/changed stamps
 
 **Status:** accepted (Phase 1, vision); counter advance extended to a system's own tick by
-[unified-system-handles](unified-system-handles.md)
+[unified-system-handles](unified-system-handles.md). Amended by [component-shapes](component-shapes.md).
 
 ## Context
 
@@ -26,8 +26,11 @@ ticks, without paying for it when nobody asks.
 - The counter advances when a system starts (atomically), at every flush, and at the end of every group tick. A
   system's writes stamp its start value; other writes stamp the current value.
 - A system sees rows stamped after its previous start; on its first run it sees every row as changed and added.
-- Write-back stamps `changed` when bits differ. Stores carry the value they stamp: per-system (and per-worker) store
-  instances carry the system's start value; `world.store(...)` stores stamp the current value. Adds stamp both.
+- A system's call stamps `changed` when a tracked member's bits differ: fields are compared at write-back; in the
+  stamping loop variant, the row's tracked accessor columns are read before the call and compared after it, since
+  accessor setters never stamp (one implementation class per component keeps call sites monomorphic). Stores carry
+  the value they stamp: per-system (and per-worker) store instances carry the system's start value;
+  `world.store(...)` stores stamp the current value. Adds stamp both.
 - Wrap-around arithmetic; when 2^30 steps have passed since the last clamp, the next single-threaded check point (start
   of a `tick`, of a `world.query` pass, or of a between-ticks round) first clamps stamps and the last-start values of
   systems, queries and observers older than 2^29 steps.
@@ -46,4 +49,6 @@ untracked components.
 ## Consequences
 
 Two `int` columns per tracked component per table, a rare clamping pass inside `tick`, and per-system store
-instances. Writes that bypass ecs (a kept flyweight reference) are not seen, which is unsupported anyway.
+instances. In the stamping variant, a tracked accessor component costs a read and a compare per tracked column per
+row, written or not; the change-detection milestone's benchmarks measure that choice. Writes that bypass ecs (a kept
+reference to a component parameter) are not seen, which is unsupported anyway.

@@ -5,7 +5,7 @@
 ## Context
 
 The Vector API would vectorize loops; it is an incubator module in Java 25. Value classes (Valhalla) would make
-plain components flat in arrays, but they are not part of Java 25 at all, not even as a preview. The owner forbids
+component objects flat in arrays, but they are not part of Java 25 at all, not even as a preview. The owner forbids
 preview and incubator features without justification and approval.
 
 ## Alternatives considered
@@ -24,5 +24,6 @@ The SoA design reaches the main benefit of flat layouts without them, and the ow
 
 ## Consequences
 
-The flyweight loops do not vectorize (see [flyweight-components](flyweight-components.md)). If value classes ship in
-a later Java release, flyweights can be revisited.
+Loops over components with fields (flyweights) do not vectorize (see [flyweight-components](flyweight-components.md));
+loops over accessor components can, once inlined ([component-shapes](component-shapes.md)). If value classes ship in
+a later Java release, the field shape can be revisited.

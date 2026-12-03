@@ -2,7 +2,7 @@
 
 One line per design decision; each links to its record.
 
-- [archetype-soa-storage](decisions/archetype-soa-storage.md) — Archetype tables with one primitive (or typed reference) array per component field.
+- [archetype-soa-storage](decisions/archetype-soa-storage.md) — Archetype tables with one primitive (or typed reference) array per stored member (field or accessor pair).
 - [flyweight-components](decisions/flyweight-components.md) — Plain `@Component` classes, copied into reusable instances around each system call; the owner chose the more performant model, decided by benchmark at the start of Milestone 1. — *Amended by [component-shapes](decisions/component-shapes.md).*
 - [component-shapes](decisions/component-shapes.md) — Components are any non-final `@Component` class or interface: accessor pairs work on the columns directly, fields are copied as flyweights; one generated `$C$$Impl` per component.
 - [component-marker](decisions/component-marker.md) — Components carry `@Component` so their storage code is generated in their own module.
@@ -29,8 +29,8 @@ One line per design decision; each links to its record.
 - [worker-threads](decisions/worker-threads.md) — A user-provided `ThreadFactory` switches parallelism on; groups are then parallel unless declared `parallel = false`.
 - [relationships](decisions/relationships.md) — Relationships are `@Relation` components with one `@EntityRef` target and an intrusive reverse index.
 - [templates](decisions/templates.md) — Templates are private one-row tables of their target archetype; per-spawn values by overwriting adds.
-- [serialization](decisions/serialization.md) — Binary snapshots with a field catalogue and generated codecs; load fires observers as one round.
+- [serialization](decisions/serialization.md) — Binary snapshots with a member catalogue and generated codecs; load fires observers as one round.
 - [module-structure](decisions/module-structure.md) — `ecs-processor`, `ecs`, `ecs-testing`, plus unpublished `ecs-tests` and `ecs-benchmarks`.
-- [build-overrides](decisions/build-overrides.md) — `-Xlint:-processing` appended, a component-only `VisibilityModifier` suppression in the processor-using modules, `VisibilityModifier` for `GeneratedSystem` and `ParameterNumber` for hand-written load/store helpers in benchmarks (approved by the owner).
-- [benchmark-criteria](decisions/benchmark-criteria.md) — Throughput ratios against a flyweight-structured baseline (idiomatic baseline reported); allocation < 0.01 B/op plus an exact zero test; scaling benchmarks for parallelism.
+- [build-overrides](decisions/build-overrides.md) — `-Xlint:-processing` appended, a `VisibilityModifier` suppression for component classes with public fields in the processor-using modules, `VisibilityModifier` for `GeneratedSystem` and `ParameterNumber` for hand-written baselines in benchmarks (approved by the owner).
+- [benchmark-criteria](decisions/benchmark-criteria.md) — Throughput ratios against a baseline of the same component shape (idiomatic baseline reported); allocation verified exactly per thread; scaling benchmarks for parallelism.
 - [no-preview-features](decisions/no-preview-features.md) — No preview or incubator JDK features.

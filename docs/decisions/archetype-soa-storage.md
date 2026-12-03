@@ -1,11 +1,11 @@
 # Archetype tables with SoA primitive columns
 
-**Status:** accepted (Phase 1, vision)
+**Status:** accepted (Phase 1, vision). Amended by [component-shapes](component-shapes.md).
 
 ## Context
 
 Speed after the first `tick` is the overriding priority. Per-entity systems dominate a game loop: for each entity of
-a set, they read and write a few fields of a few components. The storage must make that a cache-friendly scan.
+a set, they read and write a few members of a few components. The storage must make that a cache-friendly scan.
 
 ## Alternatives considered
 
@@ -16,13 +16,14 @@ a set, they read and write a few fields of a few components. The storage must ma
    multi-component iteration indirects through the sparse index of all but one component.
 3. **Fixed-size chunks per archetype** (Unity DOTS style). Good for very large worlds and allocation-free growth, but
    more complex loops (two levels) and per-chunk bookkeeping.
-4. **Archetype tables with one primitive array per component field** (chosen).
+4. **Archetype tables with one primitive array per stored component member** (chosen).
 
 ## Decision
 
-Entities with the same component set share a table. A table holds one column per field of each data component: a
-primitive array for primitive fields, a typed reference array for reference fields. Tags have no column. Rows are
-dense (swap-remove). Entity records (generation, table, row) are parallel `int[]` arrays indexed by entity index.
+Entities with the same component set share a table. A table holds one column per stored member (field or accessor
+pair) of each data component: a primitive array for primitive members, a typed reference array for reference members.
+Tags have no column. Rows are dense (swap-remove). Entity records (generation, table, row) are parallel `int[]` arrays
+indexed by entity index.
 Moves between tables copy one element per shared column with `System.arraycopy`. Transitions are cached per table.
 Each generated system keeps the list of tables matching its aspect, updated only when a table is created.
 

@@ -1,6 +1,6 @@
 # Random access and command recording through generated typed stores
 
-**Status:** accepted (Phase 1, vision)
+**Status:** accepted (Phase 1, vision). Amended by [component-shapes](component-shapes.md).
 
 ## Context
 
@@ -21,7 +21,8 @@ per entity, and avoidable by generated code.
 - `Store<C>` offers `read(entity, into)`, `write(entity, from)`, `has(entity)`, `read(cursor, into)`,
   `add(commands, entity, value)`, `add(commands, entity)` for tags, `remove(commands, entity)`, and between ticks
   `add(entity, value)`, `add(entity)` and `remove(entity)`. Relationship components get `RelationStore<C>`, adding
-  `firstSource`/`nextSource`.
+  `firstSource`/`nextSource`. Values are copied through the component's own members, so `into`, `from` and `value`
+  may be any instance of `C`: a `world.newValue(C.class)` value, a `new C()`, or the user's own implementation.
 - The processor generates `$C$$Store` implementing them with static calls into the component's descriptor.
 - Systems receive stores as parameters (`Store<C>` writes, `@Read Store<C>` reads; tag stores are legal); the engine
   creates one instance per system and observer (and per worker, read-only), carrying the member's change stamp; a
@@ -32,7 +33,9 @@ per entity, and avoidable by generated code.
   through one private helper annotated `@SuppressWarnings("unchecked")`, whose invariant is that the descriptor of
   `C` creates a `Store<C>` (approved by the owner at the Phase 2 milestones gate; not user-facing).
 - `World`'s generic methods (`world.add(entity, value)`) remain for setup code between ticks; they cannot be called
-  during a tick, so they are never on the hot path.
+  during a tick, so they are never on the hot path. They resolve the component type through a `ClassValue` that maps
+  each runtime class to its nearest `@Component` supertype once; a class that is two components at once is rejected
+  with `IllegalArgumentException`.
 
 ## Reasons
 
@@ -42,4 +45,7 @@ Monomorphic call sites at every use, no per-entity type resolution, and a readab
 
 - Adding a component during a tick reads `positions.add(commands, entity, value)`, not `commands.add(entity, value)`.
 - Writing the current entity's component through a store while it is also a writable parameter is overwritten by the
-  write-back; documented, and the processor emits a note about that combination.
+  parameter's write-back if the component has fields, and mixes with the parameter's accessor writes otherwise;
+  documented, and the processor emits a note about that combination.
+- The value copy reads the source through the component's members; those call sites stay monomorphic while one class
+  reaches them, as with `world.newValue` values, which share the hot path's `$C$$Impl`.

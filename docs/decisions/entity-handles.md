@@ -31,4 +31,4 @@ No allocation, no boxing, no wrap-around ever, a one-bit provisional test, and r
 ## Consequences
 
 A spawn/destroy hot spot retires an index after 2^31 reuses, a negligible leak (a few ints of records per retired
-index). Relationship and reference fields are `long`; serialization remaps them on load.
+index). Relationship targets and other entity references are `long`s; serialization remaps them on load.

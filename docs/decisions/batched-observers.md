@@ -1,6 +1,6 @@
 # Observers are dispatched per batch, with capture-at-change for removals
 
-**Status:** accepted (Phase 1, vision)
+**Status:** accepted (Phase 1, vision). Amended by [component-shapes](component-shapes.md).
 
 ## Context
 
@@ -26,9 +26,9 @@ virtual dispatch. Removal observers need values the change removes, and rows mov
   rows through entity records; entities that no longer match are skipped. Add then remove of the same component in a
   round fires only the removal; remove then add fires both, removal first. Destroying an entity fires
   `@OnRemove` for each of its components, then `@OnDestroy`. Structural `World` calls from observers throw.
-- Each observer has a generated class whose batch method loops over the recorded entities with flyweights and calls
-  the user method directly; the engine calls it once per observer per round and event. Order: host binary name, then
-  declaration order.
+- Each observer has a generated class whose batch method loops over the recorded entities with `$C$$Impl` instances
+  and calls the user method directly; the engine calls it once per observer per round and event. Order: host binary
+  name, then declaration order.
 - Observers' structural changes go through `Commands` and form further rounds of the same flush, bounded to fail fast
   on livelock; between ticks they complete before the triggering `World` call returns.
 

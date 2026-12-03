@@ -1,6 +1,6 @@
 # Relationships are components with one entity-reference target
 
-**Status:** accepted (Phase 1, vision)
+**Status:** accepted (Phase 1, vision). Amended by [component-shapes](component-shapes.md).
 
 ## Context
 
@@ -16,14 +16,15 @@ from target to sources, without allocation under churn.
 
 ## Decision
 
-- A `@Relation` component has exactly one `@EntityRef long` target field; an entity has at most one instance.
+- A `@Relation` component has exactly one `@EntityRef long` target field; an entity has at most one instance. The
+  target cannot be an accessor: an accessor setter would write the column directly and bypass the index.
 - The world keeps, per relationship component, an intrusive doubly linked list through per-entity `int[]` arrays
   (first source per target, next/previous per source).
 - Policies on target destruction: `REMOVE`, `DESTROY_SOURCE`, `NONE`; whatever the policy, the target's list is
   unlinked, and `firstSource` checks the target's generation, so recycled indices never inherit sources.
 - `RelationStore<C>` walks sources with `firstSource(target)`/`nextSource(source)` returning `long`s, re-entrant and
   allocation-free.
-- The target is never written back by flyweights or `Store.write`; re-targeting is structural.
+- The target field is never written back after a system call nor by `Store.write`; re-targeting is structural.
 - Removing a stale source never touches the list of a recycled target index: list heads carry the target's
   generation (details in the milestone that delivers relationships).
 - `ChildOf` ships with `ecs`.

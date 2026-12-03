@@ -1,0 +1,382 @@
+package be.imgn.ecs.spi;
+
+import static be.imgn.gaia.core.base.Preconditions.checkArgument;
+import static java.util.Objects.checkIndex;
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.ecs.internal.IntIntMap;
+import java.util.Arrays;
+import java.util.stream.IntStream;
+
+/// An archetype table: the entities that have exactly one set of components, stored by column, one row per entity.
+///
+/// A table holds the entity handles in [#entities()] and one array per stored member of each of its components. Rows
+/// are dense: removing a row moves the last one into it. Generated systems read the size, the entities and the columns;
+/// the methods documented as engine-only are public for the runtime alone.
+///
+/// @since 0.1.0
+public final class Table {
+
+    private static final int NO_TARGET = -1;
+
+    private final int id;
+    private final long[] mask;
+    private final int[] firstColumn;
+    private final int[] columnComponent;
+    private final int[] referenceColumns;
+    private final Object[] columns;
+    private final IntIntMap addTargets = new IntIntMap();
+    private final IntIntMap removeTargets = new IntIntMap();
+    private long[] entities;
+    private int size;
+
+    /// Creates an empty table; engine-only.
+    ///
+    /// The columns follow the components in ascending id order, each component's in layout order. Reference columns
+    /// are created by their descriptor, so their runtime type is the member's array type.
+    ///
+    /// @param id the table's id in its world
+    /// @param descriptors the world's descriptors, indexed by component id
+    /// @param components the ids of the table's components, strictly ascending
+    /// @param capacity the initial number of rows the arrays hold
+    /// @throws NullPointerException if `descriptors`, one of its elements or `components` is `null`
+    /// @throws IllegalArgumentException if `id` is negative, `capacity` is not positive, or `components` is not
+    ///     strictly ascending
+    /// @throws IndexOutOfBoundsException if a component id is not an index of `descriptors`
+    /// @since 0.1.0
+    public Table(int id, ComponentDescriptor[] descriptors, int[] components, int capacity) {
+        checkArgument(id >= 0, "id must not be negative");
+        checkArgument(capacity > 0, "capacity must be positive");
+        this.id = id;
+        mask = new long[(descriptors.length + Long.SIZE - 1) / Long.SIZE];
+        firstColumn = new int[descriptors.length];
+        Arrays.fill(firstColumn, -1);
+        var columnCount = 0;
+        var previous = -1;
+        for (var component : components) {
+            checkIndex(component, descriptors.length);
+            checkArgument(component > previous, "components must be strictly ascending");
+            previous = component;
+            mask[component / Long.SIZE] |= 1L << component;
+            firstColumn[component] = columnCount;
+            columnCount += requireNonNull(descriptors[component], "descriptors contains null")
+                    .columnCount();
+        }
+        columnComponent = new int[columnCount];
+        columns = new Object[columnCount];
+        for (var component : components) {
+            var descriptor = descriptors[component];
+            for (var c = 0; c < descriptor.columnCount(); c++) {
+                var column = firstColumn[component] + c;
+                columnComponent[column] = component;
+                columns[column] = newColumn(descriptor, c, capacity);
+            }
+        }
+        var created = columns;
+        referenceColumns = IntStream.range(0, columnCount)
+                .filter(column -> created[column] instanceof Object[])
+                .toArray();
+        entities = new long[capacity];
+    }
+
+    /// Returns the table's id in its world.
+    ///
+    /// @return the table's id
+    /// @since 0.1.0
+    public int id() {
+        return id;
+    }
+
+    /// Returns the number of rows.
+    ///
+    /// @return the number of entities in the table
+    /// @since 0.1.0
+    public int size() {
+        return size;
+    }
+
+    /// Returns the number of rows the arrays hold before they grow.
+    ///
+    /// @return the capacity
+    /// @since 0.1.0
+    public int capacity() {
+        return entities.length;
+    }
+
+    /// Returns the entity handles, one per row; elements from [#size()] on are not rows.
+    ///
+    /// The array is replaced when the table grows: read it again after a structural change.
+    ///
+    /// @return the entities column
+    /// @since 0.1.0
+    public long[] entities() {
+        return entities;
+    }
+
+    /// Tells whether the table holds a component.
+    ///
+    /// @param componentId the component's id
+    /// @return `true` if every entity of the table has the component
+    /// @throws IndexOutOfBoundsException if `componentId` is not a component id of the world
+    /// @since 0.1.0
+    public boolean contains(int componentId) {
+        return firstColumn[componentId] >= 0;
+    }
+
+    /// Tells whether the table holds every component of a set; engine-only.
+    ///
+    /// @param components the set, as a bit mask over component ids of the world's mask length
+    /// @return `true` if the table holds every component of the set
+    /// @throws NullPointerException if `components` is `null`
+    /// @throws IllegalArgumentException if the mask's length differs from the world's
+    /// @since 0.1.0
+    public boolean containsAll(long[] components) {
+        checkArgument(components.length == mask.length, "mask length differs from the world's");
+        for (var i = 0; i < mask.length; i++) {
+            if ((mask[i] & components[i]) != components[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Returns a component's first column in this table.
+    ///
+    /// @param componentId the component's id
+    /// @return the index of the component's first column, or `-1` if the table does not hold it
+    /// @throws IndexOutOfBoundsException if `componentId` is not a component id of the world
+    /// @since 0.1.0
+    public int column(int componentId) {
+        return firstColumn[componentId];
+    }
+
+    /// Returns a `boolean` column.
+    ///
+    /// @param column the column's index
+    /// @return the column's array
+    /// @throws ClassCastException if the column is not a `boolean` column
+    /// @since 0.1.0
+    public boolean[] booleans(int column) {
+        return (boolean[]) columns[column];
+    }
+
+    /// Returns a `byte` column.
+    ///
+    /// @param column the column's index
+    /// @return the column's array
+    /// @throws ClassCastException if the column is not a `byte` column
+    /// @since 0.1.0
+    public byte[] bytes(int column) {
+        return (byte[]) columns[column];
+    }
+
+    /// Returns a `short` column.
+    ///
+    /// @param column the column's index
+    /// @return the column's array
+    /// @throws ClassCastException if the column is not a `short` column
+    /// @since 0.1.0
+    public short[] shorts(int column) {
+        return (short[]) columns[column];
+    }
+
+    /// Returns a `char` column.
+    ///
+    /// @param column the column's index
+    /// @return the column's array
+    /// @throws ClassCastException if the column is not a `char` column
+    /// @since 0.1.0
+    public char[] chars(int column) {
+        return (char[]) columns[column];
+    }
+
+    /// Returns an `int` column.
+    ///
+    /// @param column the column's index
+    /// @return the column's array
+    /// @throws ClassCastException if the column is not an `int` column
+    /// @since 0.1.0
+    public int[] ints(int column) {
+        return (int[]) columns[column];
+    }
+
+    /// Returns a `long` column.
+    ///
+    /// @param column the column's index
+    /// @return the column's array
+    /// @throws ClassCastException if the column is not a `long` column
+    /// @since 0.1.0
+    public long[] longs(int column) {
+        return (long[]) columns[column];
+    }
+
+    /// Returns a `float` column.
+    ///
+    /// @param column the column's index
+    /// @return the column's array
+    /// @throws ClassCastException if the column is not a `float` column
+    /// @since 0.1.0
+    public float[] floats(int column) {
+        return (float[]) columns[column];
+    }
+
+    /// Returns a `double` column.
+    ///
+    /// @param column the column's index
+    /// @return the column's array
+    /// @throws ClassCastException if the column is not a `double` column
+    /// @since 0.1.0
+    public double[] doubles(int column) {
+        return (double[]) columns[column];
+    }
+
+    /// Returns a reference column, whose runtime type is the member's array type (`String[]`, `List<?>[]`), so
+    /// generated code casts it to that type.
+    ///
+    /// @param column the column's index
+    /// @return the column's array
+    /// @throws ClassCastException if the column is a primitive column
+    /// @since 0.1.0
+    public Object[] references(int column) {
+        return (Object[]) columns[column];
+    }
+
+    /// Appends a row for an entity, growing the arrays when full; engine-only. The row's cells are left for the caller
+    /// to fill.
+    ///
+    /// @param entity the entity's handle
+    /// @return the new row
+    /// @since 0.1.0
+    public int append(long entity) {
+        if (size == entities.length) {
+            grow();
+        }
+        entities[size] = entity;
+        return size++;
+    }
+
+    /// Copies a row's cells to a row of another table, for every component both tables hold; engine-only.
+    ///
+    /// @param row the row in this table
+    /// @param target the other table, of the same world
+    /// @param targetRow the row in the other table
+    /// @throws NullPointerException if `target` is `null`
+    /// @throws IndexOutOfBoundsException if a row is not a row of its table
+    /// @since 0.1.0
+    public void moveRow(int row, Table target, int targetRow) {
+        checkIndex(row, size);
+        checkIndex(targetRow, target.size);
+        for (var column = 0; column < columns.length; column++) {
+            var component = columnComponent[column];
+            var targetFirst = target.firstColumn[component];
+            if (targetFirst >= 0) {
+                var targetColumn = targetFirst + column - firstColumn[component];
+                System.arraycopy(columns[column], row, target.columns[targetColumn], targetRow, 1);
+            }
+        }
+    }
+
+    /// Removes a row by moving the last row into it; engine-only. The vacated reference cells are cleared, so the table
+    /// keeps no reference to removed values.
+    ///
+    /// @param row the row to remove
+    /// @return the handle of the entity moved into `row`, whose record the caller updates, or `0L` if `row` was the
+    ///     last row
+    /// @throws IndexOutOfBoundsException if `row` is not a row of the table
+    /// @since 0.1.0
+    public long swapRemove(int row) {
+        checkIndex(row, size);
+        var last = --size;
+        var moved = 0L;
+        if (row != last) {
+            for (var column : columns) {
+                System.arraycopy(column, last, column, row, 1);
+            }
+            moved = entities[last];
+            entities[row] = moved;
+        }
+        for (var column : referenceColumns) {
+            ((Object[]) columns[column])[last] = null;
+        }
+        entities[last] = 0L;
+        return moved;
+    }
+
+    /// Doubles the capacity of every array, keeping the rows; engine-only. Reference columns keep their runtime type.
+    ///
+    /// @since 0.1.0
+    public void grow() {
+        var capacity = entities.length * 2;
+        entities = Arrays.copyOf(entities, capacity);
+        for (var column = 0; column < columns.length; column++) {
+            columns[column] = copyOf(columns[column], capacity);
+        }
+    }
+
+    /// Returns the cached table reached by adding a component to this one; engine-only.
+    ///
+    /// @param componentId the added component's id
+    /// @return the target table's id, or `-1` if the transition is not cached yet
+    /// @since 0.1.0
+    public int addTarget(int componentId) {
+        return addTargets.getOrDefault(componentId, NO_TARGET);
+    }
+
+    /// Caches the table reached by adding a component to this one; engine-only.
+    ///
+    /// @param componentId the added component's id
+    /// @param tableId the target table's id
+    /// @since 0.1.0
+    public void cacheAddTarget(int componentId, int tableId) {
+        addTargets.put(componentId, tableId);
+    }
+
+    /// Returns the cached table reached by removing a component from this one; engine-only.
+    ///
+    /// @param componentId the removed component's id
+    /// @return the target table's id, or `-1` if the transition is not cached yet
+    /// @since 0.1.0
+    public int removeTarget(int componentId) {
+        return removeTargets.getOrDefault(componentId, NO_TARGET);
+    }
+
+    /// Caches the table reached by removing a component from this one; engine-only.
+    ///
+    /// @param componentId the removed component's id
+    /// @param tableId the target table's id
+    /// @since 0.1.0
+    public void cacheRemoveTarget(int componentId, int tableId) {
+        removeTargets.put(componentId, tableId);
+    }
+
+    private static Object newColumn(ComponentDescriptor descriptor, int column, int capacity) {
+        return switch (descriptor.kind(column)) {
+            case BOOLEAN -> new boolean[capacity];
+            case BYTE -> new byte[capacity];
+            case SHORT -> new short[capacity];
+            case CHAR -> new char[capacity];
+            case INT -> new int[capacity];
+            case LONG -> new long[capacity];
+            case FLOAT -> new float[capacity];
+            case DOUBLE -> new double[capacity];
+            case REFERENCE -> descriptor.newReferenceColumn(column, capacity);
+        };
+    }
+
+    private static Object copyOf(Object column, int capacity) {
+        return switch (column) {
+            case boolean[] array -> Arrays.copyOf(array, capacity);
+            case byte[] array -> Arrays.copyOf(array, capacity);
+            case short[] array -> Arrays.copyOf(array, capacity);
+            case char[] array -> Arrays.copyOf(array, capacity);
+            case int[] array -> Arrays.copyOf(array, capacity);
+            case long[] array -> Arrays.copyOf(array, capacity);
+            case float[] array -> Arrays.copyOf(array, capacity);
+            case double[] array -> Arrays.copyOf(array, capacity);
+            case Object[] array -> Arrays.copyOf(array, capacity);
+            default ->
+                throw new IllegalStateException(
+                        "Not a column: " + column.getClass().getName());
+        };
+    }
+}

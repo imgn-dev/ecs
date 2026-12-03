@@ -6,7 +6,7 @@ import be.imgn.ecs.benchmarks.spike.components.Velocity;
 import be.imgn.ecs.benchmarks.spike.components.Wide;
 import org.openjdk.jmh.annotations.CompilerControl;
 
-/** The user's host class in the flyweight model: system methods over plain component classes. */
+/// The user's host class in the flyweight model: system methods over plain component classes.
 final class FlyweightHost {
 
     void move(Position position, Velocity velocity, float delta) {

@@ -6,16 +6,14 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * The machine a report was measured on: JVM, CPU, core count, OS and any virtualization layer.
- *
- * @param jvm the JVM's name and version
- * @param cpu the CPU, as far as the OS describes it
- * @param cores the available processors
- * @param os the OS name, version and architecture
- * @param virtualization the virtualization layer detected, or "none detected"
- * @param vectorWidth the widest SIMD extension the CPU reports
- */
+/// The machine a report was measured on: JVM, CPU, core count, OS and any virtualization layer.
+///
+/// @param jvm the JVM's name and version
+/// @param cpu the CPU, as far as the OS describes it
+/// @param cores the available processors
+/// @param os the OS name, version and architecture
+/// @param virtualization the virtualization layer detected, or "none detected"
+/// @param vectorWidth the widest SIMD extension the CPU reports
 record Machine(String jvm, String cpu, int cores, String os, String virtualization, String vectorWidth) {
 
     private static final String APPLE_IMPLEMENTER = "0x61";

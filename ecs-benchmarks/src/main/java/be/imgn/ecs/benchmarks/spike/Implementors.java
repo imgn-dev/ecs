@@ -1,10 +1,9 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/**
- * Loads and uses every implementation of each component interface (plain cursor, stamping cursor, value holder) through
- * call sites of its own, as a real accessor engine would have them loaded, so class-hierarchy analysis cannot
- * devirtualize the measured calls without a type guard.
- */
+/// Loads and uses every implementation of each component interface (plain cursor, stamping cursor, value holder)
+/// through
+/// call sites of its own, as a real accessor engine would have them loaded, so class-hierarchy analysis cannot
+/// devirtualize the measured calls without a type guard.
 final class Implementors {
     private Implementors() {}
 

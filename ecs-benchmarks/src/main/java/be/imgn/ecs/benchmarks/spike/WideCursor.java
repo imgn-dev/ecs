@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** The generated cursor of {@code Wide} for tables where it is untracked: column arrays and the current row. */
+/// The generated cursor of `Wide` for tables where it is untracked: column arrays and the current row.
 final class WideCursor implements WideView {
     private float[] f0 = new float[0];
     private float[] f1 = new float[0];

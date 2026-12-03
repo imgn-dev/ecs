@@ -1,8 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/**
- * The generated cursor of {@code Wide} for tables where it is tracked: a setter stamps the row when the bits change.
- */
+/// The generated cursor of `Wide` for tables where it is tracked: a setter stamps the row when the bits change.
 final class StampingWideCursor implements WideView {
     private float[] f0 = new float[0];
     private float[] f1 = new float[0];
@@ -69,7 +67,7 @@ final class StampingWideCursor implements WideView {
         this.row = row;
     }
 
-    /** Whether a row was stamped since {@link #attach}. */
+    /// Whether a row was stamped since [#attach].
     boolean touched() {
         return touched;
     }

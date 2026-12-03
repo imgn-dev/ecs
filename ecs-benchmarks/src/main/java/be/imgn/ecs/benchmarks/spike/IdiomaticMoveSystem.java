@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** The idiomatic loop of W1 and W3: the arrays indexed directly; stamps where {@code Position} is tracked. */
+/// The idiomatic loop of W1 and W3: the arrays indexed directly; stamps where `Position` is tracked.
 final class IdiomaticMoveSystem extends SpikeSystem {
     private final StampCounter counter;
     private final SpikeTable[] tables;

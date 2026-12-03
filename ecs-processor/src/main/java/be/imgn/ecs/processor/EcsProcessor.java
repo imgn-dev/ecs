@@ -8,12 +8,12 @@ import java.util.List;
 import java.util.Set;
 import javax.lang.model.element.Element;
 
-/** Generates the descriptors of {@code @Component} classes. */
+/// Generates the descriptors of `@Component` classes.
 public final class EcsProcessor extends StepProcessor {
 
     private static final String COMPONENT = "be.imgn.ecs.Component";
 
-    /** Creates the processor; called by the service loader. */
+    /// Creates the processor; called by the service loader.
     public EcsProcessor() {}
 
     @Override

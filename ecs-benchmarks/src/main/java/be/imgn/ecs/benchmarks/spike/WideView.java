@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** {@code Wide} as an accessor interface: the component model of the accessor shape. */
+/// `Wide` as an accessor interface: the component model of the accessor shape.
 interface WideView {
     float f0();
 

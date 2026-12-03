@@ -2,12 +2,12 @@ package be.imgn.ecs.tests.components;
 
 import be.imgn.ecs.Component;
 
-/** A position in the plane. */
+/// A position in the plane.
 @Component
 public final class Position {
-    /** The abscissa. */
+    /// The abscissa.
     public float x;
 
-    /** The ordinate. */
+    /// The ordinate.
     public float y;
 }

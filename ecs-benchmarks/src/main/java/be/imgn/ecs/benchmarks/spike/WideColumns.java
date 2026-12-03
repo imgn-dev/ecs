@@ -2,7 +2,7 @@ package be.imgn.ecs.benchmarks.spike;
 
 import be.imgn.ecs.benchmarks.spike.components.Wide;
 
-/** The static helpers of {@code $Wide$$Component}, in the generated shape (vision §4.1, §4.3). */
+/// The static helpers of `$Wide$$Component`, in the generated shape (vision §4.1, §4.3).
 final class WideColumns {
     private WideColumns() {}
 

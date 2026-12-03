@@ -1,10 +1,10 @@
 package be.imgn.ecs.benchmarks.spike.components;
 
-/** A position: two {@code float} fields. */
+/// A position: two `float` fields.
 public final class Position {
-    /** The abscissa. */
+    /// The abscissa.
     public float x;
 
-    /** The ordinate. */
+    /// The ordinate.
     public float y;
 }

@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** A value holder implementing {@code OneView}, as an accessor engine would have for values outside tables. */
+/// A value holder implementing `OneView`, as an accessor engine would have for values outside tables.
 final class OneValue implements OneView {
     private float value;
 

@@ -1,9 +1,7 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/**
- * The accessor model's system for {@code AccessorHost.copy} (W2): the plain cursor serves untracked tables, the
- * stamping one tables where {@code One} is tracked.
- */
+/// The accessor model's system for `AccessorHost.copy` (W2): the plain cursor serves untracked tables, the
+/// stamping one tables where `One` is tracked.
 final class AccessorCopySystem extends SpikeSystem {
     private final AccessorHost host;
     private final StampCounter counter;

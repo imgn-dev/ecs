@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** The idiomatic loop of W2: only the read field's array is touched. W2's one table is untracked. */
+/// The idiomatic loop of W2: only the read field's array is touched. W2's one table is untracked.
 final class IdiomaticCopySystem extends SpikeSystem {
     private final StampCounter counter;
     private final SpikeTable[] tables;

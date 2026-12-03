@@ -1,4 +1,4 @@
-/** The imgn ecs runtime and its public API. */
+/// The imgn ecs runtime and its public API.
 module be.imgn.ecs {
     requires static org.jspecify;
 

@@ -1,9 +1,7 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/**
- * The generated cursor of {@code Velocity} for tables where it is tracked: a setter stamps the row when the bits
- * change.
- */
+/// The generated cursor of `Velocity` for tables where it is tracked: a setter stamps the row when the bits
+/// change.
 final class StampingVelocityCursor implements VelocityView {
     private float[] dx = new float[0];
     private float[] dy = new float[0];
@@ -24,7 +22,7 @@ final class StampingVelocityCursor implements VelocityView {
         this.row = row;
     }
 
-    /** Whether a row was stamped since {@link #attach}. */
+    /// Whether a row was stamped since [#attach].
     boolean touched() {
         return touched;
     }

@@ -2,7 +2,7 @@ package be.imgn.ecs.benchmarks.spike;
 
 import be.imgn.ecs.benchmarks.spike.components.Velocity;
 
-/** The static helpers of {@code $Velocity$$Component}, in the generated shape (vision §4.1, §4.3). */
+/// The static helpers of `$Velocity$$Component`, in the generated shape (vision §4.1, §4.3).
 final class VelocityColumns {
     private VelocityColumns() {}
 

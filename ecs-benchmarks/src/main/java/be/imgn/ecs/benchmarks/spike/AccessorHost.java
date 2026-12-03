@@ -2,7 +2,7 @@ package be.imgn.ecs.benchmarks.spike;
 
 import org.openjdk.jmh.annotations.CompilerControl;
 
-/** The user's host class in the accessor model: system methods over component interfaces. */
+/// The user's host class in the accessor model: system methods over component interfaces.
 final class AccessorHost {
 
     void move(PositionView position, VelocityView velocity, float delta) {

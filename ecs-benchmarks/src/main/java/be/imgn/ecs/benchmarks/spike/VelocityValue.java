@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** A value holder implementing {@code VelocityView}, as an accessor engine would have for values outside tables. */
+/// A value holder implementing `VelocityView`, as an accessor engine would have for values outside tables.
 final class VelocityValue implements VelocityView {
     private float dx;
     private float dy;

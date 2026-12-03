@@ -11,10 +11,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/**
- * The spike's allocation rule, measured exactly: the bytes the benchmark thread allocates over ticks after warm-up.
- * JMH's {@code -prof gc} counts every thread, its own included, so it cannot tell 0 from its noise in slow cells.
- */
+/// The spike's allocation rule, measured exactly: the bytes the benchmark thread allocates over ticks after warm-up.
+/// JMH's `-prof gc` counts every thread, its own included, so it cannot tell 0 from its noise in slow cells.
 class SpikeAllocationTest {
 
     private static final int ENTITIES = 1_000;

@@ -3,10 +3,8 @@ package be.imgn.ecs.benchmarks.spike;
 import be.imgn.ecs.benchmarks.spike.components.Position;
 import be.imgn.ecs.benchmarks.spike.components.Velocity;
 
-/**
- * {@code $FlyweightHost$$move$$System} (W1, W3): the loop of vision §4.3, with the stamping variant for tables where
- * {@code Position} is tracked.
- */
+/// `$FlyweightHost$$move$$System` (W1, W3): the loop of vision §4.3, with the stamping variant for tables where
+/// `Position` is tracked.
 final class FlyweightMoveSystem extends SpikeSystem {
     private final FlyweightHost host;
     private final StampCounter counter;

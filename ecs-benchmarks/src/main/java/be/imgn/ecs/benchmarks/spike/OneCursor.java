@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** The generated cursor of {@code One} for tables where it is untracked: column arrays and the current row. */
+/// The generated cursor of `One` for tables where it is untracked: column arrays and the current row.
 final class OneCursor implements OneView {
     private float[] value = new float[0];
     private int row;

@@ -10,18 +10,16 @@ import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 import org.openjdk.jmh.results.RunResult;
 
-/**
- * The spike's report: every cell, r = accessor / flyweight with its interval, the weighted geometric mean G, the W1
- * check, the allocation rule and the ratios to the idiomatic loop, with the verdict of the decision rule for the
- * machine measured (milestone 1, *Decision rule*).
- */
+/// The spike's report: every cell, r = accessor / flyweight with its interval, the weighted geometric mean G, the W1
+/// check, the allocation rule and the ratios to the idiomatic loop, with the verdict of the decision rule for the
+/// machine measured (milestone 1, *Decision rule*).
 final class SpikeReport {
 
-    /** The allocation per operation at or above which a shape must be fixed or is disqualified. */
+    /// The allocation per operation at or above which a shape must be fixed or is disqualified.
     static final double ALLOCATION_LIMIT = 0.01;
 
     private static final List<String> WORKLOADS = List.of("W1", "W2", "W3", "W4");
-    /** The weight of W1, the common case; W2, W3 and W4 share the rest equally. */
+    /// The weight of W1, the common case; W2, W3 and W4 share the rest equally.
     private static final double W1_WEIGHT = 0.4;
 
     private static final double OTHER_WEIGHT = 0.2;
@@ -128,7 +126,7 @@ final class SpikeReport {
                 .append(machine.isX86WithAvx2() ? "; the aarch64 case is reported separately.\n\n" : X86_UNMEASURED);
     }
 
-    /** Applies G's interval and the W1 check; returns the winner ("flyweights", "accessors") or "inconclusive". */
+    /// Applies G's interval and the W1 check; returns the winner ("flyweights", "accessors") or "inconclusive".
     private static String winner(StringBuilder out, Ratio g, List<Ratio> w1) {
         if (!g.above(1) && !g.below(1)) {
             out.append("- G alone: inconclusive (its interval contains 1).\n- W1 check: not applicable.\n");
@@ -210,7 +208,7 @@ final class SpikeReport {
                 .append("inconclusive.\n\n");
     }
 
-    /** The highest allocation rate, in bytes per second, of an idiomatic cell: what JMH itself allocates. */
+    /// The highest allocation rate, in bytes per second, of an idiomatic cell: what JMH itself allocates.
     private double noiseFloor() {
         return cells.entrySet().stream()
                 .filter(entry -> entry.getKey().endsWith("/" + IDIOMATIC))

@@ -13,11 +13,11 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 
-/**
- * The component-model spike (vision §10.1, milestone 1): one tick of each workload in the flyweight shape, the accessor
- * shape and an idiomatic loop over the same arrays. JMH forks every parameter combination separately, so the profile of
- * one workload never leaks into another.
- */
+/// The component-model spike (vision §10.1, milestone 1): one tick of each workload in the flyweight shape, the
+/// accessor
+/// shape and an idiomatic loop over the same arrays. JMH forks every parameter combination separately, so the profile
+/// of
+/// one workload never leaks into another.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)
@@ -28,7 +28,7 @@ import org.openjdk.jmh.annotations.Warmup;
 @Measurement(iterations = 5, time = 1)
 public class ComponentModelSpike {
 
-    /** The delta of every tick: one frame at 60 Hz. */
+    /// The delta of every tick: one frame at 60 Hz.
     static final float DELTA = 1f / 60;
 
     @Param({"W1", "W2", "W3", "W4"})
@@ -41,10 +41,10 @@ public class ComponentModelSpike {
     private SpikeSystem accessor = flyweight;
     private SpikeSystem idiomatic = flyweight;
 
-    /** Creates the benchmark; called by JMH. */
+    /// Creates the benchmark; called by JMH.
     public ComponentModelSpike() {}
 
-    /** Builds the workload's tables and the system of each shape, after loading every accessor implementation. */
+    /// Builds the workload's tables and the system of each shape, after loading every accessor implementation.
     @Setup
     public void setUp() {
         Implementors.load();
@@ -54,19 +54,19 @@ public class ComponentModelSpike {
         idiomatic = world.idiomatic();
     }
 
-    /** One tick in the flyweight shape. */
+    /// One tick in the flyweight shape.
     @Benchmark
     public void flyweight() {
         flyweight.run(DELTA);
     }
 
-    /** One tick in the accessor shape. */
+    /// One tick in the accessor shape.
     @Benchmark
     public void accessor() {
         accessor.run(DELTA);
     }
 
-    /** One tick of the idiomatic loop. */
+    /// One tick of the idiomatic loop.
     @Benchmark
     public void idiomatic() {
         idiomatic.run(DELTA);

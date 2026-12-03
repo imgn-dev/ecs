@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** The generated cursor of {@code Position} for tables where it is untracked: column arrays and the current row. */
+/// The generated cursor of `Position` for tables where it is untracked: column arrays and the current row.
 final class PositionCursor implements PositionView {
     private float[] x = new float[0];
     private float[] y = new float[0];

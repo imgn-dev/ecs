@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** An archetype table reduced to what the spike needs, with the accessors of the runtime's {@code Table}. */
+/// An archetype table reduced to what the spike needs, with the accessors of the runtime's `Table`.
 final class SpikeTable {
     private final long[] entities;
     private final Object[] columns;
@@ -38,7 +38,7 @@ final class SpikeTable {
         return tracked;
     }
 
-    /** The {@code changed} stamp column of the tracked component; empty when untracked. */
+    /// The `changed` stamp column of the tracked component; empty when untracked.
     int[] changed() {
         return changed;
     }

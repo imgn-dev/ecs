@@ -2,14 +2,12 @@ package be.imgn.ecs.benchmarks.report;
 
 import org.openjdk.jmh.results.RunResult;
 
-/**
- * One benchmark cell's result: its score, JMH's error (the half-width of the 99.9 % confidence interval, {@code NaN}
- * with fewer than two iterations) and the allocation per operation under {@code -prof gc} ({@code NaN} without it).
- *
- * @param score the mean score
- * @param error the score's error
- * @param allocation {@code gc.alloc.rate.norm}, in bytes per operation
- */
+/// One benchmark cell's result: its score, JMH's error (the half-width of the 99.9 % confidence interval, `NaN`
+/// with fewer than two iterations) and the allocation per operation under `-prof gc` (`NaN` without it).
+///
+/// @param score the mean score
+/// @param error the score's error
+/// @param allocation `gc.alloc.rate.norm`, in bytes per operation
 record Measurement(double score, double error, double allocation) {
 
     private static final String ALLOCATION = "gc.alloc.rate.norm";

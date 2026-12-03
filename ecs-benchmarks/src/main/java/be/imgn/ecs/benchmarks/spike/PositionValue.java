@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** A value holder implementing {@code PositionView}, as an accessor engine would have for values outside tables. */
+/// A value holder implementing `PositionView`, as an accessor engine would have for values outside tables.
 final class PositionValue implements PositionView {
     private float x;
     private float y;

@@ -1,11 +1,11 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** The tables of one workload, and the system of each shape over them. */
+/// The tables of one workload, and the system of each shape over them.
 final class SpikeWorld {
-    /** The handle of an entity of generation 1 is {@code 1L << 32 | index}. */
+    /// The handle of an entity of generation 1 is `1L << 32 | index`.
     private static final long GENERATION_ONE = 1L << Integer.SIZE;
 
-    /** One entity in this many does not move, so tracked writes see unchanged rows too. */
+    /// One entity in this many does not move, so tracked writes see unchanged rows too.
     private static final int STILL_EVERY = 4;
 
     private static final float SLOW = 0.5f;
@@ -19,7 +19,7 @@ final class SpikeWorld {
         this.tables = tables;
     }
 
-    /** Creates the tables of a workload over {@code entities} entities in total, filled deterministically. */
+    /// Creates the tables of a workload over `entities` entities in total, filled deterministically.
     static SpikeWorld create(Workload workload, int entities) {
         var tables = switch (workload) {
             case W1, W4 -> new SpikeTable[] {new SpikeTable(entities, Layout.MOVE_COLUMNS, false)};

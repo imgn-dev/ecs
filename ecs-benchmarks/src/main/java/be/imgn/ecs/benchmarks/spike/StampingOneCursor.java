@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** The generated cursor of {@code One} for tables where it is tracked: a setter stamps the row when the bits change. */
+/// The generated cursor of `One` for tables where it is tracked: a setter stamps the row when the bits change.
 final class StampingOneCursor implements OneView {
     private float[] value = new float[0];
     private int[] changed = new int[0];
@@ -19,7 +19,7 @@ final class StampingOneCursor implements OneView {
         this.row = row;
     }
 
-    /** Whether a row was stamped since {@link #attach}. */
+    /// Whether a row was stamped since [#attach].
     boolean touched() {
         return touched;
     }

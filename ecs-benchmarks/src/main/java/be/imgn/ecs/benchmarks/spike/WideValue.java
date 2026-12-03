@@ -1,6 +1,6 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/** A value holder implementing {@code WideView}, as an accessor engine would have for values outside tables. */
+/// A value holder implementing `WideView`, as an accessor engine would have for values outside tables.
 final class WideValue implements WideView {
     private float f0;
     private float f1;

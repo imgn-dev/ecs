@@ -1,5 +1,28 @@
 # Milestone 7: Change detection
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Lines 67–70, 142: stamping through the descriptor's `storeChanged` static changes. Fields: the `$C$$Impl`
+  write-back compares bits before storing. Accessors: the stamping loop reads the row's tracked accessor columns
+  before the call and compares them after it; setters never stamp. The benchmarks here measure that choice.
+- Lines 86–89, 256: the `finally` only raises the latest stamp; a generated `catch` now also compares and stamps
+  the current row before rethrowing, since accessor writes made before the throw persist.
+- Lines 214–216: `$Position$$Component.storeChanged(Position p, float[] x, ...)` is gone: `$C$$Impl` (`$attach`,
+  `$row`, `$load`, `$store`) replaces the load/store statics; the descriptor keeps value copy.
+- Lines 226–260: the `runStamping` sketch's `load`/`storeChanged` calls; Position is now an accessor interface:
+  `position.$attach(table, column)` per table, `$row(row)` per row, tracked columns compared around the call.
+- Line 264: "before loading any flyweight" → before placing the `$C$$Impl` instances on the row.
+- Lines 271–281: `final class HealthBar`/`Body`/`Hunter` → non-final; `record Prey()` is not a component (records
+  are final): a tag is a component with no stored member (an empty interface or a field-less class).
+- Lines 310, 317, 326: `position.x` → `position.x()`; `new Position()` → `world.newValue(Position.class)`.
+- Lines 389, 436: generation and tests of the comparison cover both shapes and mixed components (an accessor write
+  of the same bits does not stamp; a throwing system's current row is stamped).
+- Lines 472–477, 494: flyweight baselines → one per component shape; `gc.alloc.rate.norm` → exact per-thread
+  allocation counts.
+
 ## Scope
 
 - **`@Changed` and `@Added`** (vision §7.7, §7.4): annotations of `be.imgn.ecs` taking `Class<?>[] value()`, legal on

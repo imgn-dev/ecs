@@ -1,5 +1,23 @@
 # Milestone 8: Observers
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Line 47: generated observers hold "flyweights" → reusable `$C$$Impl` instances.
+- Lines 80, 132–134: observer write-backs stamp as Milestone 7 now does: fields compared at write-back, tracked
+  accessor columns compared before and after the call, and a `catch` stamps the current row before rethrowing.
+- Lines 245–276: the `dispatch` sketch's `$Health$$Component.load`/`store`/`storeChanged` (262–266) →
+  `health.$attach(...)` per table run, `$row(row)` per entity, `$load()`/`$store()` for `Health`'s fields.
+- Line 159: "write-backs" now also covers accessor setter writes, which raise no event either.
+- Lines 283–284: `record Corpse()` is not a component (records are final): a tag is an empty interface or a
+  field-less non-final class; `final class Exploding` → non-final.
+- Line 332: `position.x, position.y` → `position.x(), position.y()` (Position is an accessor interface).
+- Line 396: Milestone 1's "flyweights and descriptors" → `$C$$Impl` classes and descriptors.
+- Lines 523–527, 538: the flyweight-structured baseline → one baseline per component shape;
+  `gc.alloc.rate.norm` → exact per-thread allocation counts.
+
 ## Scope
 
 - **Observer annotations** (vision §7.8): `@OnAdd`, `@OnRemove`, `@OnCreate`, `@OnDestroy` on methods of host classes.

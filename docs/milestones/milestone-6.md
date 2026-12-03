@@ -1,5 +1,16 @@
 # Milestone 6: Provided values
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Line 191: `public final class Previous`: a final component is now a compile error; non-final class or accessor
+  interface.
+- Lines 340, 345: `flyweightBaseline` and "the hand-written flyweight loop" become one baseline per component
+  shape (accessors, fields); the final subclasses at 352 are system dispatch, unaffected.
+- Line 357: `gc.alloc.rate.norm` < 0.01 B/op is replaced by exact per-thread allocation counts over N ticks.
+
 ## Scope
 
 All of vision §7.19 and [provided-values](../decisions/provided-values.md):

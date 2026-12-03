@@ -1,5 +1,25 @@
 # Milestone 10: Templates
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Lines 26–27, 123: `with(value)` copies "a data component's fields" → its stored members (fields and accessor
+  columns), read through the component's own members.
+- Lines 28–30: `new Enemy()` and "defaults are spelled `with(new C())`": `Enemy` is an interface in the vision; a
+  default of any shape is `with(world.newValue(C.class))`, a detached `$C$$Impl` holding the defaults.
+- Lines 78–80: the provisional-handle check on "every `@EntityRef` field" → every `@EntityRef` member, accessors
+  included.
+- Lines 151–155: `final class Bow` → non-final; "required: defaults and descriptors use it" is stale: `$C$$Impl`
+  calls the no-argument constructor, or else the only non-private one with zero-valued arguments.
+- Lines 161–162, 176, 182, 188–189: `new Position()`, `new Velocity()`, `position.x = x` →
+  `world.newValue(...)`, `position.x(x)` (accessor interfaces, as vision §7.12 shows).
+- Lines 216–217: `final class Turret`/`Hull` → non-final (`Hull`, a tag, may be an empty interface).
+- Lines 321–332: the flyweight-structured baseline (per-spawn value "through a flyweight") → one baseline per
+  component shape.
+- Line 335: `gc.alloc.rate.norm` < 0.01 B/op → exact per-thread allocation counts over N ticks.
+
 ## Scope
 
 - **Template builder** (vision §7.12, [templates](../decisions/templates.md)): `world.template()` returns a

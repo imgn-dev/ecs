@@ -1,5 +1,19 @@
 # Milestone 4: System kinds, ordering and phases
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Lines 196, 229: `public final class Targeting`/`Follower`: a final component is now a compile error; the class
+  must be non-final (or an accessor interface).
+- Lines 377, 384–395: ratios to `flyweightBaseline` and the flyweight-structured baselines become one baseline
+  per component shape (accessors, fields), each library shape gated against its own.
+- Lines 381–382: `NoEntitySystemBenchmark`'s "flyweight baseline" involves no component; only its naming follows
+  the per-shape harness.
+- Line 398: `gc.alloc.rate.norm` < 0.01 B/op (JMH `-prof gc`) is replaced by exact per-thread allocation counts
+  over N ticks, as the exact test at 399–401 already measures.
+
 ## Scope
 
 - **No-entity systems**: a system with no non-optional component parameter and no component-requiring annotation runs

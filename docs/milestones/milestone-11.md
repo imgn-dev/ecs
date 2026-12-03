@@ -1,5 +1,22 @@
 # Milestone 11: Parallelism
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Lines 53, 282: per-participant "own flyweights" → own `$C$$Impl` instances, allocated on the worker's thread.
+- Lines 82–83: the non-goal "flyweights are the user's classes" is stale: hot-path instances are generated
+  `$C$$Impl` subclasses, which can carry padding fields (the vision's remedy).
+- Lines 612–613: the remedy "padded flyweights generated as subclasses of non-final components" → padding fields
+  in `$C$$Impl` (every component is non-final now).
+- Lines 574–577, 586: the parallel baselines' "flyweight classes" → baselines per component shape, padded alike;
+  `move(Position, ...)` uses accessor interfaces.
+- Line 607: "one field store per entity": with accessors, per-entity writes go to the columns and the instance
+  stores only `$row`, so false-sharing exposure differs by shape.
+- Lines 563, 625: `-prof gc`/`gc.alloc.rate.norm` → exact per-thread allocation counts on every participant
+  thread.
+
 ## Scope
 
 - **Worker threads from a user `ThreadFactory`**: `EngineConfig.workers(threadFactory)` (count

@@ -1,5 +1,16 @@
 # Milestone 5: Handles, activation and standalone systems
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Line 167: `public final class Obstacle`: a final component is now a compile error; non-final class or accessor
+  interface.
+- Lines 306, 310, 316: `flyweightBaseline` and "the hand-written flyweight loop" become one baseline per
+  component shape (accessors, fields), each library shape gated against its own.
+- Lines 321, 326: `gc.alloc.rate.norm` criteria are replaced by exact per-thread allocation counts over N ticks.
+
 ## Scope
 
 - **`SystemHandle<H>`** from `engine.system(host, method)`, with `activate()`, `deactivate()`, `isActive()`,

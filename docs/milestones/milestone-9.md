@@ -1,5 +1,27 @@
 # Milestone 9: Relationships
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Lines 27–28, 378: `@EntityRef` goes on a `long` field or on the getter of a `long` accessor pair; the published
+  layout records per column the member name, shape, type, kind and the flag (no longer a "field layout").
+- Lines 31–42, 210: checks and remapping per `@EntityRef` field apply per `@EntityRef` member, accessor columns
+  included; "flyweight write-backs" (41) → field write-backs and accessor writes.
+- Lines 43–46, 379: a relation's target must be a non-final `long` field of a class (an accessor setter would
+  bypass the reverse index); an accessor target is a compile error; other members may be of either shape.
+- Lines 70–75, 119–121: descriptor statics `store`/`storeBack`/`storeChanged` → value copy through the
+  component's own members (target included on adds) and a `$C$$Impl` field write-back that skips the target field.
+- Lines 201–235: the `$Targets$$Store` sketch passes column arrays to those statics; it copies through members.
+- Lines 154–159, 244–272, 277–279: `public final class` components → non-final (`Leader` may be an empty
+  interface); `new ChildOf()`, `new Owner()`, `new Local()` (286–287, 310–311, 342) need concrete classes.
+- Line 350: Milestone 1's "field layouts, write-back statics" → column layouts and `$C$$Impl`.
+- Lines 372–376, 403: tests of `storeBack`/`storeChanged` and "flyweight write-backs" → the new copy and
+  write-back paths, for both shapes.
+- Lines 428–433, 446: flyweight baselines → one per component shape; `gc.alloc.rate.norm` → exact per-thread
+  allocation counts.
+
 ## Scope
 
 - **`@EntityRef`** (vision §7.10, §7.3, §4.1): marks a `long` field of any component as an entity reference. The

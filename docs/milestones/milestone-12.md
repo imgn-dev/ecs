@@ -1,5 +1,26 @@
 # Milestone 12: Serialization
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Lines 26–29: the codec "per serialized field, in declaration order" → per serialized column (field or accessor
+  pair) in layout order.
+- Lines 30–32, 56–58: serialized-type checks apply to accessor types too; `transient` exists only for fields:
+  accessor columns are always serialized, so a value to leave out is a `transient` field.
+- Lines 100–114, 131–133: `SerializedField`/catalogue entries per field → per column, an accessor column named
+  after its accessor, in layout order; `fillDefaults` "from one new C()" → from a detached `$C$$Impl`.
+- Lines 155–159, 306: defaults from `new C()`/"the no-argument constructor's values" → those of a new detached
+  `$C$$Impl` (what the chosen constructor produces, zeros for an interface).
+- Lines 160–163, 186–187: type rules and `@EntityRef long` cover accessor columns (`@EntityRef` on the getter);
+  a relation target is always a field.
+- Lines 217–242, 311: `public final class` components → non-final.
+- Lines 363–372, 397–400: processor and round-trip tests need accessor and mixed components (naming, order,
+  always serialized).
+- Lines 442–443, 462: `-prof gc` and `gc.alloc.rate.norm` → exact per-thread allocation counts; "no flyweight
+  loop" wording.
+
 ## Scope
 
 - **Generated binary codec per component**: one read or write per serialized field, in declaration order, column by

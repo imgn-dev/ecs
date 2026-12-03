@@ -1,5 +1,24 @@
 # Milestone 13: Modularity and testing support
 
+## Affected by component-shapes
+
+[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
+revised before its own plan. Line numbers refer to this file.
+
+- Lines 24, 60–61: the hash "of its field layout", per field in declaration order → over the published layout:
+  per column in layout order, member name, shape (field or accessor), type, kind and `@EntityRef`.
+- Lines 28–29: fields generated code cannot reach use `VarHandle`s from `privateLookupIn` in the component's own
+  module (still no `opens`); a supertype field in another module is a compile error.
+- Lines 70, 381–382: "no static field other than `static final` primitive or `String` constants" →
+  `$C$$Impl` also declares `static final VarHandle` fields.
+- Line 164: "a flyweight initializer" / stale `load`/`store` call → `$C$$Impl`'s initializer and its generated
+  members (`$attach`, `$row`, `$load`, `$store`).
+- Lines 228–229, 314–316: `final class Position` with fields, `new Position()`, `velocity.dx = 2` → the
+  vision's accessor interfaces: `world.newValue(...)`, `velocity.dx(2)`; 210's factory likewise.
+- Lines 374–375: hash tests add a shape change (field ↔ accessor pair) and accessor renames.
+- Lines 450–458: `flyweightBaseline` → one baseline per component shape; `gc.alloc.rate.norm` → exact
+  per-thread allocation counts.
+
 ## Scope
 
 - **Layout hashes across separately compiled modules**: each component descriptor exposes a hash of its field layout;

@@ -16,6 +16,103 @@ Four branches off `ecs-design`, each a worktree under `.claude/worktrees/`, squa
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+## Contract between generated code and the runtime
+
+Steps 1 and 2 run in parallel, so they share these signatures exactly. Everything else is the owning step's choice.
+
+```java
+// be.imgn.ecs
+public final class Commands { public long create(); public void destroy(long entity); }
+@Retention(CLASS) @Target(METHOD) public @interface Flush {}
+public abstract class Store<C> {
+    protected Store(StoreSupport support, int componentId, boolean readOnly, @Nullable Commands owner);
+    protected final StoreSupport support();
+    protected final int componentId();
+    protected final void checkAccess();       // ISE: world-owned store (owner null) while the world ticks
+    protected final void checkWritable();     // ISE: read-only store
+    protected final void checkOwnerRunning(); // ISE: owner non-null and not recording
+    protected final void checkStructural();   // ISE: the world ticks
+    public abstract void read(long entity, C into);
+    public abstract void write(long entity, C from);
+    public abstract boolean has(long entity);
+    public abstract void add(Commands commands, long entity, C value);
+    public abstract void add(Commands commands, long entity);
+    public abstract void remove(Commands commands, long entity);
+    public abstract void add(long entity, C value);
+    public abstract void add(long entity);
+    public abstract void remove(long entity);
+}
+
+// be.imgn.ecs.spi
+public abstract class StoreSupport {
+    protected StoreSupport();
+    public abstract long locate(long entity);                    // IAE: provisional, dead or stale
+    public abstract Table table(int tableId);
+    public abstract IllegalArgumentException missing(long entity, int componentId);  // "entity lacks C", to throw
+    public abstract boolean has(long entity, int componentId);   // IAE: provisional
+    public abstract int record(Commands commands, long entity, int componentId);  // checks, appends the add; slot
+    public abstract void unrecord(Commands commands);            // drops the add just recorded (its copy threw)
+    public abstract Table buffer(Commands commands, int componentId);
+    public abstract void recordRemove(Commands commands, long entity, int componentId);
+    public abstract Object defaults(int componentId);
+    public abstract void addValue(long entity, int componentId, Object value);  // immediate, atomic
+    public abstract void addDefault(long entity, int componentId);              // immediate
+    public abstract void remove(long entity, int componentId);                  // immediate
+    public abstract boolean ticking();
+}
+// ComponentDescriptor gains:
+public abstract Store<?> newStore(StoreSupport support, int componentId);   // new $C$$Store(support, id, false, null)
+public abstract void copyOut(Table table, int column, int row, Object into);
+// EngineContext gains:
+StoreSupport stores();
+Commands commands(MemberInfo member);
+// SystemInfo gains:
+public SystemInfo(String host, String method, int declarationIndex, String group, boolean flush, String... components);
+public boolean flush();
+```
+
+Generated `$C$$Store` bodies (a tag's `read` and `write` stop after the column check):
+
+```java
+public void read(long entity, C into) {
+    requireNonNull(into, "into");
+    checkAccess();
+    long location = support().locate(entity);
+    Table table = support().table((int) (location >>> 32));
+    int column = table.column(componentId());
+    if (column < 0) throw support().missing(entity, componentId());
+    $C$$Impl.$copyOut(table, column, (int) location, into);
+}
+public void write(long entity, C from) {           // as read, after:
+    requireNonNull(from, "from"); checkWritable(); checkOwnerRunning(); checkAccess();
+    // ... then $C$$Impl.$copyIn(from, table, column, (int) location)
+}
+public boolean has(long entity) { checkAccess(); return support().has(entity, componentId()); }
+public void add(Commands commands, long entity, C value) {
+    requireNonNull(commands, "commands"); requireNonNull(value, "value"); checkWritable();
+    int slot = support().record(commands, entity, componentId());
+    var copied = false;
+    try { $C$$Impl.$copyIn(value, support().buffer(commands, componentId()), 0, slot); copied = true; }
+    finally { if (!copied) support().unrecord(commands); }
+}
+public void add(Commands commands, long entity) {  // data component; a tag only records
+    requireNonNull(commands, "commands"); checkWritable();
+    int slot = support().record(commands, entity, componentId());
+    $C$$Impl.$copyIn((C) support().defaults(componentId()), support().buffer(commands, componentId()), 0, slot);
+}
+public void remove(Commands commands, long entity) {
+    requireNonNull(commands, "commands"); checkWritable(); support().recordRemove(commands, entity, componentId());
+}
+public void add(long entity, C value) {
+    requireNonNull(value, "value"); checkWritable(); checkStructural(); support().addValue(entity, componentId(), value);
+}
+public void add(long entity) { checkWritable(); checkStructural(); support().addDefault(entity, componentId()); }
+public void remove(long entity) { checkWritable(); checkStructural(); support().remove(entity, componentId()); }
+```
+
+The cast of the default instance is to `$C$$Impl`, which needs no unchecked conversion. `$C$$Impl` gains
+`static void $copyOut(Table table, int first, int row, C into)`.
+
 ## Step 1: runtime (`ecs`)
 
 ### Public API (`be.imgn.ecs`)

@@ -27,7 +27,8 @@ public interface World {
     /// The value may be any instance of a component type: a value from [#newValue(Class)], an instance of a
     /// component class or of its subclass, or the user's own implementation of a component interface. Its class is
     /// resolved to its component type once per class, through a `ClassValue`. The copy is shallow (references are
-    /// copied, not the objects they point to), and the value is not kept.
+    /// copied, not the objects they point to), and the value is not kept. If reading the value throws (a getter of
+    /// the user's own implementation), the exception propagates and the entity is left as it was.
     ///
     /// @param entity the entity's handle
     /// @param component the component value to copy

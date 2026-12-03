@@ -441,6 +441,48 @@ class ComponentErrorsTest {
     }
 
     @Test
+    void constructorParameterTypedByATypeVariable() {
+        assertComponentError(
+                "The type T of the constructor parameter seed has a type variable, which $Broken$$Impl cannot name",
+                "T seed",
+                """
+                package example;
+
+                import be.imgn.ecs.Component;
+
+                @Component
+                public class Broken {
+                    public int value;
+
+                    <T> Broken(T seed) {}
+                }
+                """);
+    }
+
+    @Test
+    void constructorParameterOfATypeThePackageCannotName() {
+        assertComponentError(
+                "The type example.Broken.Secret of the constructor parameter secret is not accessible from package"
+                        + " example, where $Broken$$Impl is",
+                "List<Secret> secret",
+                """
+                package example;
+
+                import be.imgn.ecs.Component;
+                import java.util.List;
+
+                @Component
+                public class Broken {
+                    public int value;
+
+                    Broken(List<Secret> secret) {}
+
+                    private static final class Secret {}
+                }
+                """);
+    }
+
+    @Test
     void noStoredMember() {
         assertComponentError("A component must store at least one member", "interface Broken", """
                 package example;

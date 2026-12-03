@@ -31,3 +31,32 @@ Facts established while implementing the [plan](milestone-1.md), kept for the co
 - The spike runs on another machine with `./mvnw clean verify` then
   `java -jar ecs-benchmarks/target/ecs-benchmarks-0.1.0-SNAPSHOT.jar spike <report.md>` (dependencies in
   `target/lib`, on the manifest class path).
+
+## Steps 3–6: runtime, processor, end to end, benchmarks
+
+- **Risk 3 resolved:** javac accepts `provides be.imgn.inject.context.Factory with …` naming the factories
+  inject-processor generates in the same compilation; `ecs`'s `module-info` lists the five (`WorldImpl`, `EngineImpl`,
+  the three `Wiring` methods), so `register-factories` is not needed. `ModuleDescriptorTest` checks them.
+- **Risk 4 resolved:** inject-processor gives `TargetCleanup`, which has no `@Inject` constructor and is reached only
+  through the generated contribution's `Provider<TargetCleanup>`, a default factory
+  (`InjectTest.factoriesExistForTheHosts`).
+- **inject 0.2.1-SNAPSHOT.** inject-processor 0.2.0 generated raw-typed factories for `@Provides` methods returning a
+  parameterized type, so `Wiring`'s `@Default` empty sets failed `-Xlint:all -Werror`. Fixed in inject; ecs depends on
+  0.2.1-SNAPSHOT until inject 0.2.1 is released, then pins it (the owner's workflow, ruling of 2026-12-03 in the
+  [implementation review](../reviews/milestone-1-implementation-review.md)).
+- **`@Default` sets.** `Wiring` provides `EngineConfig.defaults()` and empty `Set<ComponentDescriptor>` and
+  `Set<SystemContribution>` as `@Default` bindings: contributions replace them (`InjectTest`), and with nothing
+  contributed an injector builds an empty engine (`WiringTest`, in `ecs`, on the module path).
+
+## Implementation review
+
+The minor findings of the [implementation review](../reviews/milestone-1-implementation-review.md) are fixed, each
+with a test; the decisions are in the plan:
+
+- A field whose name another field of the layout types declares (a hiding `static` field, an interface constant) is
+  reached through a `VarHandle` rather than rejected, so static fields stay never stored and never an error.
+- Public fields and accessor pairs of a package-private superclass of another package are reached directly, as
+  members of the component; only the private fields of such a class stay rejected.
+- `World.add` copies the value before the entity's row moves, so a throwing copy leaves the entity as it was.
+- A constructor parameter type with a type variable, or one the component's package cannot name, and `@Delta` with
+  `@EntityId` on one parameter, are compile errors.

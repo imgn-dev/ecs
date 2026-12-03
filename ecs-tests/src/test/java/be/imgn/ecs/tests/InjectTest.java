@@ -7,6 +7,7 @@ import be.imgn.ecs.World;
 import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.tests.Readings.PositionReading;
+import be.imgn.ecs.tests.components.$Charge$$Component;
 import be.imgn.ecs.tests.components.$Inventory$$Component;
 import be.imgn.ecs.tests.components.$Mob$$Component;
 import be.imgn.ecs.tests.components.$Position$$Component;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Test;
 class InjectTest {
 
     private static final List<Class<?>> DESCRIPTORS = List.of(
+            $Charge$$Component.class,
             $Inventory$$Component.class,
             $Mob$$Component.class,
             $Position$$Component.class,
@@ -48,6 +50,7 @@ class InjectTest {
             $OrderA$$Systems.class,
             $OrderA$Nested$$Systems.class,
             $OrderB$$Systems.class,
+            $Recharger$$Systems.class,
             $Referee$$Systems.class,
             $Spawner$$Systems.class,
             $TargetCleanup$$Systems.class);

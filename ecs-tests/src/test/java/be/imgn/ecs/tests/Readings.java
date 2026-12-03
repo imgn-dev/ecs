@@ -42,6 +42,8 @@ public final class Readings {
 
     record PositionReading(float x, float y) {}
 
+    record ChargeReading(int value) {}
+
     record StaminaReading(float current, float maximum) {}
 
     record MobReading(int armor, @Nullable Layer kind, int level, String name, float speed) {}

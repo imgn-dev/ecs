@@ -220,12 +220,21 @@ final class ComponentModeler {
 
     private List<Member> members(TypeElement component, List<TypeElement> layoutTypes, Errors errors) {
         var pairs = accessorPairs(component, errors);
+        // The names more than one field of these types declare, static fields and interface constants included.
+        var shadowed = layoutTypes.stream()
+                .flatMap(type -> ElementFilter.fieldsIn(type.getEnclosedElements()).stream())
+                .collect(Collectors.groupingBy(field -> field.getSimpleName().toString(), Collectors.counting()))
+                .entrySet()
+                .stream()
+                .filter(entry -> entry.getValue() > 1)
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
         var members = new ArrayList<Member>();
         for (var type : layoutTypes) {
             ElementFilter.fieldsIn(type.getEnclosedElements()).stream()
                     .filter(field -> !field.getModifiers().contains(Modifier.STATIC))
                     .sorted(Comparator.comparing(field -> field.getSimpleName().toString()))
-                    .forEach(field -> members.add(field(component, field, members.size(), errors)));
+                    .forEach(field -> members.add(field(component, field, members.size(), shadowed, errors)));
             pairs.getOrDefault(type, List.of()).stream()
                     .sorted(Comparator.comparing(
                             pair -> pair.getter().getSimpleName().toString()))
@@ -322,7 +331,8 @@ final class ComponentModeler {
                                 + " exceptions, which the value copy cannot handle: remove them"));
     }
 
-    private FieldMember field(TypeElement component, VariableElement field, int index, Errors errors) {
+    private FieldMember field(
+            TypeElement component, VariableElement field, int index, Set<String> shadowed, Errors errors) {
         if (field.getModifiers().contains(Modifier.FINAL)) {
             errors.report(
                     field,
@@ -333,7 +343,11 @@ final class ComponentModeler {
         checkType(component, field, field.asType(), type, errors);
         var packageName = packageName(component);
         var declaring = MoreElements.enclosingType(field).orElseThrow();
-        boolean handle = !MoreElements.isAccessible(field, packageName);
+        // A field whose name another field of the component's types also declares may be hidden (by a static field
+        // below its class) or ambiguous (with an interface constant), so generated code cannot name it: the handle
+        // reaches it in its own class.
+        boolean handle = !isReachable(field, packageName)
+                || shadowed.contains(field.getSimpleName().toString());
         if (!sameModule(declaring, component)) {
             errors.report(
                     field,
@@ -351,8 +365,7 @@ final class ComponentModeler {
     private AccessorMember accessor(TypeElement component, Pair pair, int index, Errors errors) {
         checkType(component, pair.getter(), pair.getter().getReturnType(), pair.type(), errors);
         var packageName = packageName(component);
-        boolean handles = !MoreElements.isAccessible(pair.getter(), packageName)
-                || !MoreElements.isAccessible(pair.setter(), packageName);
+        boolean handles = !isReachable(pair.getter(), packageName) || !isReachable(pair.setter(), packageName);
         if (handles) {
             // One error per pair: the getter and the setter are usually declared together.
             Stream.of(pair.getter(), pair.setter())
@@ -456,9 +469,35 @@ final class ComponentModeler {
         if (chosen.getThrownTypes().stream().anyMatch(this::isChecked)) {
             errors.report(chosen, "The constructor of a component cannot declare checked exceptions");
         }
+        chosen.getParameters().forEach(parameter -> checkParameterType(component, parameter, errors));
         return chosen.getParameters().stream()
                 .map(parameter -> zeroValue(parameter.asType()))
                 .toList();
+    }
+
+    // $C$$Impl passes each parameter a null cast to the parameter's type, so it must be able to name that type.
+    private static void checkParameterType(TypeElement component, VariableElement parameter, Errors errors) {
+        var type = parameter.asType();
+        var impl = "$" + component.getSimpleName() + "$$Impl";
+        var advice = ": add a non-private no-argument constructor";
+        if (TypeNames.containsTypeVariable(type)) {
+            errors.report(
+                    parameter,
+                    "The type " + type + " of the constructor parameter " + parameter.getSimpleName()
+                            + " has a type variable, which " + impl + " cannot name" + advice);
+            return;
+        }
+        var packageName = packageName(component);
+        var inaccessible = new LinkedHashSet<String>();
+        TypeNames.forEachDeclared(type, declared -> {
+            if (!MoreElements.isAccessible(declared, packageName)) {
+                inaccessible.add(declared.getQualifiedName().toString());
+            }
+        });
+        inaccessible.forEach(name -> errors.report(
+                parameter,
+                "The type " + name + " of the constructor parameter " + parameter.getSimpleName()
+                        + " is not accessible from package " + packageName + ", where " + impl + " is" + advice));
     }
 
     private static CodeBlock zeroValue(TypeMirror type) {
@@ -477,6 +516,13 @@ final class ComponentModeler {
 
     private boolean isChecked(TypeMirror type) {
         return !context.isSubtype(type, RuntimeException.class) && !context.isSubtype(type, Error.class);
+    }
+
+    // Whether generated code reaches a member by name, through `this` or a C-typed value. A public member counts even
+    // when its declaring class cannot be named (a package-private class of another package): it is accessed as a
+    // member of the component, which its own package can name.
+    private static boolean isReachable(Element member, String packageName) {
+        return member.getModifiers().contains(Modifier.PUBLIC) || MoreElements.isAccessible(member, packageName);
     }
 
     private boolean sameModule(TypeElement declaring, TypeElement component) {

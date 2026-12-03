@@ -431,6 +431,44 @@ class ComponentGenerationTest {
     }
 
     @Test
+    void publicMembersOfAPackagePrivateSuperclassInAnotherPackage() {
+        var compilation =
+                compileCleanly(source("other.Base", """
+                        package other;
+
+                        abstract class Base {
+                            public int open;
+
+                            public abstract float x();
+
+                            public abstract void x(float x);
+                        }
+                        """), source("other.Middle", """
+                        package other;
+
+                        public abstract class Middle extends Base {}
+                        """), source("example.Holder", """
+                        package example;
+
+                        import be.imgn.ecs.Component;
+
+                        @Component
+                        public abstract class Holder extends other.Middle {}
+                        """));
+
+        assertThat(layout(compilation, "Holder")).isEqualTo("""
+                F open INT int
+                A x FLOAT float""");
+        assertThat(compilation)
+                .generatedSourceFile("example.$Holder$$Impl")
+                .contains("""
+                            table.ints(first)[row] = value.open;
+                            table.floats(first + 1)[row] = value.x();
+                    """)
+                .doesNotContain("Handle");
+    }
+
+    @Test
     void protectedAccessorPairOfASupertypeInAnotherPackage() {
         var compilation = compileCleanly(source("other.ShieldBase", """
                         package other;
@@ -504,6 +542,91 @@ class ComponentGenerationTest {
         assertThat(layout(compilation, "Cached")).isEqualTo("""
                 F cache INT int
                 F value INT int""");
+    }
+
+    @Test
+    void storedFieldHiddenByAStaticField() {
+        var compilation = compileCleanly(
+                source("example.Body", """
+                        package example;
+
+                        public abstract class Body {
+                            public int armor;
+                        }
+                        """),
+                source("example.Limits", """
+                        package example;
+
+                        public interface Limits {
+                            int speed = 10;
+                        }
+                        """),
+                source("example.Car", """
+                        package example;
+
+                        public abstract class Car extends Body {
+                            public float speed;
+                        }
+                        """),
+                source("example.Mob", """
+                        package example;
+
+                        import be.imgn.ecs.Component;
+
+                        @Component
+                        public class Mob extends Car implements Limits {
+                            static int armor;
+                        }
+                        """));
+
+        assertThat(layout(compilation, "Mob")).isEqualTo("""
+                F armor INT int
+                F speed FLOAT float""");
+        assertThat(compilation)
+                .generatedSourceFile("example.$Mob$$Impl")
+                .contains("findVarHandle(Body.class, \"armor\", int.class);")
+                .contains("findVarHandle(Car.class, \"speed\", float.class);")
+                .contains("""
+                            $h0.set((Body) this, $c0[$row]);
+                            $h1.set((Car) this, $c1[$row]);
+                    """)
+                .contains("""
+                            table.ints(first)[row] = (int) $h0.get((Body) value);
+                            table.floats(first + 1)[row] = (float) $h1.get((Car) value);
+                    """);
+    }
+
+    @Test
+    void nestedTypesNamedLikeTheTypesOfGeneratedCode() {
+        var compilation = compileCleanly(source("example.Body", """
+                        package example;
+
+                        public abstract class Body {
+                            private int armor;
+
+                            public interface VarHandle {}
+
+                            public static final class String {}
+                        }
+                        """), source("example.Mob", """
+                        package example;
+
+                        import be.imgn.ecs.Component;
+
+                        @Component
+                        public class Mob extends Body {
+                            public java.lang.String name;
+                            public String tag;
+
+                            public static final class Table {}
+                        }
+                        """));
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Mob$$Impl")
+                .contains("private static final java.lang.invoke.VarHandle $h0;")
+                .contains("private java.lang.String[] $c1;")
+                .contains("public void $attach(be.imgn.ecs.spi.Table table, int first) {");
     }
 
     @Test
@@ -586,6 +709,40 @@ class ComponentGenerationTest {
                         }
                     }
                 """);
+    }
+
+    @Test
+    void staticConstantUsedByTheConstructor() {
+        var compilation = compileCleanly(source("example.Charge", """
+                package example;
+
+                import be.imgn.ecs.Component;
+
+                @Component
+                public class Charge {
+                    static final int DEFAULT_VALUE = 3;
+                    public int value;
+
+                    public Charge(int value) {
+                        this.value = value;
+                    }
+
+                    public Charge() {
+                        this(DEFAULT_VALUE);
+                    }
+                }
+                """));
+
+        assertThat(layout(compilation, "Charge")).isEqualTo("F value INT int");
+        assertThat(compilation)
+                .generatedSourceFile("example.$Charge$$Impl")
+                .contains("""
+                        public $Charge$$Impl() {
+                            $c0 = new int[1];
+                            super();
+                        }
+                    """)
+                .doesNotContain("DEFAULT_VALUE");
     }
 
     @Test

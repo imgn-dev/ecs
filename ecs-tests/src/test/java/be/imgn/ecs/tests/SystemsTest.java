@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.ecs.Engine;
 import be.imgn.ecs.World;
+import be.imgn.ecs.tests.Readings.ChargeReading;
 import be.imgn.ecs.tests.Readings.InventoryReading;
 import be.imgn.ecs.tests.Readings.MobReading;
 import be.imgn.ecs.tests.Readings.PositionReading;
@@ -11,6 +12,8 @@ import be.imgn.ecs.tests.Readings.ShieldReading;
 import be.imgn.ecs.tests.Readings.SpriteReading;
 import be.imgn.ecs.tests.Readings.StaminaReading;
 import be.imgn.ecs.tests.Readings.TargetReading;
+import be.imgn.ecs.tests.components.$Charge$$Component;
+import be.imgn.ecs.tests.components.Charge;
 import be.imgn.ecs.tests.components.Inventory;
 import be.imgn.ecs.tests.components.Item;
 import be.imgn.ecs.tests.components.Layer;
@@ -197,6 +200,19 @@ class SystemsTest {
                 .isEqualTo(new MobReading(Mob.START_ARMOR, null, 1, "mob", Mob.START_SPEED));
         assertThat(readings.get(entity, ShieldReading.class)).isEqualTo(new ShieldReading(0));
         assertThat(readings.get(entity, InventoryReading.class)).isEqualTo(new InventoryReading(null));
+    }
+
+    @Test
+    void aStaticConstantIsNotStoredAndSetsTheDefault() {
+        var charge = world.newValue(Charge.class);
+
+        assertThat($Charge$$Component.LAYOUT).isEqualTo("F value INT int");
+        assertThat(charge.value).isEqualTo(3);
+
+        var entity = entity(charge);
+        inspect();
+
+        assertThat(readings.get(entity, ChargeReading.class)).isEqualTo(new ChargeReading(3));
     }
 
     @Test

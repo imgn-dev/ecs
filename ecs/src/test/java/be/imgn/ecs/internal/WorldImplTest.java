@@ -142,6 +142,38 @@ class WorldImplTest {
 
         assertThatThrownBy(() -> world.add(entity, null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> world.has(entity, null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> world.remove(entity, null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> world.newValue(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void aThrowingCopyLeavesTheEntityAsItWas() {
+        var other = world.create();
+        world.add(other, position(7, 8));
+        world.add(other, world.newValue(Velocity.class));
+        var entity = world.create();
+        world.add(entity, world.newValue(Velocity.class));
+        var table = world.tableOf(entity);
+        var row = world.rowOf(entity);
+        var target = world.tableOf(other);
+        var failure = new IllegalStateException("no y");
+        var throwing = new OwnPosition() {
+            @Override
+            public float y() {
+                throw failure;
+            }
+        };
+
+        assertThatThrownBy(() -> world.add(entity, throwing)).isSameAs(failure);
+
+        assertThat(world.has(entity, Position.class)).isFalse();
+        assertThat(world.tableOf(entity)).isSameAs(table);
+        assertThat(world.rowOf(entity)).isEqualTo(row);
+        assertThat(target.size()).isEqualTo(1);
+        assertThat(x(other)).isEqualTo(7f);
+        world.add(entity, position(1, 2));
+        assertThat(world.tableOf(entity)).isSameAs(target);
+        assertThat(x(entity)).isEqualTo(1f);
     }
 
     @Test
@@ -374,7 +406,7 @@ class WorldImplTest {
     }
 
     /// The user's own implementation of a component interface.
-    static final class OwnPosition implements Position {
+    static class OwnPosition implements Position {
         private float x;
         private float y;
 

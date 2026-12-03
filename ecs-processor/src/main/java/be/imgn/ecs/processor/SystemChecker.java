@@ -194,6 +194,10 @@ final class SystemChecker {
         }
 
         private @Nullable SystemParameter annotated(VariableElement parameter, boolean read, boolean isDelta) {
+            if (isDelta && MoreElements.isAnnotatedWith(parameter, Names.ENTITY_ID)) {
+                return report(
+                        parameter, "@Delta and @EntityId both annotate " + parameter.getSimpleName() + ": keep one");
+            }
             var annotation = isDelta ? "@Delta" : "@EntityId";
             var expected = isDelta ? TypeKind.FLOAT : TypeKind.LONG;
             if (parameter.asType().getKind() != expected) {

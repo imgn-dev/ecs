@@ -38,7 +38,10 @@ final class ImplGenerator {
     /// Returns the source of `$C$$Impl` for a component.
     JavaFile generate(ComponentModel model) {
         var component = model.element();
-        var type = Type.newClassBuilder(model.impl()).addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        // The member types $C$$Impl inherits hide the types of the same simple name that generated code uses.
+        var type = Type.newClassBuilder(model.impl())
+                .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
+                .avoidClashesWithNestedClasses(component);
         if (component.getKind() == ElementKind.INTERFACE) {
             type.addSuperinterface(model.type());
         } else {

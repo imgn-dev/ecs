@@ -197,7 +197,9 @@ As sketched. Choices left open by the milestone:
   arguments) throws out of the `WorldImpl` constructor, so engine build fails with that exception for every component in
   the set, whether or not a system uses it. `add(entity, value)`: resolves `value.getClass()` (IAE for a non-component
   or an ambiguous class), checks the entity alive and the component absent (IAE; Milestone 2 makes it an overwrite),
-  moves the row through the cached transition, then `descriptor.copyIn(value, target, target.column(id), row)`.
+  appends a row to the target table of the cached transition, runs `descriptor.copyIn(value, target,
+  target.column(id), row)` on it, then moves the entity's other cells there; a throwing copy drops the appended row
+  (`try`/`finally`, no catch), so the entity is left as it was.
   `newValue(type)`: `type.cast(descriptor.newValue())`.
 - `EngineImpl` (`@Singleton`, `@ExposeAs(Engine.class)`, `@Inject (WorldImpl, Set<SystemContribution>,
   EngineConfig)`): calls each contribution's `create` with its `EngineContext`, checks component ids, sets masks,
@@ -218,7 +220,8 @@ As sketched. Choices left open by the milestone:
   `inject-examples-module` (v0.2.0) lists generated factories this way. `ecs` has a `module-info`, so its unit tests run
   on the module path, where `META-INF/services` entries are ignored: a unit test checks the module descriptor's
   `provides` instead, and the runtime tests construct `WorldImpl` and `EngineImpl` directly; injector-based behaviour is
-  tested in `ecs-tests`.
+  tested in `ecs-tests`, except the `@Default` empty sets: `WiringTest` builds an engine through an injector that
+  finds only the runtime's own factories, since the tests contribute nothing.
 
 ### Unit tests
 
@@ -283,21 +286,26 @@ ones included, so a host never looks for a descriptor that is not written yet an
   variable, or a member of a raw generic supertype (erased by `asMemberOf`), is the unresolved-type-variable error.
   `ColumnKind` from the primitive kind, `REFERENCE` otherwise; the column type is the resolved type's array; for a
   type that is not reifiable, the creation and wildcard form use the erasure's unbounded wildcard (`List<?>`).
-- **Reach.** A field is reached directly when `MoreElements.isAccessible(field, packageOf(component))` holds (the
-  two-argument form: `$copyIn` reads it through a `C`-typed value, so a `protected` field of another package does not
-  count); otherwise through a `VarHandle`. Its declaring class must be accessible from the component's package (it
-  is named as `D.class` and as the receiver cast), else an error. An accessor that is package-private in a supertype
-  of another package cannot be overridden by `$C$$Impl`: an error. An accessor pair is called directly by the value
-  copy when both methods pass the same two-argument `isAccessible` test; otherwise (a `protected` pair of a supertype
-  in another package, which `$C$$Impl` still overrides) through two `static final` `MethodHandle`s, its declaring
-  type named as for fields.
+- **Reach.** A field is reached directly when it is public or `MoreElements.isAccessible(field,
+  packageOf(component))` holds (the two-argument form: `$copyIn` reads it through a `C`-typed value, so a `protected`
+  field of another package does not count; a public field counts even in a package-private class of another package,
+  since it is accessed as a member of `C`), and no other field of the layout types has its name (a `static` field
+  below its class would hide it, an interface constant make it ambiguous); otherwise through a `VarHandle`, which
+  finds it in its declaring class. Its declaring class must be accessible from the component's package (it is named as
+  `D.class` and as the receiver cast), else an error. An accessor that is package-private in a supertype of another
+  package cannot be overridden by `$C$$Impl`: an error. An accessor pair is called directly by the value copy when
+  both methods are public or pass the same two-argument `isAccessible` test; otherwise (a `protected` pair of a
+  supertype in another package, which `$C$$Impl` still overrides) through two `static final` `MethodHandle`s, its
+  declaring type named as for fields.
 - **Modules.** `context.elements().getModuleOf(declaring) != getModuleOf(component)` for any field's declaring class
   is the supertype-in-another-module error, whether or not the field would need a `VarHandle` (the milestone's rule,
   stated for every field); for an accessor pair, when it needs `MethodHandle`s (`privateLookupIn` needs the same
   module).
 - **Constructor.** The no-argument non-private one, else the only non-private one; zero values per parameter:
   `0`, `0L`, `0f`, `0d`, `false`, `(byte) 0`, `(short) 0`, `(char) 0`, and `(T) null` with the parameter's type
-  for references (exact for varargs and overloads; checked with javac 25 under `-Xlint:all`: no warning).
+  for references (exact for varargs and overloads; checked with javac 25 under `-Xlint:all`: no warning). A parameter
+  type that has a type variable (a generic constructor) or a type the component's package cannot name is an error on
+  the parameter, since `$C$$Impl` could not write that cast.
 - **Earlier compilations.** A component that `context.isFromSource` says comes from a class file is read from its
   descriptor: `elements.getTypeElement` of `ClassName.of(component).generatedName("Component")`, its `LAYOUT` field and
   `getConstantValue()`; a missing descriptor or constant is the milestone's error on the system parameter. Milestone 1
@@ -322,7 +330,9 @@ component, the member, the constructor, the parameter or the method):
   exceptions.
 - Added by this plan (otherwise javac would fail on generated code): a `VarHandle` field or a `MethodHandle`
   accessor whose declaring class the component's package cannot name (this narrows the vision: see *Decisions taken
-  by this plan*); an accessor `$C$$Impl` cannot override; a layout constant over 65,535 UTF-8 bytes.
+  by this plan*); an accessor `$C$$Impl` cannot override; a layout constant over 65,535 UTF-8 bytes; a constructor
+  parameter type with a type variable or that the component's package cannot name; `@Delta` and `@EntityId` on one
+  parameter (otherwise one of them would be ignored).
 - Systems and hosts: as the milestone lists. The interception check matches what inject 0.2.0 intercepts: an
   annotation present on the method or its class whose type is directly annotated
   `be.imgn.inject.InterceptingAnnotation`; `@Nullable` is matched as the type-use annotation
@@ -504,7 +514,9 @@ method, and not on a package-private one (checked with javac 25). Drift between 
   test expects the constructor's exception from `getInstance(Engine.class)`, thrown while the `World` creates its
   default instances. The interception compile error uses `TestCompiler` with both processors, as before.
 - `ZeroAllocationTest` exactly as the milestone states (`move` over accessors, `forget` over fields; churn adds a
-  `world.newValue` value kept across iterations).
+  `world.newValue` value kept across iterations), plus the handle paths: the `@Recharge` systems over `Stamina` (a
+  private field through a `VarHandle`) and `Shield`, and churn re-adding both, so `$copyIn` runs through a `VarHandle`
+  and `MethodHandle`s.
 - Engine build and injector creation time: a single-shot JMH benchmark (`EngineBuildBenchmark`,
   `Mode.SingleShotTime`) in `ecs-benchmarks` over the same fixture shape, reported with the step 6 results (no gate).
 
@@ -601,13 +613,19 @@ method, and not on a package-private one (checked with javac 25). Drift between 
 - Benchmark allocation tests run at 1,000 entities (100 for `GroupOverheadBenchmark`), which is not a workload size.
 - The check on a `VarHandle` field (or `MethodHandle` accessor) whose declaring class the component's package cannot
   name narrows the vision, which accepts every non-component supertype: a component with a private field in a
-  package-private superclass of another package is rejected, since `D.class` cannot be named in generated code.
+  package-private superclass of another package is rejected, since `D.class` cannot be named in generated code (its
+  public fields and accessor pairs are reached directly, as members of `C`).
 - A field reached through a `VarHandle` keeps its column in the wildcard form and calls the handle with erased types,
   so no unchecked cast is needed for it; `VarHandle` calls cast the receiver to the declaring class.
 - `$load`/`$store` exist on every `$C$$Impl`; systems call them only for components with fields.
 - `World.add` resolves subclasses and implementations; `has`, `remove` and `newValue` take the component type itself.
 - Interfaces in layout order: depth-first with superinterfaces first, per class of the chain topmost first.
-- Three checks beyond the milestone's list, which would otherwise surface as javac errors in generated code (above).
+- Five checks beyond the milestone's list, which would otherwise surface as javac errors in generated code or ignore an
+  annotation (above).
+- A field whose name another field of the layout types declares (a hiding `static` field, an interface constant) is
+  reached through a `VarHandle`, never rejected: static fields are never stored and never an error.
+- `World.add` copies the value into a row appended to the target table before the entity's row moves, and drops
+  that row if the copy throws, so a failed add leaves the entity as it was.
 - Local components are found with the `Trees` API (`requires jdk.compiler`).
 - Hand-written classes in `ecs` tests and benchmark baselines use Checkstyle-valid names; `ecs` tests write references
   back without comparing; the `MixedFields` baseline compares its `String` with `Objects.equals`.

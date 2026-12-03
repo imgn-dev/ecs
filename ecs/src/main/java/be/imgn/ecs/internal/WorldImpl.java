@@ -74,8 +74,19 @@ public final class WorldImpl implements World {
                     + type.descriptor().type().getName());
         }
         var target = tables.withComponent(source, type.id());
-        var row = move(index, source, target);
-        type.descriptor().copyIn(component, target, target.column(type.id()), row);
+        var targetRow = target.append(entity);
+        // The value is copied before the row moves, and its row dropped if the copy throws (the user's own getter),
+        // so a failed add leaves the entity exactly as it was.
+        var copied = false;
+        try {
+            type.descriptor().copyIn(component, target, target.column(type.id()), targetRow);
+            copied = true;
+        } finally {
+            if (!copied) {
+                target.swapRemove(targetRow);
+            }
+        }
+        finishMove(index, source, target, targetRow);
     }
 
     @Override
@@ -152,16 +163,20 @@ public final class WorldImpl implements World {
 
     // Moves a live entity's row to another table; the cells of components the target lacks are dropped, and those
     // of components the source lacks are left for the caller.
-    private int move(int index, Table source, Table target) {
+    private void move(int index, Table source, Table target) {
+        var targetRow = target.append(source.entities()[records.row(index)]);
+        finishMove(index, source, target, targetRow);
+    }
+
+    // Moves a live entity's row into a row already appended to the target table for it.
+    private void finishMove(int index, Table source, Table target, int targetRow) {
         var row = records.row(index);
-        var targetRow = target.append(source.entities()[row]);
         source.moveRow(row, target, targetRow);
         var moved = source.swapRemove(row);
         if (moved != 0L) {
             records.moveTo(EntityRecords.index(moved), row);
         }
         records.place(index, target.id(), targetRow);
-        return targetRow;
     }
 
     private ComponentType componentType(Class<?> component) {

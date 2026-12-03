@@ -65,6 +65,14 @@ class SystemErrorsTest {
     }
 
     @Test
+    void deltaAndEntityIdOnOneParameter() {
+        assertSystemError(
+                "@Delta and @EntityId both annotate x: keep one",
+                "float x",
+                "@Simulation void a(Position position, @Delta @EntityId float x) {}");
+    }
+
+    @Test
     void deltaTwice() {
         assertSystemError(
                 "@Delta appears twice",

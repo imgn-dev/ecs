@@ -375,30 +375,29 @@ later is a rename.
 - **Spike:** each shape checked against the idiomatic loop for identical results on a small world before measuring,
   W3's stamp columns included.
 - **Processor** (`ecs-processor`, gaia-processing-testing, annotations declared in test sources): generated sources for
-  each column kind, as a field and as an accessor pair; for an accessor interface, a field class, a mixed abstract
-  class (fields and accessor pairs) and a component extending a non-component superclass with fields; for a private
-  field and a package-private field of a supertype in another package (both through a `static final` `VarHandle` from
+  each column kind, as a field and as an accessor pair; for an accessor interface, a field class, a mixed abstract class
+  (fields and accessor pairs) and a component extending a non-component superclass with fields; for a private field and
+  a package-private field of a supertype in another package (both through a `static final` `VarHandle` from
   `privateLookupIn`, no other reflection), for a `transient` field (it gets a column) and a static field (none); for a
   field typed by a type variable of a generic supertype; for a component without a no-argument constructor (its only
   non-private one called with zero values); for raw and unbounded-wildcard member types (columns in the `List<?>[]`
   form), for parameterized, bounded-wildcard and generic-array member types (`List<Item>`, `List<? extends Item>`,
-  `List<Item>[]`: one suppressed typed-view helper per such column and generated class, and no other
-  `@SuppressWarnings` in any generated source), for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a
-  static nested host; the layout constant follows layout order (superclass chain from the topmost, interfaces
-  depth-first, the component last; fields before accessor pairs; by name), and an accessor inherited along two paths
-  is one column; `$store()` compares a reference field before writing it, and a reference setter stores without
-  comparing (assertions on the generated source); every generated source compiles under
-  `-Xlint:all,-processing -Werror` with no warning. A compile-error test, with message and line, for each check:
-  `@Component` on a final class, a record, an enum or an annotation type; a generic, inner, local, anonymous, sealed or `private`
-  component type; a component that extends or implements another component; an abstract method that is not an
-  accessor pair; a getter without its setter, a setter without its getter; a final instance field; a member whose
-  name starts with `$`; two stored members with the same name; a field of a supertype in another module; a field
-  typed by an unresolved type variable; several non-private constructors without a no-argument one, only private
-  constructors, a constructor declaring checked exceptions; no stored member (until tags); a member whose type is not
-  accessible from the component's package (a `private` member type of another class); a parameter that is not a
-  component, `World`, `@Delta float` or `@EntityId long`; a primitive
-  without `@Delta`/`@EntityId`; `@Delta` on a non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`;
-  `@Read` on a non-component; a `@Nullable` component (until Milestone 3); one component or `World` twice; no component
+  `List<Item>[]`: one suppressed typed-view helper per such column and generated class, and no other `@SuppressWarnings`
+  in any generated source), for `@Read`, `@Delta`, `@EntityId` and `World` parameters, and for a static nested host; the
+  layout constant follows layout order (superclass chain from the topmost, interfaces depth-first, the component last;
+  fields before accessor pairs; by name), and an accessor inherited along two paths is one column; `$store()` compares a
+  reference field before writing it, and a reference setter stores without comparing (assertions on the generated
+  source); every generated source compiles under `-Xlint:all,-processing -Werror` with no warning. A compile-error test,
+  with message and line, for each check: `@Component` on a final class, a record, an enum or an annotation type; a
+  generic, inner, local, anonymous, sealed or `private` component type; a component that extends or implements another
+  component; an abstract method that is not an accessor pair; a getter without its setter, a setter without its getter;
+  a final instance field; a member whose name starts with `$`; two stored members with the same name; a field of a
+  supertype in another module; a field typed by an unresolved type variable; several non-private constructors without a
+  no-argument one, only private constructors, a constructor declaring checked exceptions; no stored member (until tags);
+  a member whose type is not accessible from the component's package (a `private` member type of another class); a
+  parameter that is not a component, `World`, `@Delta float` or `@EntityId long`; a primitive without
+  `@Delta`/`@EntityId`; `@Delta` on a non-`float`, `@EntityId` on a non-`long`; either twice, or with `@Read`; `@Read`
+  on a non-component; a `@Nullable` component (until Milestone 3); one component or `World` twice; no component
   parameter; a static, private, abstract or generic system method, a non-`void` one, one declaring checked exceptions;
   two group annotations on one method; an abstract, generic, inner or private host; an intercepting annotation on a
   system method or its class; a component from another compilation whose descriptor is missing (not compiled with

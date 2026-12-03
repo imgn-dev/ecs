@@ -1,39 +1,30 @@
 package be.imgn.ecs.processor;
 
-import be.imgn.gaia.processing.AnnotatedElements;
 import be.imgn.gaia.processing.ProcessingContext;
 import be.imgn.gaia.processing.Step;
 import be.imgn.gaia.processing.StepProcessor;
 import java.util.List;
-import java.util.Set;
-import javax.lang.model.element.Element;
 
-/// Generates the descriptors of `@Component` classes.
+/// The annotation processor of imgn ecs. For each `@Component` type it generates `$C$$Impl`, the component's
+/// implementation over the storage columns, and `$C$$Component`, its descriptor; for each class with methods annotated
+/// with a group annotation (an annotation marked `@GroupingAnnotation`), one `$Host$$method$$System` per such method
+/// and the contribution `$Host$$Systems`, which inject adds to the engine. It checks what it processes and reports
+/// each problem on the element at fault. Like inject's processor, it claims no annotation.
+///
+/// @since 0.1.0
 public final class EcsProcessor extends StepProcessor {
 
-    private static final String COMPONENT = "be.imgn.ecs.Component";
-
-    /// Creates the processor; called by the service loader.
+    /// Creates the processor; javac does, through the service loader.
+    ///
+    /// @since 0.1.0
     public EcsProcessor() {}
 
     @Override
     protected Iterable<? extends Step> steps(ProcessingContext context) {
-        return List.of(new ComponentStep(context));
-    }
-
-    private record ComponentStep(ProcessingContext context) implements Step {
-
-        @Override
-        public Set<String> annotations() {
-            return Set.of(COMPONENT);
-        }
-
-        @Override
-        public Set<? extends Element> process(AnnotatedElements elements) {
-            for (var element : elements.annotatedWith(COMPONENT)) {
-                context.diagnostics().on(element).note("ecs component: " + element);
-            }
-            return Set.of();
-        }
+        var components = new Components();
+        return List.of(
+                new ComponentStep(context, components),
+                new HostStep(context, components),
+                new LocalComponentStep(context));
     }
 }

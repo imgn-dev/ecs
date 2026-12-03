@@ -1,0 +1,227 @@
+package be.imgn.ecs.processor;
+
+import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
+import be.imgn.ecs.processor.SystemParameter.DeltaParameter;
+import be.imgn.ecs.processor.SystemParameter.EntityIdParameter;
+import be.imgn.ecs.processor.SystemParameter.WorldParameter;
+import be.imgn.gaia.processing.Diagnostics;
+import be.imgn.gaia.processing.MoreElements;
+import be.imgn.gaia.processing.MoreTypes;
+import be.imgn.gaia.processing.ProcessingContext;
+import be.imgn.gaia.processing.Visibility;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import org.jspecify.annotations.Nullable;
+
+/// Checks hosts and their system methods, reporting each problem on the host, the method or the parameter.
+final class SystemChecker {
+
+    private final ProcessingContext context;
+    private final Diagnostics diagnostics;
+
+    SystemChecker(ProcessingContext context) {
+        this.context = context;
+        this.diagnostics = context.diagnostics();
+    }
+
+    /// Checks a host class, and returns whether it is valid.
+    boolean checkHost(TypeElement host) {
+        var problem = hostProblem(host);
+        if (problem != null) {
+            diagnostics.on(host).error(problem);
+            return false;
+        }
+        var intercepting = context.elements().getAllAnnotationMirrors(host).stream()
+                .filter(annotation -> MoreElements.isAnnotatedWith(
+                        annotation.getAnnotationType().asElement(), Names.INTERCEPTING_ANNOTATION))
+                .toList();
+        intercepting.forEach(annotation -> diagnostics
+                .on(host)
+                .error("The intercepting annotation " + annotation
+                        + " on the host " + host.getSimpleName() + " would intercept its systems, and interception"
+                        + " allocates on every call: remove it, or move the systems to another class"));
+        return intercepting.isEmpty();
+    }
+
+    private static @Nullable String hostProblem(TypeElement host) {
+        var name = host.getSimpleName();
+        String problem = null;
+        if (host.getKind() == ElementKind.INTERFACE || host.getModifiers().contains(Modifier.ABSTRACT)) {
+            problem = "A host of systems cannot be abstract: inject creates " + name;
+        } else if (!host.getTypeParameters().isEmpty()) {
+            problem = "A host of systems cannot be generic";
+        } else if (MoreElements.isInnerClass(host)) {
+            problem = "A host of systems cannot be an inner class: make " + name + " static";
+        } else if (MoreElements.effectiveVisibility(host) == Visibility.PRIVATE) {
+            problem = "A host of systems cannot be private";
+        }
+        return problem;
+    }
+
+    /// Checks a system method, and returns its model, or empty after reporting its problems.
+    Optional<SystemModel> check(ExecutableElement method) {
+        boolean valid = checkMethod(method);
+        var groups = context.annotationsAnnotatedWith(method, Names.GROUPING_ANNOTATION);
+        if (groups.size() > 1) {
+            diagnostics
+                    .on(method)
+                    .error("A system has one group, and " + method.getSimpleName() + " has " + groups.size()
+                            + " group annotations: keep one");
+            valid = false;
+        }
+        var parameters = new Parameters();
+        var models = new ArrayList<SystemParameter>();
+        for (var parameter : method.getParameters()) {
+            var model = parameters.check(parameter);
+            if (model == null) {
+                valid = false;
+            } else {
+                models.add(model);
+            }
+        }
+        if (valid && models.stream().noneMatch(ComponentParameter.class::isInstance)) {
+            diagnostics.on(method).error("A system needs at least one component parameter");
+            valid = false;
+        }
+        if (!valid) {
+            return Optional.empty();
+        }
+        var group = MoreElements.asType(
+                groups.getFirst().mirror().getAnnotationType().asElement());
+        return Optional.of(new SystemModel(method, group, models));
+    }
+
+    private boolean checkMethod(ExecutableElement method) {
+        var problems = new ArrayList<String>();
+        var modifiers = method.getModifiers();
+        if (modifiers.contains(Modifier.STATIC)) {
+            problems.add("A system method cannot be static: it runs on its host");
+        }
+        if (modifiers.contains(Modifier.PRIVATE)) {
+            problems.add("A system method cannot be private, since the generated system calls it");
+        }
+        if (modifiers.contains(Modifier.ABSTRACT)) {
+            problems.add("A system method cannot be abstract");
+        }
+        if (!method.getTypeParameters().isEmpty()) {
+            problems.add("A system method cannot be generic");
+        }
+        if (method.getReturnType().getKind() != TypeKind.VOID) {
+            problems.add("A system method must return void");
+        }
+        if (method.getThrownTypes().stream().anyMatch(this::isChecked)) {
+            problems.add("A system method cannot declare checked exceptions");
+        }
+        context.annotationsAnnotatedWith(method, Names.INTERCEPTING_ANNOTATION)
+                .forEach(annotation -> problems.add("The intercepting annotation " + annotation.mirror()
+                        + " would intercept the system " + method.getSimpleName()
+                        + ", and interception allocates on every call: remove it"));
+        problems.forEach(problem -> diagnostics.on(method).error(problem));
+        return problems.isEmpty();
+    }
+
+    private boolean isChecked(TypeMirror type) {
+        return !context.isSubtype(type, RuntimeException.class) && !context.isSubtype(type, Error.class);
+    }
+
+    /// Checks the parameters of one method in turn, remembering what the earlier ones took.
+    private final class Parameters {
+
+        private final Set<String> components = new HashSet<>();
+        private boolean delta;
+        private boolean entityId;
+        private boolean world;
+
+        /// Returns the model of a parameter, or `null` after reporting its problem.
+        @Nullable
+        SystemParameter check(VariableElement parameter) {
+            boolean read = MoreElements.isAnnotatedWith(parameter, Names.READ);
+            boolean isDelta = MoreElements.isAnnotatedWith(parameter, Names.DELTA);
+            if (isDelta || MoreElements.isAnnotatedWith(parameter, Names.ENTITY_ID)) {
+                return annotated(parameter, read, isDelta);
+            }
+            var type = parameter.asType();
+            if (MoreTypes.isType(type, Names.WORLD)) {
+                return world(parameter, read);
+            }
+            var component =
+                    type.getKind() == TypeKind.DECLARED ? MoreElements.asType(((DeclaredType) type).asElement()) : null;
+            if (component == null || !MoreElements.isAnnotatedWith(component, Names.COMPONENT)) {
+                return report(parameter, notComponent(parameter, read));
+            }
+            return component(parameter, component, read);
+        }
+
+        private static String notComponent(VariableElement parameter, boolean read) {
+            var type = parameter.asType();
+            if (type.getKind().isPrimitive()) {
+                return "A primitive system parameter is the delta, @Delta float, or the entity handle, @EntityId"
+                        + " long: annotate " + parameter.getSimpleName();
+            }
+            return read
+                    ? "@Read applies to component parameters, and " + type + " is not a component"
+                    : "A system parameter is a component, World, @Delta float or @EntityId long, and "
+                            + parameter.getSimpleName() + " is a " + type;
+        }
+
+        private @Nullable SystemParameter world(VariableElement parameter, boolean read) {
+            if (read) {
+                return report(parameter, "@Read applies to component parameters, and World is not one");
+            }
+            boolean first = !world;
+            world = true;
+            return once(parameter, first, "World", new WorldParameter());
+        }
+
+        private @Nullable SystemParameter component(VariableElement parameter, TypeElement component, boolean read) {
+            if (parameter.asType().getAnnotationMirrors().stream()
+                    .anyMatch(annotation -> MoreTypes.isType(annotation.getAnnotationType(), Names.NULLABLE))) {
+                return report(parameter, "Optional (@Nullable) component parameters are not supported yet");
+            }
+            var name = component.getQualifiedName().toString();
+            return once(parameter, components.add(name), name, new ComponentParameter(component, parameter, read));
+        }
+
+        private @Nullable SystemParameter annotated(VariableElement parameter, boolean read, boolean isDelta) {
+            var annotation = isDelta ? "@Delta" : "@EntityId";
+            var expected = isDelta ? TypeKind.FLOAT : TypeKind.LONG;
+            if (parameter.asType().getKind() != expected) {
+                return report(
+                        parameter,
+                        annotation + " applies to a " + expected.name().toLowerCase(Locale.ROOT) + " parameter, and "
+                                + parameter.getSimpleName() + " is a " + parameter.asType());
+            }
+            if (read) {
+                return report(parameter, "@Read applies to component parameters, not to " + annotation);
+            }
+            boolean first = isDelta ? !delta : !entityId;
+            if (isDelta) {
+                delta = true;
+            } else {
+                entityId = true;
+            }
+            return once(parameter, first, annotation, isDelta ? new DeltaParameter() : new EntityIdParameter());
+        }
+
+        private @Nullable SystemParameter once(
+                VariableElement parameter, boolean first, String what, SystemParameter model) {
+            return first ? model : report(parameter, what + " appears twice among the parameters of a system");
+        }
+
+        private @Nullable SystemParameter report(VariableElement parameter, String message) {
+            diagnostics.on(parameter).error(message);
+            return null;
+        }
+    }
+}

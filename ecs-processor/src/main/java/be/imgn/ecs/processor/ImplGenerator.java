@@ -1,0 +1,328 @@
+package be.imgn.ecs.processor;
+
+import be.imgn.gaia.processing.MoreElements;
+import be.imgn.gaia.processing.source.Annotation;
+import be.imgn.gaia.processing.source.ClassName;
+import be.imgn.gaia.processing.source.CodeBlock;
+import be.imgn.gaia.processing.source.JavaFile;
+import be.imgn.gaia.processing.source.Method;
+import be.imgn.gaia.processing.source.PrimitiveTypeName;
+import be.imgn.gaia.processing.source.Type;
+import be.imgn.gaia.processing.source.TypeName;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.invoke.VarHandle;
+import java.lang.reflect.UndeclaredThrowableException;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Types;
+import org.jspecify.annotations.Nullable;
+
+/// Generates `$C$$Impl`: the component's implementation over the columns of a table, which systems place on a row, and
+/// whose detached instances, on their own one-row columns, are the component's values.
+final class ImplGenerator {
+
+    private static final String ROW = "$row";
+
+    private final Types types;
+
+    ImplGenerator(Types types) {
+        this.types = types;
+    }
+
+    /// Returns the source of `$C$$Impl` for a component.
+    JavaFile generate(ComponentModel model) {
+        var component = model.element();
+        var type = Type.newClassBuilder(model.impl()).addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        if (component.getKind() == ElementKind.INTERFACE) {
+            type.addSuperinterface(model.type());
+        } else {
+            type.superclass(model.type());
+        }
+        addHandles(type, model);
+        for (var member : model.members()) {
+            type.addField(member.column().fieldType(), column(member), Modifier.PRIVATE);
+        }
+        type.addField(PrimitiveTypeName.INT, ROW, Modifier.PRIVATE)
+                .addMethod(constructor(model))
+                .addMethod(attach(model))
+                .addMethod(Method.newBuilder(ROW)
+                        .addModifiers(Modifier.PUBLIC)
+                        .addParameter(PrimitiveTypeName.INT, "row")
+                        .addStatement("$L = row", ROW)
+                        .build());
+        for (var member : model.members()) {
+            if (member instanceof AccessorMember accessor) {
+                addAccessors(type, component, accessor);
+            }
+        }
+        type.addMethod(load(model)).addMethod(store(model)).addMethod(copyIn(model));
+        for (var member : model.members()) {
+            if (member.column().view()) {
+                type.addMethod(view(member));
+            }
+        }
+        return JavaFile.newBuilder(model.impl().packageName(), type.build()).build();
+    }
+
+    private void addHandles(Type.Builder type, ComponentModel model) {
+        var initializer = CodeBlock.newBuilder();
+        for (var member : model.members()) {
+            if (member instanceof FieldMember field && field.handle()) {
+                type.addField(VarHandle.class, handle(member), Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL);
+                var declaring = ClassName.of(field.declaring());
+                initializer.addStatement(
+                        "$L = $T.privateLookupIn($T.class, $T.lookup()).findVarHandle($T.class, $S, $T.class)",
+                        handle(member),
+                        MethodHandles.class,
+                        declaring,
+                        MethodHandles.class,
+                        declaring,
+                        field.name(),
+                        TypeNames.rawForm(field.field().asType(), types));
+            } else if (member instanceof AccessorMember accessor && accessor.handles()) {
+                addMethodHandle(
+                        type,
+                        initializer,
+                        getter(member),
+                        accessor.getter(),
+                        accessor.getter().getReturnType());
+                addMethodHandle(type, initializer, setter(member), accessor.setter(), null);
+            }
+        }
+        if (!initializer.isEmpty()) {
+            type.addStaticBlock(CodeBlock.newBuilder()
+                    .beginControlFlow("try")
+                    .add(initializer.build())
+                    .nextControlFlow("catch ($T e)", ReflectiveOperationException.class)
+                    .addStatement("throw new $T(e)", ExceptionInInitializerError.class)
+                    .endControlFlow()
+                    .build());
+        }
+    }
+
+    // A getter's handle has its return type; a setter's (returnType null) returns void and takes its parameter.
+    private void addMethodHandle(
+            Type.Builder type,
+            CodeBlock.Builder initializer,
+            String name,
+            ExecutableElement method,
+            @Nullable TypeMirror returnType) {
+        type.addField(MethodHandle.class, name, Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL);
+        var declaring = ClassName.of(MoreElements.enclosingType(method).orElseThrow());
+        var methodType = returnType != null
+                ? CodeBlock.of("$T.methodType($T.class)", MethodType.class, TypeNames.rawForm(returnType, types))
+                : CodeBlock.of(
+                        "$T.methodType(void.class, $T.class)",
+                        MethodType.class,
+                        TypeNames.rawForm(method.getParameters().getFirst().asType(), types));
+        initializer.addStatement(
+                "$L = $T.privateLookupIn($T.class, $T.lookup()).findVirtual($T.class, $S, $L)",
+                name,
+                MethodHandles.class,
+                declaring,
+                MethodHandles.class,
+                declaring,
+                method.getSimpleName().toString(),
+                methodType);
+    }
+
+    // JEP 513: the columns are assigned before super(...), so that setters the component's constructor calls work.
+    private static Method constructor(ComponentModel model) {
+        var constructor = Method.newConstructorBuilder().addModifiers(Modifier.PUBLIC);
+        for (var member : model.members()) {
+            var column = member.column();
+            var array = TypeNames.newArray(column.view() ? column.creationType() : column.fieldType(), "1");
+            constructor.addStatement("$L = $L", column(member), viewed(member, array));
+        }
+        return constructor
+                .addStatement("super($L)", CodeBlock.join(model.constructorArguments(), ", "))
+                .build();
+    }
+
+    private static Method attach(ComponentModel model) {
+        var attach = Method.newBuilder("$attach")
+                .addModifiers(Modifier.PUBLIC)
+                .addParameter(Names.TABLE, "table")
+                .addParameter(PrimitiveTypeName.INT, "first");
+        for (var member : model.members()) {
+            var column = member.column();
+            var fetched = CodeBlock.of("table.$L($L)", column.kind().accessor(), index(member));
+            if (column.view()) {
+                fetched = viewed(member, fetched);
+            } else if (column.kind() == ColumnKind.REFERENCE
+                    && !column.element().equals(ClassName.OBJECT)) {
+                fetched = CodeBlock.of("($T) $L", column.fieldType(), fetched);
+            }
+            attach.addStatement("$L = $L", column(member), fetched);
+        }
+        return attach.build();
+    }
+
+    private void addAccessors(Type.Builder type, TypeElement component, AccessorMember accessor) {
+        var container = (DeclaredType) component.asType();
+        type.addMethod(Method.overriding(accessor.getter(), container, types)
+                .addStatement("return $L[$L]", column(accessor), ROW)
+                .build());
+        var parameter =
+                accessor.setter().getParameters().getFirst().getSimpleName().toString();
+        // A parameter named with a leading $ could hide a generated field.
+        var self = parameter.startsWith("$") ? "this." : "";
+        type.addMethod(Method.overriding(accessor.setter(), container, types)
+                .addStatement("$L$L[$L$L] = $L", self, column(accessor), self, ROW, parameter)
+                .build());
+    }
+
+    private Method load(ComponentModel model) {
+        var load = Method.newBuilder("$load").addModifiers(Modifier.PUBLIC);
+        for (var member : model.members()) {
+            if (member instanceof FieldMember field) {
+                var value = CodeBlock.of("$L[$L]", column(field), ROW);
+                if (field.handle()) {
+                    var erased = erased(field);
+                    var argument =
+                            erased.equals(field.column().element()) ? value : CodeBlock.of("($T) $L", erased, value);
+                    load.addStatement(
+                            "$L.set($L, $L)", handle(field), receiver(field.declaring(), "this", null), argument);
+                } else {
+                    load.addStatement("$L = $L", field.name(), value);
+                }
+            }
+        }
+        return load.build();
+    }
+
+    private Method store(ComponentModel model) {
+        var store = Method.newBuilder("$store").addModifiers(Modifier.PUBLIC);
+        for (var member : model.members()) {
+            if (member instanceof FieldMember field) {
+                var value = field.handle()
+                        ? get(field, receiver(field.declaring(), "this", null), true)
+                        : CodeBlock.of("$L", field.name());
+                var cell = CodeBlock.of("$L[$L]", column(field), ROW);
+                if (field.column().kind() == ColumnKind.REFERENCE) {
+                    // An unchanged reference is not written back, which would cost a GC write barrier.
+                    var local = "$v" + field.index();
+                    store.addStatement("$T $L = $L", field.column().element(), local, value)
+                            .beginControlFlow("if ($L != $L)", cell, local)
+                            .addStatement("$L = $L", cell, local)
+                            .endControlFlow();
+                } else {
+                    store.addStatement("$L = $L", cell, value);
+                }
+            }
+        }
+        return store.build();
+    }
+
+    private Method copyIn(ComponentModel model) {
+        var body = CodeBlock.newBuilder();
+        boolean throwing = false;
+        for (var member : model.members()) {
+            var cell = CodeBlock.of("table.$L($L)[row]", member.column().kind().accessor(), index(member));
+            if (member instanceof FieldMember field) {
+                var value = field.handle()
+                        ? get(field, receiver(field.declaring(), "value", model.element()), false)
+                        : CodeBlock.of("value.$L", field.name());
+                body.addStatement("$L = $L", cell, value);
+            } else if (member instanceof AccessorMember accessor && accessor.handles()) {
+                throwing = true;
+                body.addStatement(
+                        "$L = ($T) $L.invokeExact($L)",
+                        cell,
+                        TypeNames.wildcardForm(accessor.getter().getReturnType(), types),
+                        getter(member),
+                        receiver(
+                                MoreElements.enclosingType(accessor.getter()).orElseThrow(), "value", model.element()));
+            } else {
+                body.addStatement("$L = value.$L()", cell, member.name());
+            }
+        }
+        var copyIn = Method.newBuilder("$copyIn")
+                .addModifiers(Modifier.STATIC)
+                .addParameter(ClassName.of(model.element()), "value")
+                .addParameter(Names.TABLE, "table")
+                .addParameter(PrimitiveTypeName.INT, "first")
+                .addParameter(PrimitiveTypeName.INT, "row");
+        if (!throwing) {
+            return copyIn.addCode(body.build()).build();
+        }
+        // invokeExact declares Throwable; an accessor throws only unchecked exceptions, which are rethrown as they are.
+        return copyIn.beginControlFlow("try")
+                .addCode(body.build())
+                .nextControlFlow("catch ($T | $T e)", RuntimeException.class, Error.class)
+                .addStatement("throw e")
+                .nextControlFlow("catch ($T e)", Throwable.class)
+                .addStatement("throw new $T(e)", UndeclaredThrowableException.class)
+                .endControlFlow()
+                .build();
+    }
+
+    private static Method view(Member member) {
+        return Method.newBuilder(viewName(member.index()))
+                .addAnnotation(Annotation.newBuilder(SuppressWarnings.class)
+                        .addMember("value", "$S", "unchecked")
+                        .build())
+                .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+                .returns(member.column().fieldType())
+                .addParameter(Object[].class, "column")
+                .addStatement("return ($T) column", member.column().fieldType())
+                .build();
+    }
+
+    // The handle's exact call: the receiver cast to the declaring class, the result cast to the erasure of the field's
+    // declared type, then to the column's element type where that differs (a field typed by a type variable).
+    private CodeBlock get(FieldMember field, CodeBlock receiver, boolean toElement) {
+        var erased = erased(field);
+        var call = CodeBlock.of("($T) $L.get($L)", erased, handle(field), receiver);
+        var element = field.column().element();
+        return toElement && !erased.equals(element) ? CodeBlock.of("($T) $L", element, call) : call;
+    }
+
+    private TypeName erased(FieldMember field) {
+        return TypeNames.wildcardForm(field.field().asType(), types);
+    }
+
+    // The receiver of a handle call, cast to the declaring class: except a target already of that type (the copy's
+    // value when the class is the component itself), since javac reports a cast to an expression's own type as
+    // redundant.
+    private CodeBlock receiver(TypeElement declaring, String target, @Nullable TypeElement targetType) {
+        if (declaring.equals(targetType)) {
+            return CodeBlock.of("$L", target);
+        }
+        return CodeBlock.of("($T) $L", TypeNames.wildcardForm(declaring.asType(), types), target);
+    }
+
+    private static CodeBlock viewed(Member member, CodeBlock array) {
+        return member.column().view() ? CodeBlock.of("$L($L)", viewName(member.index()), array) : array;
+    }
+
+    private static String index(Member member) {
+        return member.index() == 0 ? "first" : "first + " + member.index();
+    }
+
+    private static String column(Member member) {
+        return "$c" + member.index();
+    }
+
+    private static String handle(Member member) {
+        return "$h" + member.index();
+    }
+
+    private static String getter(Member member) {
+        return "$get" + member.index();
+    }
+
+    private static String setter(Member member) {
+        return "$set" + member.index();
+    }
+
+    private static String viewName(int index) {
+        return "$view" + index;
+    }
+}

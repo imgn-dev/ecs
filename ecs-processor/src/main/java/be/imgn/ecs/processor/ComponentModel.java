@@ -1,0 +1,35 @@
+package be.imgn.ecs.processor;
+
+import be.imgn.gaia.processing.source.ClassName;
+import be.imgn.gaia.processing.source.CodeBlock;
+import java.util.List;
+import javax.lang.model.element.TypeElement;
+
+/// A component of this compilation, checked: what its generated classes are made of.
+///
+/// @param element the component type
+/// @param members its stored members, in layout order
+/// @param constructorArguments the zero values `$C$$Impl` passes to the component's constructor, in order
+/// @param layout the layout constant
+record ComponentModel(TypeElement element, List<Member> members, List<CodeBlock> constructorArguments, String layout) {
+
+    /// Returns the name of the component type.
+    ClassName type() {
+        return ClassName.of(element);
+    }
+
+    /// Returns the name of its implementation, `$C$$Impl`.
+    ClassName impl() {
+        return type().generatedName("Impl");
+    }
+
+    /// Returns the name of its descriptor, `$C$$Component`.
+    ClassName descriptor() {
+        return type().generatedName("Component");
+    }
+
+    /// Returns whether the component has fields, which systems load before each call and store after it.
+    boolean hasFields() {
+        return members.stream().anyMatch(FieldMember.class::isInstance);
+    }
+}

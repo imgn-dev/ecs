@@ -24,7 +24,8 @@ import javax.lang.model.util.Types;
 import org.jspecify.annotations.Nullable;
 
 /// Generates `$C$$Impl`: the component's implementation over the columns of a table, which systems place on a row,
-/// and whose detached instances, on their own one-row columns, are the component's values.
+/// and whose detached instances, on their own one-row columns, are the component's values; with the value copies
+/// between any instance of the component and a row, `$copyIn` and `$copyOut`.
 final class ImplGenerator {
 
     private static final String ROW = "$row";
@@ -51,20 +52,22 @@ final class ImplGenerator {
         for (var member : model.members()) {
             type.addField(member.column().fieldType(), column(member), Modifier.PRIVATE);
         }
-        type.addField(PrimitiveTypeName.INT, ROW, Modifier.PRIVATE)
-                .addMethod(constructor(model))
-                .addMethod(attach(model))
-                .addMethod(Method.newBuilder(ROW)
-                        .addModifiers(Modifier.PUBLIC)
-                        .addParameter(PrimitiveTypeName.INT, "row")
-                        .addStatement("$L = row", ROW)
-                        .build());
+        // A tag has no column to place on a row, so its row is never read.
+        var row = Method.newBuilder(ROW).addModifiers(Modifier.PUBLIC).addParameter(PrimitiveTypeName.INT, "row");
+        if (!model.isTag()) {
+            type.addField(PrimitiveTypeName.INT, ROW, Modifier.PRIVATE);
+            row.addStatement("$L = row", ROW);
+        }
+        type.addMethod(constructor(model)).addMethod(attach(model)).addMethod(row.build());
         for (var member : model.members()) {
             if (member instanceof AccessorMember accessor) {
                 addAccessors(type, component, accessor);
             }
         }
-        type.addMethod(load(model)).addMethod(store(model)).addMethod(copyIn(model));
+        type.addMethod(load(model))
+                .addMethod(store(model))
+                .addMethod(copyIn(model))
+                .addMethod(copyOut(model));
         for (var member : model.members()) {
             if (member.column().view()) {
                 type.addMethod(view(member));
@@ -227,7 +230,7 @@ final class ImplGenerator {
         var body = CodeBlock.newBuilder();
         boolean throwing = false;
         for (var member : model.members()) {
-            var cell = CodeBlock.of("table.$L($L)[row]", member.column().kind().accessor(), index(member));
+            var cell = cell(member);
             if (member instanceof FieldMember field) {
                 var value = field.handle()
                         ? get(field, receiver(field.declaring(), "value", model.element()), false)
@@ -252,12 +255,81 @@ final class ImplGenerator {
                 .addParameter(Names.TABLE, "table")
                 .addParameter(PrimitiveTypeName.INT, "first")
                 .addParameter(PrimitiveTypeName.INT, "row");
-        if (!throwing) {
-            return copyIn.addCode(body.build()).build();
+        return withBody(copyIn, body.build(), throwing);
+    }
+
+    // The mirror of $copyIn: a row's cells written into a value through the component's own setters and fields.
+    private Method copyOut(ComponentModel model) {
+        var body = CodeBlock.newBuilder();
+        boolean throwing = false;
+        for (var member : model.members()) {
+            var cell = cell(member);
+            if (member instanceof FieldMember field && field.handle()) {
+                var erased = erased(field);
+                // As in $load, the value is cast to the erasure of the field's type, unless that is Object.
+                var value = field.column().kind() != ColumnKind.REFERENCE || erased.equals(ClassName.OBJECT)
+                        ? cell
+                        : CodeBlock.of("($T) $L", erased, cell);
+                body.addStatement(
+                        "$L.set($L, $L)", handle(field), receiver(field.declaring(), "into", model.element()), value);
+            } else if (member instanceof FieldMember field) {
+                body.addStatement("into.$L = $L", field.name(), typed(field, cell));
+            } else if (member instanceof AccessorMember accessor && accessor.handles()) {
+                throwing = true;
+                var parameter = accessor.setter().getParameters().getFirst().asType();
+                var erased = TypeNames.wildcardForm(parameter, types);
+                // invokeExact needs the exact types of the handle: the declaring class and the erased parameter type.
+                var value = member.column().kind() != ColumnKind.REFERENCE || erased.equals(ClassName.OBJECT)
+                        ? cell
+                        : CodeBlock.of("($T) $L", erased, cell);
+                body.addStatement(
+                        "$L.invokeExact($L, $L)",
+                        setter(member),
+                        receiver(MoreElements.enclosingType(accessor.setter()).orElseThrow(), "into", model.element()),
+                        value);
+            } else {
+                body.addStatement("into.$L($L)", member.name(), typed(member, cell));
+            }
         }
-        // invokeExact declares Throwable; an accessor throws only unchecked exceptions, which are rethrown as they are.
-        return copyIn.beginControlFlow("try")
-                .addCode(body.build())
+        var copyOut = Method.newBuilder("$copyOut")
+                .addModifiers(Modifier.STATIC)
+                .addParameter(Names.TABLE, "table")
+                .addParameter(PrimitiveTypeName.INT, "first")
+                .addParameter(PrimitiveTypeName.INT, "row")
+                .addParameter(ClassName.of(model.element()), "into");
+        return withBody(copyOut, body.build(), throwing);
+    }
+
+    // The cell of a member in a table's row, as $copyIn and $copyOut name it.
+    private static CodeBlock cell(Member member) {
+        return CodeBlock.of("table.$L($L)[row]", member.column().kind().accessor(), index(member));
+    }
+
+    // A cell read with the member's type: through the typed view of a column whose type is not reifiable, else cast
+    // from Object to the column's element type, except where that is Object.
+    private static CodeBlock typed(Member member, CodeBlock cell) {
+        var column = member.column();
+        if (column.kind() != ColumnKind.REFERENCE) {
+            return cell;
+        }
+        if (column.view()) {
+            return CodeBlock.of(
+                    "$L(table.$L($L))[row]",
+                    viewName(member.index()),
+                    column.kind().accessor(),
+                    index(member));
+        }
+        return column.element().equals(ClassName.OBJECT) ? cell : CodeBlock.of("($T) $L", column.element(), cell);
+    }
+
+    // invokeExact declares Throwable, which a copy calling MethodHandles (throwing) must catch; an accessor throws only
+    // unchecked exceptions, which are rethrown as they are.
+    private static Method withBody(Method.Builder method, CodeBlock body, boolean throwing) {
+        if (!throwing) {
+            return method.addCode(body).build();
+        }
+        return method.beginControlFlow("try")
+                .addCode(body)
                 .nextControlFlow("catch ($T | $T e)", RuntimeException.class, Error.class)
                 .addStatement("throw e")
                 .nextControlFlow("catch ($T e)", Throwable.class)

@@ -9,6 +9,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.gaia.processing.testing.Compilation;
 import be.imgn.gaia.processing.testing.TestCompiler;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +29,21 @@ class SeparateCompilationTest {
             public final class Host {
                 @Simulation
                 void heal(Position position, Health health) {}
+            }
+            """;
+
+    private static final String STORE_HOST = """
+            package app;
+
+            import be.imgn.ecs.Read;
+            import be.imgn.ecs.Store;
+            import example.Health;
+            import example.Position;
+
+            public final class Host {
+                @Simulation
+                void heal(Health health,
+                        @Read Store<Position> positions) {}
             }
             """;
 
@@ -81,6 +98,67 @@ class SeparateCompilationTest {
                 .hadErrorContaining("The component example.Health has no descriptor")
                 .onLine(lineOf(HOST, "Health health"));
         assertThat(compilation).hadErrorCount(2);
+    }
+
+    @Test
+    void storeOfAnotherCompilation(@TempDir Path classes) {
+        var components = compile(SystemFixtures.POSITION, SystemFixtures.HEALTH);
+        assertThat(components).succeeded();
+
+        var compilation = compile(classPathOf(components, classes), source("app.Host", STORE_HOST), SIMULATION);
+
+        assertThat(compilation).succeeded().hadNoWarnings();
+        assertThat(compilation)
+                .generatedSourceFile("app.$Host$$Systems")
+                .contains("import example.$Position$$Store;")
+                .contains("new $Position$$Store(context.stores(), id1, true, commands0)");
+        assertThat(compilation.generatedSourceFile("example.$Position$$Store")).isEmpty();
+    }
+
+    @Test
+    void storeOfAnotherCompilationWithoutStore(@TempDir Path classes) throws IOException {
+        var components = compile(SystemFixtures.POSITION, SystemFixtures.HEALTH);
+        assertThat(components).succeeded();
+        var options = classPathOf(components, classes);
+        // A component compiled by a processor that generated its descriptor but no store.
+        Files.delete(classes.resolve("example/$Position$$Store.class"));
+
+        var compilation = compile(options, source("app.Host", STORE_HOST), SIMULATION);
+
+        assertThat(compilation)
+                .hadErrorContaining("The component example.Position has no store, $Position$$Store: compile it with an"
+                        + " ecs-processor that generates stores")
+                .onLine(lineOf(STORE_HOST, "Store<Position> positions"));
+        assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
+    void tagOfAnotherCompilation(@TempDir Path classes) {
+        var components = compile(SystemFixtures.POSITION, SystemFixtures.ENEMY);
+        assertThat(components).succeeded();
+        var host = """
+                package app;
+
+                import be.imgn.ecs.Store;
+                import example.Enemy;
+                import example.Position;
+
+                public final class Host {
+                    @Simulation
+                    void hunt(Position position, Store<Enemy> enemies) {}
+
+                    @Simulation
+                    void chase(Position position,
+                            Enemy enemy) {}
+                }
+                """;
+
+        var compilation = compile(classPathOf(components, classes), source("app.Host", host), SIMULATION);
+
+        assertThat(compilation)
+                .hadErrorContaining("Enemy is a tag, which has no value to pass to a system: use Store<Enemy>")
+                .onLine(lineOf(host, "Enemy enemy"));
+        assertThat(compilation).hadErrorCount(1);
     }
 
     @Test

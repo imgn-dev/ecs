@@ -28,8 +28,18 @@ record ComponentModel(TypeElement element, List<Member> members, List<CodeBlock>
         return type().generatedName("Component");
     }
 
+    /// Returns the name of its store, `$C$$Store`.
+    ClassName store() {
+        return type().generatedName("Store");
+    }
+
     /// Returns whether the component has fields, which systems load before each call and store after it.
     boolean hasFields() {
         return members.stream().anyMatch(FieldMember.class::isInstance);
+    }
+
+    /// Returns whether the component is a tag: it stores no member, so it has no columns.
+    boolean isTag() {
+        return members.isEmpty();
     }
 }

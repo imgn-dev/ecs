@@ -7,7 +7,7 @@ import be.imgn.gaia.processing.Step;
 import java.util.Set;
 import javax.lang.model.element.Element;
 
-/// Checks each `@Component` type of the compilation and generates its `$C$$Impl` and `$C$$Component`.
+/// Checks each `@Component` type of the compilation and generates its `$C$$Impl`, `$C$$Component` and `$C$$Store`.
 ///
 /// @param context the processing context
 /// @param components the components processed so far, which this step adds to
@@ -31,6 +31,7 @@ record ComponentStep(ProcessingContext context, Components components) implement
             }
             context.sources().write(impls.generate(model.get()), component);
             context.sources().write(DescriptorGenerator.generate(model.get()), component);
+            context.sources().write(StoreGenerator.generate(model.get()), component);
             components.generated(model.get());
         }
         return Set.of();

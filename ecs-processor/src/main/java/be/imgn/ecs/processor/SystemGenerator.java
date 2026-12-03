@@ -1,9 +1,11 @@
 package be.imgn.ecs.processor;
 
 import be.imgn.ecs.processor.Components.Generated;
+import be.imgn.ecs.processor.SystemParameter.CommandsParameter;
 import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
 import be.imgn.ecs.processor.SystemParameter.DeltaParameter;
 import be.imgn.ecs.processor.SystemParameter.EntityIdParameter;
+import be.imgn.ecs.processor.SystemParameter.StoreParameter;
 import be.imgn.ecs.processor.SystemParameter.WorldParameter;
 import be.imgn.gaia.processing.source.ArrayTypeName;
 import be.imgn.gaia.processing.source.ClassName;
@@ -20,7 +22,8 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 
 /// Generates `$Host$$method$$System`, the loop of one system method over its matching tables: one `$C$$Impl` per
-/// component parameter, attached once per table and placed once per row.
+/// component parameter, attached once per table and placed once per row. The system's `Commands` and stores,
+/// created by the contribution, are passed to every call as they are.
 final class SystemGenerator {
 
     private SystemGenerator() {}
@@ -61,6 +64,16 @@ final class SystemGenerator {
             constructor
                     .addParameter(PrimitiveTypeName.INT, "id" + index)
                     .addStatement("this.id$L = id$L", index, index);
+        }
+        if (system.takesCommands()) {
+            type.addField(Names.COMMANDS_TYPE, "commands", Modifier.PRIVATE, Modifier.FINAL);
+            constructor.addParameter(Names.COMMANDS_TYPE, "commands").addStatement("this.commands = commands");
+        }
+        var stores = system.stores();
+        for (int index = 0; index < stores.size(); index++) {
+            var store = storeName(stores.get(index));
+            type.addField(store, "s" + index, Modifier.PRIVATE, Modifier.FINAL);
+            constructor.addParameter(store, "s" + index).addStatement("this.s$L = s$L", index, index);
         }
         type.addMethod(constructor.build()).addMethod(run(system, components));
         return JavaFile.newBuilder(name.packageName(), type.build()).build();
@@ -107,9 +120,15 @@ final class SystemGenerator {
         return Objects.requireNonNull(components.get(parameter.component()));
     }
 
+    /// Returns the name of the store class of a store parameter's component, `$C$$Store`.
+    static ClassName storeName(StoreParameter parameter) {
+        return ClassName.of(parameter.component()).generatedName("Store");
+    }
+
     private static CodeBlock arguments(SystemModel system) {
         var arguments = new ArrayList<CodeBlock>();
         int component = 0;
+        int store = 0;
         for (var parameter : system.parameters()) {
             arguments.add(
                     switch (parameter) {
@@ -117,6 +136,8 @@ final class SystemGenerator {
                         case DeltaParameter _ -> CodeBlock.of("delta");
                         case EntityIdParameter _ -> CodeBlock.of("entities[row]");
                         case WorldParameter _ -> CodeBlock.of("world");
+                        case CommandsParameter _ -> CodeBlock.of("commands");
+                        case StoreParameter _ -> CodeBlock.of("s$L", store++);
                     });
         }
         return CodeBlock.join(arguments, ", ");

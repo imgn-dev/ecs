@@ -51,6 +51,15 @@ final class SystemFixtures {
             }
             """);
 
+    static final JavaFileObject ENEMY = source("example.Enemy", """
+            package example;
+
+            import be.imgn.ecs.Component;
+
+            @Component
+            public interface Enemy {}
+            """);
+
     static final JavaFileObject SIMULATION = group("Simulation");
 
     static final JavaFileObject RENDER = group("Render");
@@ -89,7 +98,7 @@ final class SystemFixtures {
 
     /// Returns the shared fixtures followed by other sources.
     static JavaFileObject[] with(JavaFileObject... sources) {
-        var all = new ArrayList<>(List.of(POSITION, VELOCITY, HEALTH, SIMULATION, RENDER, TIMED));
+        var all = new ArrayList<>(List.of(POSITION, VELOCITY, HEALTH, ENEMY, SIMULATION, RENDER, TIMED));
         all.addAll(Arrays.asList(sources));
         return all.toArray(JavaFileObject[]::new);
     }

@@ -1,8 +1,10 @@
 package be.imgn.ecs.processor;
 
+import be.imgn.ecs.processor.SystemParameter.CommandsParameter;
 import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
 import be.imgn.ecs.processor.SystemParameter.DeltaParameter;
 import be.imgn.ecs.processor.SystemParameter.EntityIdParameter;
+import be.imgn.ecs.processor.SystemParameter.StoreParameter;
 import be.imgn.ecs.processor.SystemParameter.WorldParameter;
 import be.imgn.gaia.processing.Diagnostics;
 import be.imgn.gaia.processing.MoreElements;
@@ -91,7 +93,15 @@ final class SystemChecker {
             }
         }
         if (valid && models.stream().noneMatch(ComponentParameter.class::isInstance)) {
-            diagnostics.on(method).error("A system needs at least one component parameter");
+            boolean buffered = models.stream()
+                    .anyMatch(model -> model instanceof CommandsParameter || model instanceof StoreParameter);
+            diagnostics
+                    .on(method)
+                    .error(
+                            buffered
+                                    ? "A system needs at least one component parameter, which gives it the entities"
+                                            + " to run on: Commands and stores alone are not supported yet"
+                                    : "A system needs at least one component parameter");
             valid = false;
         }
         if (!valid) {
@@ -99,7 +109,7 @@ final class SystemChecker {
         }
         var group = MoreElements.asType(
                 groups.getFirst().mirror().getAnnotationType().asElement());
-        return Optional.of(new SystemModel(method, group, models));
+        return Optional.of(new SystemModel(method, group, models, MoreElements.isAnnotatedWith(method, Names.FLUSH)));
     }
 
     private boolean checkMethod(ExecutableElement method) {
@@ -139,9 +149,11 @@ final class SystemChecker {
     private final class Parameters {
 
         private final Set<String> components = new HashSet<>();
+        private final Set<String> stores = new HashSet<>();
         private boolean delta;
         private boolean entityId;
         private boolean world;
+        private boolean commands;
 
         /// Returns the model of a parameter, or `null` after reporting its problem.
         @Nullable
@@ -151,16 +163,34 @@ final class SystemChecker {
             if (isDelta || MoreElements.isAnnotatedWith(parameter, Names.ENTITY_ID)) {
                 return annotated(parameter, read, isDelta);
             }
+            return typed(parameter, read);
+        }
+
+        // A parameter without @Delta or @EntityId, known by its type.
+        private @Nullable SystemParameter typed(VariableElement parameter, boolean read) {
             var type = parameter.asType();
             if (MoreTypes.isType(type, Names.WORLD)) {
                 return world(parameter, read);
             }
-            var component =
-                    type.getKind() == TypeKind.DECLARED ? MoreElements.asType(((DeclaredType) type).asElement()) : null;
-            if (component == null || !MoreElements.isAnnotatedWith(component, Names.COMPONENT)) {
-                return report(parameter, notComponent(parameter, read));
+            if (MoreTypes.isType(type, Names.COMMANDS)) {
+                return commands(parameter, read);
             }
-            return component(parameter, component, read);
+            if (MoreTypes.isType(type, Names.STORE)) {
+                return store(parameter, (DeclaredType) type, read);
+            }
+            var component = componentOf(type);
+            return component == null
+                    ? report(parameter, notComponent(parameter, read))
+                    : component(parameter, component, read);
+        }
+
+        // The component a type names, or null if it is not a component.
+        private static @Nullable TypeElement componentOf(TypeMirror type) {
+            if (type.getKind() != TypeKind.DECLARED) {
+                return null;
+            }
+            var element = MoreElements.asType(((DeclaredType) type).asElement());
+            return MoreElements.isAnnotatedWith(element, Names.COMPONENT) ? element : null;
         }
 
         private static String notComponent(VariableElement parameter, boolean read) {
@@ -170,18 +200,58 @@ final class SystemChecker {
                         + " long: annotate " + parameter.getSimpleName();
             }
             return read
-                    ? "@Read applies to component parameters, and " + type + " is not a component"
-                    : "A system parameter is a component, World, @Delta float or @EntityId long, and "
-                            + parameter.getSimpleName() + " is a " + type;
+                    ? "@Read applies to component and Store parameters, and " + type + " is not a component"
+                    : "A system parameter is a component, World, Commands, Store<C>, @Delta float or @EntityId long,"
+                            + " and " + parameter.getSimpleName() + " is a " + type;
         }
 
         private @Nullable SystemParameter world(VariableElement parameter, boolean read) {
             if (read) {
-                return report(parameter, "@Read applies to component parameters, and World is not one");
+                return report(parameter, "@Read applies to component and Store parameters, and World is neither");
             }
             boolean first = !world;
             world = true;
             return once(parameter, first, "World", new WorldParameter());
+        }
+
+        private @Nullable SystemParameter commands(VariableElement parameter, boolean read) {
+            if (read) {
+                return report(
+                        parameter,
+                        "@Read applies to component and Store parameters, and Commands is neither: a system's"
+                                + " buffer is never read-only");
+            }
+            boolean first = !commands;
+            commands = true;
+            return once(parameter, first, "Commands", new CommandsParameter());
+        }
+
+        private @Nullable SystemParameter store(VariableElement parameter, DeclaredType type, boolean read) {
+            var arguments = type.getTypeArguments();
+            var argument = arguments.isEmpty() ? null : arguments.getFirst();
+            var component = argument == null ? null : componentOf(argument);
+            if (component == null) {
+                return report(parameter, storeProblem(parameter, argument));
+            }
+            var name = component.getQualifiedName().toString();
+            if (!stores.add(name)) {
+                return report(
+                        parameter,
+                        "Store<" + name + "> appears twice among the parameters of a system, @Read or not: one"
+                                + " store reaches every entity's " + component.getSimpleName());
+            }
+            return new StoreParameter(component, parameter, read);
+        }
+
+        // Why a store's type argument, if any, names no component.
+        private static String storeProblem(VariableElement parameter, @Nullable TypeMirror argument) {
+            if (argument == null) {
+                return "The raw Store " + parameter.getSimpleName() + " names no component: use Store<C>";
+            }
+            return argument.getKind() == TypeKind.WILDCARD
+                    ? "The store " + parameter.getSimpleName() + " has the wildcard " + argument
+                            + " for its component: name the component, Store<C>"
+                    : "A Store holds a component, and " + argument + " is not a component";
         }
 
         private @Nullable SystemParameter component(VariableElement parameter, TypeElement component, boolean read) {
@@ -207,7 +277,7 @@ final class SystemChecker {
                                 + parameter.getSimpleName() + " is a " + parameter.asType());
             }
             if (read) {
-                return report(parameter, "@Read applies to component parameters, not to " + annotation);
+                return report(parameter, "@Read applies to component and Store parameters, not to " + annotation);
             }
             boolean first = isDelta ? !delta : !entityId;
             if (isDelta) {

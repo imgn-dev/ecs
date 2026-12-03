@@ -4,6 +4,7 @@ import static be.imgn.ecs.processor.Fixtures.compile;
 import static be.imgn.ecs.processor.Fixtures.source;
 import static be.imgn.ecs.processor.SystemFixtures.with;
 import static be.imgn.gaia.processing.testing.CompilationAssert.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.gaia.processing.testing.Compilation;
 import be.imgn.gaia.processing.testing.TestCompiler;
@@ -17,6 +18,7 @@ import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.TypeElement;
+import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
 import org.junit.jupiter.api.Test;
 
@@ -226,13 +228,233 @@ class SystemGenerationTest {
                         int id1 = context.componentId("example.Velocity");
                         return new GeneratedSystem[] {
                             new $Movement$$move$$System(new SystemInfo("example.Movement", "move", 0, \
-                "example.Simulation", "example.Position", "example.Velocity"), host, id0, id1),
+                "example.Simulation", false, "example.Position", "example.Velocity"), host, id0, id1),
                             new $Movement$$draw$$System(new SystemInfo("example.Movement", "draw", 1, \
-                "example.Render", "example.Position"), host, id0),
+                "example.Render", false, "example.Position"), host, id0),
                         };
                     }
                 }
                 """);
+    }
+
+    @Test
+    void commandsAndStores() {
+        var compilation = compileHost("""
+                package example;
+
+                import be.imgn.ecs.Commands;
+                import be.imgn.ecs.EntityId;
+                import be.imgn.ecs.Read;
+                import be.imgn.ecs.Store;
+
+                public final class Movement {
+                    @Simulation
+                    void respawn(@Read Health current, @EntityId long entity, Commands commands,
+                            Store<Position> positions, Store<Health> healths, Store<Enemy> enemies) {}
+                }
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Movement$$respawn$$System")
+                .isEqualTo("""
+                package example;
+
+                import be.imgn.ecs.Commands;
+                import be.imgn.ecs.spi.GeneratedSystem;
+                import be.imgn.ecs.spi.SystemInfo;
+                import javax.annotation.processing.Generated;
+
+                @Generated("be.imgn.ecs.processor.EcsProcessor")
+                final class $Movement$$respawn$$System extends GeneratedSystem {
+                    private final Movement host;
+                    private final int id0;
+                    private final $Health$$Impl c0 = new $Health$$Impl();
+                    private final Commands commands;
+                    private final $Position$$Store s0;
+                    private final $Health$$Store s1;
+                    private final $Enemy$$Store s2;
+
+                    $Movement$$respawn$$System(SystemInfo info, Movement host, int id0, Commands commands, \
+                $Position$$Store s0, $Health$$Store s1, $Enemy$$Store s2) {
+                        super(info);
+                        this.host = host;
+                        this.id0 = id0;
+                        this.commands = commands;
+                        this.s0 = s0;
+                        this.s1 = s1;
+                        this.s2 = s2;
+                    }
+
+                    @Override
+                    public void run(float delta) {
+                        for (int t = 0, count = tableCount; t < count; t++) {
+                            var table = tables[t];
+                            int n = table.size();
+                            if (n == 0) {
+                                continue;
+                            }
+                            c0.$attach(table, table.column(id0));
+                            long[] entities = table.entities();
+                            for (int row = 0; row < n; row++) {
+                                c0.$row(row);
+                                c0.$load();
+                                host.respawn(c0, entities[row], commands, s0, s1, s2);
+                            }
+                        }
+                    }
+                }
+                """);
+        assertThat(compilation)
+                .generatedSourceFile("example.$Movement$$Systems")
+                .contains("""
+                        var host = provider.get();
+                        int id0 = context.componentId("example.Health");
+                        int id1 = context.componentId("example.Position");
+                        int id2 = context.componentId("example.Enemy");
+                        var info0 = new SystemInfo("example.Movement", "respawn", 0, "example.Simulation", false, \
+                "example.Health");
+                        var commands0 = context.commands(info0);
+                        return new GeneratedSystem[] {
+                            new $Movement$$respawn$$System(info0, host, id0, commands0, \
+                new $Position$$Store(context.stores(), id1, false, commands0), \
+                new $Health$$Store(context.stores(), id0, false, commands0), \
+                new $Enemy$$Store(context.stores(), id2, false, commands0)),
+                        };
+                """);
+    }
+
+    @Test
+    void readStoreWithoutCommands() {
+        var compilation = compileHost("""
+                package example;
+
+                import be.imgn.ecs.Read;
+                import be.imgn.ecs.Store;
+
+                public final class Movement {
+                    @Simulation
+                    void chase(Velocity velocity, @Read Store<Position> positions) {}
+
+                    @Simulation
+                    void move(Velocity velocity) {}
+                }
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Movement$$chase$$System")
+                .contains("$Movement$$chase$$System(SystemInfo info, Movement host, int id0, $Position$$Store s0) {")
+                .contains("host.chase(c0, s0);")
+                .doesNotContain("Commands");
+        // The store's buffer is the system's, even when the system does not take it: a store is never world-owned.
+        assertThat(compilation)
+                .generatedSourceFile("example.$Movement$$Systems")
+                .contains("""
+                        var info0 = new SystemInfo("example.Movement", "chase", 0, "example.Simulation", false, \
+                "example.Velocity");
+                        var commands0 = context.commands(info0);
+                        return new GeneratedSystem[] {
+                            new $Movement$$chase$$System(info0, host, id0, \
+                new $Position$$Store(context.stores(), id1, true, commands0)),
+                            new $Movement$$move$$System(new SystemInfo("example.Movement", "move", 1, \
+                "example.Simulation", false, "example.Velocity"), host, id0),
+                        };
+                """);
+    }
+
+    @Test
+    void flushIsRecordedInTheSystemInfo() {
+        var compilation = compileHost("""
+                package example;
+
+                import be.imgn.ecs.Commands;
+                import be.imgn.ecs.Flush;
+
+                public final class Movement {
+                    @Simulation
+                    @Flush
+                    void arrive(Position position, Commands commands) {}
+
+                    @Simulation
+                    @Flush
+                    void plain(Position position) {}
+                }
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Movement$$Systems")
+                .contains("var info0 = new SystemInfo(\"example.Movement\", \"arrive\", 0, \"example.Simulation\","
+                        + " true, \"example.Position\");")
+                .contains("new $Movement$$arrive$$System(info0, host, id0, commands0),")
+                .contains("new $Movement$$plain$$System(new SystemInfo(\"example.Movement\", \"plain\", 1,"
+                        + " \"example.Simulation\", true, \"example.Position\"), host, id0),");
+        assertThat(compilation)
+                .generatedSourceFile("example.$Movement$$arrive$$System")
+                .contains("host.arrive(c0, commands);");
+    }
+
+    @Test
+    void noteForAWritableStoreBesideAWritableAccessorComponent() {
+        var text = """
+                package example;
+
+                import be.imgn.ecs.Store;
+
+                public final class Movement {
+                    @Simulation
+                    void a(Position p,
+                            Store<Position> positions) {}
+                }
+                """;
+        var compilation = compileHost(text);
+
+        assertThat(compilation)
+                .hadNoteContaining("The store positions and p both write Position: store writes to the current"
+                        + " entity mix with the writes through p; make one of them @Read if it only reads")
+                .onLine(Fixtures.lineOf(text, "Store<Position> positions"));
+    }
+
+    @Test
+    void noteForAWritableStoreBesideAWritableFieldComponent() {
+        var text = """
+                package example;
+
+                import be.imgn.ecs.Store;
+
+                public final class Movement {
+                    @Simulation
+                    void a(Health health,
+                            Store<Health> healths) {}
+                }
+                """;
+        var compilation = compileHost(text);
+
+        assertThat(compilation)
+                .hadNoteContaining("The store healths and health both write Health: a store write to the current"
+                        + " entity is overwritten when health is written back after the call")
+                .onLine(Fixtures.lineOf(text, "Store<Health> healths"));
+    }
+
+    @Test
+    void noNoteWithARead() {
+        var compilation = compileHost("""
+                package example;
+
+                import be.imgn.ecs.Read;
+                import be.imgn.ecs.Store;
+
+                public final class Movement {
+                    @Simulation
+                    void readStore(Health health, @Read Store<Health> healths) {}
+
+                    @Simulation
+                    void readComponent(@Read Health health, Store<Health> healths) {}
+
+                    @Simulation
+                    void otherComponent(Health health, Store<Position> positions) {}
+                }
+                """);
+
+        assertThat(compilation.diagnostics(Diagnostic.Kind.NOTE)).isEmpty();
     }
 
     @Test

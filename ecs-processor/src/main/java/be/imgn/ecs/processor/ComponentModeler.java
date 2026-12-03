@@ -429,13 +429,6 @@ final class ComponentModeler {
     }
 
     private void checkMembers(TypeElement component, List<Member> members, Errors errors) {
-        // An accessor that failed its checks is no member, and reporting it again as missing would only confuse.
-        if (members.isEmpty() && errors.count == 0) {
-            errors.report(
-                    component,
-                    "A component must store at least one member, an instance field or an accessor"
-                            + " pair; components without members (tags) are not supported yet");
-        }
         var names = new HashSet<String>();
         members.stream()
                 .filter(member -> !names.add(member.name()))

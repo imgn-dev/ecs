@@ -1,5 +1,7 @@
 package be.imgn.ecs.spi;
 
+import be.imgn.ecs.Store;
+
 public abstract class ComponentDescriptor {
     private final Class<?> type;
     private final ColumnKind[] columns;
@@ -25,5 +27,9 @@ public abstract class ComponentDescriptor {
 
     public abstract void copyIn(Object value, Table table, int column, int row);
 
+    public abstract void copyOut(Table table, int column, int row, Object into);
+
     public abstract Object[] newReferenceColumn(int column, int capacity);
+
+    public abstract Store<?> newStore(StoreSupport support, int componentId);
 }

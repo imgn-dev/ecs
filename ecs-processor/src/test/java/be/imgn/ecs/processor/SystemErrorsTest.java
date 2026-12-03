@@ -6,6 +6,7 @@ import static be.imgn.ecs.processor.Fixtures.source;
 import static be.imgn.ecs.processor.SystemFixtures.with;
 import static be.imgn.gaia.processing.testing.CompilationAssert.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SystemErrorsTest {
@@ -19,9 +20,12 @@ class SystemErrorsTest {
         assertHostError(message, marker, """
                 package example;
 
+                import be.imgn.ecs.Commands;
                 import be.imgn.ecs.Delta;
                 import be.imgn.ecs.EntityId;
+                import be.imgn.ecs.Flush;
                 import be.imgn.ecs.Read;
+                import be.imgn.ecs.Store;
                 import be.imgn.ecs.World;
                 import org.jspecify.annotations.Nullable;
 
@@ -34,8 +38,8 @@ class SystemErrorsTest {
     @Test
     void parameterOfAnotherType() {
         assertSystemError(
-                "A system parameter is a component, World, @Delta float or @EntityId long, and name is a"
-                        + " java.lang.String",
+                "A system parameter is a component, World, Commands, Store<C>, @Delta float or @EntityId long, and name"
+                        + " is a java.lang.String",
                 "String name",
                 "@Simulation void a(Position position, String name) {}");
     }
@@ -91,7 +95,7 @@ class SystemErrorsTest {
     @Test
     void deltaWithRead() {
         assertSystemError(
-                "@Read applies to component parameters, not to @Delta",
+                "@Read applies to component and Store parameters, not to @Delta",
                 "float delta",
                 "@Simulation void a(Position position, @Read @Delta float delta) {}");
     }
@@ -99,7 +103,7 @@ class SystemErrorsTest {
     @Test
     void entityIdWithRead() {
         assertSystemError(
-                "@Read applies to component parameters, not to @EntityId",
+                "@Read applies to component and Store parameters, not to @EntityId",
                 "long self",
                 "@Simulation void a(Position position, @Read @EntityId long self) {}");
     }
@@ -107,7 +111,7 @@ class SystemErrorsTest {
     @Test
     void readOnANonComponent() {
         assertSystemError(
-                "@Read applies to component parameters, and java.lang.String is not a component",
+                "@Read applies to component and Store parameters, and java.lang.String is not a component",
                 "String name",
                 "@Simulation void a(Position position, @Read String name) {}");
     }
@@ -115,7 +119,7 @@ class SystemErrorsTest {
     @Test
     void readOnWorld() {
         assertSystemError(
-                "@Read applies to component parameters, and World is not one",
+                "@Read applies to component and Store parameters, and World is neither",
                 "World world",
                 "@Simulation void a(Position position, @Read World world) {}");
     }
@@ -148,6 +152,132 @@ class SystemErrorsTest {
     void noComponentParameter() {
         assertSystemError(
                 "A system needs at least one component parameter", "void a", "@Simulation void a(World world) {}");
+    }
+
+    @Test
+    void onlyCommandsAndStores() {
+        assertSystemError(
+                "A system needs at least one component parameter, which gives it the entities to run on: Commands and"
+                        + " stores alone are not supported yet",
+                "void a",
+                "@Simulation void a(Commands commands, Store<Position> positions) {}");
+    }
+
+    @Test
+    void tagAsComponentParameter() {
+        assertSystemError(
+                "Enemy is a tag, which has no value to pass to a system: use Store<Enemy> to test, add or remove it",
+                "Enemy enemy",
+                "@Simulation void b(Position position,\n            Enemy enemy) {}");
+    }
+
+    @Test
+    void rawStore() {
+        var text = """
+                package example;
+
+                import be.imgn.ecs.Store;
+
+                public final class Host {
+                    @Simulation
+                    void a(Position position,
+                            Store positions) {}
+                }
+                """;
+        // javac warns about the raw type too, which -Werror would make a second error.
+        assertOneError(
+                List.of("-Xlint:all,-processing,-rawtypes", "-Werror"),
+                "The raw Store positions names no component: use Store<C>",
+                text,
+                "Store positions",
+                with(source("example.Host", text)));
+    }
+
+    @Test
+    void storeOfAWildcard() {
+        assertSystemError(
+                "The store positions has the wildcard ? extends example.Position for its component: name the"
+                        + " component, Store<C>",
+                "positions",
+                "@Simulation void a(Position position,\n            Store<? extends Position> positions) {}");
+    }
+
+    @Test
+    void storeOfAnUnboundedWildcard() {
+        assertSystemError(
+                "The store anything has the wildcard ? for its component",
+                "anything",
+                "@Simulation void a(Position position,\n            Store<?> anything) {}");
+    }
+
+    @Test
+    void storeOfANonComponent() {
+        assertSystemError(
+                "A Store holds a component, and java.lang.String is not a component",
+                "Store<String>",
+                "@Simulation void c(Position p,\n            Store<String> s) {}");
+    }
+
+    @Test
+    void storeTwice() {
+        assertSystemError(
+                "Store<example.Position> appears twice among the parameters of a system, @Read or not: one store"
+                        + " reaches every entity's Position",
+                "second",
+                "@Simulation void a(Velocity velocity, Store<Position> first,\n            Store<Position> second) {}");
+    }
+
+    @Test
+    void readStoreBesideStore() {
+        assertSystemError(
+                "Store<example.Position> appears twice among the parameters of a system, @Read or not",
+                "second",
+                "@Simulation void a(Velocity velocity, @Read Store<Position> first,\n"
+                        + "            Store<Position> second) {}");
+    }
+
+    @Test
+    void commandsTwice() {
+        assertSystemError(
+                "Commands appears twice among the parameters of a system",
+                "second",
+                "@Simulation void a(Position position, Commands first,\n            Commands second) {}");
+    }
+
+    @Test
+    void readOnCommands() {
+        assertSystemError(
+                "@Read applies to component and Store parameters, and Commands is neither: a system's buffer is never"
+                        + " read-only",
+                "Commands commands",
+                "@Simulation void a(Position position,\n            @Read Commands commands) {}");
+    }
+
+    @Test
+    void flushOnAMethodThatIsNotASystem() {
+        assertSystemError(
+                "@Flush applies to systems, and helper has no group annotation: add one, or remove @Flush",
+                "void helper",
+                "@Simulation void a(Position position) {}\n\n    @Flush\n    void helper() {}");
+    }
+
+    @Test
+    void flushOutsideAHost() {
+        var text = """
+                package example;
+
+                import be.imgn.ecs.Flush;
+
+                public final class Helper {
+                    @Flush
+                    void helper() {}
+                }
+                """;
+        assertOneError(
+                "@Flush applies to systems, and helper has no group annotation",
+                text,
+                "void helper",
+                with(source("example.Helper", text)));
     }
 
     @Test

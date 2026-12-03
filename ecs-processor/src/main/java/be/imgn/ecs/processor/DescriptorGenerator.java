@@ -5,12 +5,15 @@ import be.imgn.gaia.processing.source.CodeBlock;
 import be.imgn.gaia.processing.source.Field;
 import be.imgn.gaia.processing.source.JavaFile;
 import be.imgn.gaia.processing.source.Method;
+import be.imgn.gaia.processing.source.ParameterizedTypeName;
 import be.imgn.gaia.processing.source.PrimitiveTypeName;
 import be.imgn.gaia.processing.source.Type;
+import be.imgn.gaia.processing.source.WildcardTypeName;
 import javax.lang.model.element.Modifier;
 
 /// Generates `$C$$Component`, the descriptor of a component that inject contributes to the runtime's set of
-/// descriptors: its layout, its default values and the copy of a value into a row.
+/// descriptors: its layout, its default values, the copies of a value into and out of a row, and its world-owned
+/// store.
 final class DescriptorGenerator {
 
     private DescriptorGenerator() {}
@@ -47,7 +50,24 @@ final class DescriptorGenerator {
                         .addParameter(PrimitiveTypeName.INT, "row")
                         .addStatement("$T.$$copyIn(($T) value, table, column, row)", model.impl(), model.type())
                         .build())
+                .addMethod(Method.newBuilder("copyOut")
+                        .addAnnotation(Override.class)
+                        .addModifiers(Modifier.PUBLIC)
+                        .addParameter(Names.TABLE, "table")
+                        .addParameter(PrimitiveTypeName.INT, "column")
+                        .addParameter(PrimitiveTypeName.INT, "row")
+                        .addParameter(Object.class, "into")
+                        .addStatement("$T.$$copyOut(table, column, row, ($T) into)", model.impl(), model.type())
+                        .build())
                 .addMethod(newReferenceColumn(model))
+                .addMethod(Method.newBuilder("newStore")
+                        .addAnnotation(Override.class)
+                        .addModifiers(Modifier.PUBLIC)
+                        .returns(ParameterizedTypeName.of(Names.STORE_TYPE, WildcardTypeName.unbounded()))
+                        .addParameter(Names.STORE_SUPPORT, "support")
+                        .addParameter(PrimitiveTypeName.INT, "componentId")
+                        .addStatement("return new $T(support, componentId, false, null)", model.store())
+                        .build())
                 .build();
         return JavaFile.newBuilder(model.descriptor().packageName(), type).build();
     }

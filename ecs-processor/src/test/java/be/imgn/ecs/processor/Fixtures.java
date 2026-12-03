@@ -25,17 +25,21 @@ final class Fixtures {
     private static final String CLASS_OUTPUT = "/CLASS_OUTPUT/";
 
     private static final List<String> STUBS = List.of(
+            "be.imgn.ecs.Commands",
             "be.imgn.ecs.Component",
             "be.imgn.ecs.Delta",
             "be.imgn.ecs.EntityId",
+            "be.imgn.ecs.Flush",
             "be.imgn.ecs.GroupingAnnotation",
             "be.imgn.ecs.Read",
+            "be.imgn.ecs.Store",
             "be.imgn.ecs.World",
             "be.imgn.ecs.spi.ColumnKind",
             "be.imgn.ecs.spi.ComponentDescriptor",
             "be.imgn.ecs.spi.EngineContext",
             "be.imgn.ecs.spi.GeneratedSystem",
             "be.imgn.ecs.spi.MemberInfo",
+            "be.imgn.ecs.spi.StoreSupport",
             "be.imgn.ecs.spi.SystemContribution",
             "be.imgn.ecs.spi.SystemInfo",
             "be.imgn.ecs.spi.Table");

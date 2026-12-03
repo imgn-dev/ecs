@@ -15,7 +15,9 @@ final class Components {
 
     /// Records a component whose classes are generated.
     void generated(ComponentModel model) {
-        outcomes.put(model.element().getQualifiedName().toString(), new Generated(model.impl(), model.hasFields()));
+        outcomes.put(
+                model.element().getQualifiedName().toString(),
+                new Generated(model.impl(), model.hasFields(), model.isTag()));
     }
 
     /// Records a component that has errors.
@@ -32,11 +34,12 @@ final class Components {
     /// What became of a component of this compilation.
     sealed interface Outcome permits Generated, Failed {}
 
-    /// A component whose classes are generated.
+    /// A component whose classes are generated, its `$C$$Store` included.
     ///
     /// @param impl the name of its `$C$$Impl`
     /// @param hasFields whether it has fields
-    record Generated(ClassName impl, boolean hasFields) implements Outcome {}
+    /// @param tag whether it is a tag, with no stored member
+    record Generated(ClassName impl, boolean hasFields, boolean tag) implements Outcome {}
 
     /// A component that has errors, already reported.
     record Failed() implements Outcome {}

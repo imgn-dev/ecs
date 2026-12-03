@@ -483,14 +483,14 @@ class ComponentErrorsTest {
     }
 
     @Test
-    void noStoredMember() {
-        assertComponentError("A component must store at least one member", "interface Broken", """
+    void emptyRecordIsNoTag() {
+        assertComponentError("the record Broken is implicitly final", "record Broken", """
                 package example;
 
                 import be.imgn.ecs.Component;
 
                 @Component
-                public interface Broken {}
+                public record Broken() {}
                 """);
     }
 

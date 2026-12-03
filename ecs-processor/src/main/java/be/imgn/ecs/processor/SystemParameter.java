@@ -22,4 +22,14 @@ sealed interface SystemParameter {
 
     /// The `World`.
     record WorldParameter() implements SystemParameter {}
+
+    /// The system's buffer, `Commands`.
+    record CommandsParameter() implements SystemParameter {}
+
+    /// A store, `Store<C>`, owned by the system's buffer.
+    ///
+    /// @param component the component type
+    /// @param parameter the parameter
+    /// @param read whether the parameter is `@Read`, so that the store is read-only
+    record StoreParameter(TypeElement component, VariableElement parameter, boolean read) implements SystemParameter {}
 }

@@ -147,13 +147,21 @@ class ComponentGenerationTest {
                         table.references(first + 1)[row] = value.name;
                         table.floats(first + 2)[row] = value.x();
                     }
+
+                    static void $copyOut(Table table, int first, int row, Mob into) {
+                        $h0.set((Body) into, table.ints(first)[row]);
+                        into.name = (String) table.references(first + 1)[row];
+                        into.x(table.floats(first + 2)[row]);
+                    }
                 }
                 """);
         assertThat(compilation).generatedSourceFile("example.$Mob$$Component").isEqualTo("""
                 package example;
 
+                import be.imgn.ecs.Store;
                 import be.imgn.ecs.spi.ColumnKind;
                 import be.imgn.ecs.spi.ComponentDescriptor;
+                import be.imgn.ecs.spi.StoreSupport;
                 import be.imgn.ecs.spi.Table;
                 import be.imgn.inject.Inject;
                 import be.imgn.inject.IntoSet;
@@ -182,11 +190,21 @@ class ComponentGenerationTest {
                     }
 
                     @Override
+                    public void copyOut(Table table, int column, int row, Object into) {
+                        $Mob$$Impl.$copyOut(table, column, row, (Mob) into);
+                    }
+
+                    @Override
                     public Object[] newReferenceColumn(int column, int capacity) {
                         return switch (column) {
                             case 1 -> new String[capacity];
                             default -> throw new IllegalArgumentException("Not a reference column: " + column);
                         };
+                    }
+
+                    @Override
+                    public Store<?> newStore(StoreSupport support, int componentId) {
+                        return new $Mob$$Store(support, componentId, false, null);
                     }
                 }
                 """);
@@ -421,6 +439,12 @@ class ComponentGenerationTest {
                             table.ints(first + 2)[row] = value.open;
                             table.ints(first + 3)[row] = (int) $h3.get((Base) value);
                             table.longs(first + 4)[row] = (long) $h4.get(value);
+                    """).contains("""
+                            $h0.set((Base) into, table.ints(first)[row]);
+                            $h1.set((Base) into, table.ints(first + 1)[row]);
+                            into.open = table.ints(first + 2)[row];
+                            $h3.set((Base) into, table.ints(first + 3)[row]);
+                            $h4.set(into, table.longs(first + 4)[row]);
                     """);
         assertThat(count(impl, "privateLookupIn")).isEqualTo(4);
         assertThat(impl)
@@ -515,6 +539,18 @@ class ComponentGenerationTest {
                             try {
                                 table.floats(first)[row] = (float) $get0.invokeExact((ShieldBase) value);
                                 table.ints(first + 1)[row] = value.level;
+                            } catch (RuntimeException | Error e) {
+                                throw e;
+                            } catch (Throwable e) {
+                                throw new UndeclaredThrowableException(e);
+                            }
+                        }
+                    """)
+                .contains("""
+                        static void $copyOut(Table table, int first, int row, Shield into) {
+                            try {
+                                $set0.invokeExact((ShieldBase) into, table.floats(first)[row]);
+                                into.level = table.ints(first + 1)[row];
                             } catch (RuntimeException | Error e) {
                                 throw e;
                             } catch (Throwable e) {
@@ -667,6 +703,10 @@ class ComponentGenerationTest {
                 .contains("""
                             table.references(first)[row] = (Object) $h0.get((Box<?>) value);
                             table.references(first + 1)[row] = value.value;
+                    """)
+                .contains("""
+                            $h0.set((Box<?>) into, table.references(first)[row]);
+                            into.value = (String) table.references(first + 1)[row];
                     """);
     }
 
@@ -876,7 +916,14 @@ class ComponentGenerationTest {
                             List<?> $v3 = (List<?>) $h3.get((Bag) this);
                     """)
                 .contains("$h3.set((Bag) this, $c3[$row]);")
-                .contains("table.references(first + 3)[row] = (List<?>) $h3.get(value);");
+                .contains("table.references(first + 3)[row] = (List<?>) $h3.get(value);")
+                .contains("""
+                            into.arrays = $view0(table.references(first))[row];
+                            into.bounded = $view1(table.references(first + 1))[row];
+                            into.items = $view2(table.references(first + 2))[row];
+                            $h3.set(into, (List<?>) table.references(first + 3)[row]);
+                            into.list($view4(table.references(first + 4))[row]);
+                    """);
         // One view helper per column whose type is not reifiable and that generated code reads with its type.
         assertThat(count(impl, "@SuppressWarnings")).isEqualTo(4);
         assertThat(count(impl, "@SuppressWarnings(\"unchecked\")\n    private static"))

@@ -1,5 +1,7 @@
 package be.imgn.ecs.processor;
 
+import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
+import be.imgn.ecs.processor.SystemParameter.StoreParameter;
 import be.imgn.gaia.processing.source.Annotation;
 import be.imgn.gaia.processing.source.ArrayTypeName;
 import be.imgn.gaia.processing.source.ClassName;
@@ -17,7 +19,8 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
 
 /// Generates `$Host$$Systems`, the contribution inject adds to the runtime's set: it creates the host's systems
-/// with the engine's component ids, sharing one host instance.
+/// with the engine's component ids, sharing one host instance. A system taking `Commands` or a store gets its
+/// buffer from the engine, and one store per store parameter, owned by that buffer.
 final class ContributionGenerator {
 
     private ContributionGenerator() {}
@@ -61,13 +64,29 @@ final class ContributionGenerator {
         }
         var ids = new LinkedHashMap<String, String>();
         for (var system : systems) {
-            for (var parameter : system.components()) {
-                var binaryName = binaryName(elements, parameter.component());
+            for (var parameter : system.parameters()) {
+                TypeElement component;
+                if (parameter instanceof ComponentParameter taken) {
+                    component = taken.component();
+                } else if (parameter instanceof StoreParameter store) {
+                    component = store.component();
+                } else {
+                    continue;
+                }
+                var binaryName = binaryName(elements, component);
                 if (!ids.containsKey(binaryName)) {
                     var id = "id" + ids.size();
                     ids.put(binaryName, id);
                     create.addStatement("int $L = context.componentId($S)", id, binaryName);
                 }
+            }
+        }
+        // The engine creates a buffer per system on its first call with the system's info.
+        for (int index = 0; index < systems.size(); index++) {
+            var system = systems.get(index);
+            if (system.buffered()) {
+                create.addStatement("var info$L = $L", index, info(elements, host, system, index))
+                        .addStatement("var commands$L = context.commands(info$L)", index, index);
             }
         }
         var created = CodeBlock.newBuilder()
@@ -79,29 +98,42 @@ final class ContributionGenerator {
         return create.addCode(created.unindent().add("};\n").build()).build();
     }
 
-    private static CodeBlock newSystem(
-            Elements elements, TypeElement host, SystemModel system, int index, Map<String, String> ids) {
+    private static CodeBlock info(Elements elements, TypeElement host, SystemModel system, int index) {
         var info = new ArrayList<CodeBlock>();
         info.add(CodeBlock.of("$S", binaryName(elements, host)));
         info.add(CodeBlock.of("$S", system.method().getSimpleName().toString()));
         info.add(CodeBlock.of("$L", index));
         info.add(CodeBlock.of("$S", binaryName(elements, system.group())));
+        info.add(CodeBlock.of("$L", system.flush()));
+        for (var parameter : system.components()) {
+            info.add(CodeBlock.of("$S", binaryName(elements, parameter.component())));
+        }
+        return CodeBlock.of("new $T($L)", Names.SYSTEM_INFO, CodeBlock.join(info, ", "));
+    }
+
+    private static CodeBlock newSystem(
+            Elements elements, TypeElement host, SystemModel system, int index, Map<String, String> ids) {
         var arguments = new ArrayList<CodeBlock>();
+        arguments.add(system.buffered() ? CodeBlock.of("info$L", index) : info(elements, host, system, index));
         arguments.add(CodeBlock.of("host"));
         if (system.takesWorld()) {
             arguments.add(CodeBlock.of("world"));
         }
         for (var parameter : system.components()) {
-            var binaryName = binaryName(elements, parameter.component());
-            info.add(CodeBlock.of("$S", binaryName));
-            arguments.add(CodeBlock.of("$L", ids.get(binaryName)));
+            arguments.add(CodeBlock.of("$L", ids.get(binaryName(elements, parameter.component()))));
         }
-        return CodeBlock.of(
-                "new $T(new $T($L), $L)",
-                SystemGenerator.name(system),
-                Names.SYSTEM_INFO,
-                CodeBlock.join(info, ", "),
-                CodeBlock.join(arguments, ", "));
+        if (system.takesCommands()) {
+            arguments.add(CodeBlock.of("commands$L", index));
+        }
+        for (var parameter : system.stores()) {
+            arguments.add(CodeBlock.of(
+                    "new $T(context.stores(), $L, $L, commands$L)",
+                    SystemGenerator.storeName(parameter),
+                    ids.get(binaryName(elements, parameter.component())),
+                    parameter.read(),
+                    index));
+        }
+        return CodeBlock.of("new $T($L)", SystemGenerator.name(system), CodeBlock.join(arguments, ", "));
     }
 
     private static String binaryName(Elements elements, TypeElement type) {

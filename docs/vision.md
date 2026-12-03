@@ -130,23 +130,33 @@ shape allows:
   directly on the storage columns: a getter returns `column[row]`, a setter stores into it. Nothing is copied. A getter
   without its setter, or a setter without its getter, is a compile error.
 - **Instance fields**, declared in the component or inherited from a supertype, are copied from the row into the
-  instance before a system call and written back after it (a flyweight). A `final` instance field is a per-instance
-  constant set by the constructor and is not stored.
+  instance before a system call and written back after it (a flyweight). A `final` instance field is a compile error
+  (the owner's decision): an instance the engine builds cannot hold a per-entity value in it. Static fields are not
+  stored.
 - **Concrete methods**, `default` methods included, are left as written; they read the fields and call the accessors
   like any other code. Any other abstract method is a compile error.
 
-A class may mix fields and accessors. Stored members are of a primitive, enum or reference type; serialized components
-accept only primitives, `String`, enums and entity references (section 7.14). Columns follow declaration order,
-supertypes' members first, from the topmost; two stored members with the same name are a compile error. Generated
-members are named with a leading `$`, so a component's own members whose names start with `$` are a compile error.
-A component that extends or implements another component, and a generic, inner, local, anonymous, sealed or private
-component type, is a compile error, as is a field of a supertype in another module that generated code cannot reach
-without `opens`.
+A class may mix fields and accessors. Stored members are of a primitive, enum or reference type; a field typed by a
+type variable of a generic supertype takes the type the component gives that variable, and an unresolved type variable
+is a compile error. Serialized components accept only primitives, `String`, enums and entity references (section
+7.14). Generated members are named with a leading `$`, so a component's own members whose names start with `$` are a
+compile error. A component that extends or implements another component, and a generic, inner, local, anonymous,
+sealed or private component type, is a compile error, as is a field declared in a supertype of another module, which
+generated code cannot reach without `opens`.
 
-**Constructors.** `$C$$Impl` calls a non-private constructor of the component, the no-argument one if there is one,
-otherwise another, passing each parameter's zero value; a class whose constructors are all private is a compile
-error. The generated constructor gives the instance its own one-row columns before calling `super(...)` (Java 25's
-flexible constructor bodies), so setters that a constructor calls already work: they set the defaults.
+**Layout order.** Columns are ordered by type, then by kind, then by name, so the order is the same whether a type
+comes from sources or from class files (whose member order Java does not specify): the superclass chain from the
+topmost class down, then the interfaces depth-first in `extends`/`implements` order, each type once, the component
+last; within a type, its fields, then the accessor pairs it declares (a pair belongs to the type that declares its
+getter; an accessor inherited along several paths is one pair), each by name. Two stored members with the same name
+are a compile error.
+
+**Constructors.** `$C$$Impl` calls the component's no-argument constructor, or, without one, its only non-private
+constructor, passing each parameter's zero value (`0`, `false`, `null`); several non-private constructors without a
+no-argument one, only private constructors, or a constructor declaring checked exceptions are compile errors, and a
+constructor that throws on those values fails engine build with its exception. The generated constructor gives the
+instance its own one-row columns before calling `super(...)` (Java 25's flexible constructor bodies), so setters that
+a constructor calls already work: they set the defaults.
 
 A component value is any instance of the type: `new Health()`, the user's own implementation of an interface, or
 `world.newValue(Position.class)`, which returns a new detached `$C$$Impl` on its own one-row columns (an allocation:
@@ -397,22 +407,22 @@ Like inject's processor, it claims no annotation.
 
 - **Component descriptor** (`$Position$$Component`, public final, in the component's package, contributed with
   `@IntoSet`): the layout, published as a constant that later compilations read (one column per stored field and per
-  accessor pair, in declaration order, each with its member name, shape, type, kind and whether it is an
+  accessor pair, in layout order (section 3.2), each with its member name, shape, type, kind and whether it is an
   `@EntityRef`); the copy of a value into a row and out of it, through the component's own members, so any instance
   of the type works; the binary codec; the default values (from a new detached `$Position$$Impl`); and the factories
   of the typed store and of `$Position$$Impl`.
 - **Component implementation** (`$Position$$Impl`, public final, in the component's package): extends the class or
   implements the interface. It holds the column arrays as fields, set by `$attach(table, firstColumn)` once per table
-  (it fetches its own columns, so no signature grows with the column count), and the row, set by `$row(int)` once
-  per row. Accessor methods read and write `column[row]`; fields are copied by `$load()` and `$store()`, directly
-  where the generated code can reach them, otherwise through `static final` `VarHandle`s (private fields, and
-  package-private or `protected` fields of a supertype in another package), obtained once, when the class
-  initializes, with `MethodHandles.privateLookupIn` (legal without `opens` because the generated class is in the same
-  module) and invoked with exact types (`(float) X.get(this)`), which C2 reduces to a plain field access. Every
-  generated member's name starts with `$`. Being in the component's package, the class also lets generated code
-  elsewhere reach package-private members. Every instance starts on its own one-row columns, which its constructor
-  creates before `super(...)`; a detached instance (`world.newValue`) stays on them, so values and the hot path share
-  one class.
+  (it fetches its own columns, so no signature grows with the column count), and the row, set by `$row(int)` once per
+  row. Accessor methods read and write `column[row]`; fields are copied by `$load()` and `$store()`, directly where the
+  generated code can reach them, otherwise through `static final` `VarHandle`s (private fields, and package-private or
+  `protected` fields of a supertype in another package), obtained once, when the class initializes, with
+  `MethodHandles.privateLookupIn` on the class that declares the field (legal without `opens` because that class and the
+  generated class are in the same module) and invoked with exact types (`(float) X.get(this)`), which C2 reduces to a
+  plain field access. Every generated member's name starts with `$`. Being in the component's package, the class also
+  lets generated code elsewhere reach package-private members. Every instance starts on its own one-row columns, which
+  its constructor creates before `super(...)`; a detached instance (`world.newValue`) stays on them, so values and the
+  hot path share one class.
 - **Typed store** (`$Position$$Store extends Store<Position>`, final): every operation (`read`, `write`, `has`, `add`
   and `remove` through `Commands`, cursor reads) implemented with direct static calls into the descriptor. A user call
   site such as `positions.read(entity, scratch)` always sees this one receiver class, so it is monomorphic
@@ -863,8 +873,9 @@ order, then dispatches the events of that round.
   its components, then `@OnDestroy`.
 - *Dispatch* is batched: one call to the observer's generated batch method per observer per round and event, which loops
   over the recorded entities with `$C$$Impl` instances and calls the user method directly; never one virtual call per
-  entity. A batch stamps the members its observer changes as a system does (section 4.3). Observers of one event run in
-  host binary name order, then declaration order.
+  entity. A batch stamps the members its observer changes as a system does (section 4.3); its entities span tables, so
+  it raises a table's latest stamp from a local flag whenever it leaves that table, and in its generated `catch`.
+  Observers of one event run in host binary name order, then declaration order.
 - *Timing.* Between ticks, observers run before the `World` call returns. During a tick, they run at the flush.
   Their own structural changes go through `Commands` and are applied as further rounds of the same flush (between
   ticks, before the triggering `World` call returns), until none is left; a bound on the number of rounds fails fast
@@ -944,11 +955,12 @@ void visit(long node, RelationStore<ChildOf> children) {
 }
 ```
 
-The target is a field, never written back after a system call nor by `Store.write`: changing it would bypass the
-index, so re-targeting is structural (adding the relationship again, through `Commands` or `World`). An accessor
-setter would write the column directly, so a relation's target cannot be an accessor. `ChildOf` ships with `ecs` as
-the hierarchy relationship. An entity has at most one instance of a relationship component (no multi-target
-pairs), which keeps relationships ordinary components in ordinary tables.
+The target is a field, never written back after a system call nor by `Store.write`: changing it would bypass the index,
+so re-targeting is structural (adding the relationship again, through `Commands` or `World`). An accessor setter would
+write the column directly, so a relation's target cannot be an accessor: a `@Relation` component is a class whose target
+is a non-final `long` field marked `@EntityRef`. `ChildOf` ships with `ecs` as the hierarchy relationship. An entity has
+at most one instance of a relationship component (no multi-target pairs), which keeps relationships ordinary components
+in ordinary tables.
 
 ### 7.11 Parallelism
 
@@ -1105,7 +1117,7 @@ templates. Adding or removing a tag moves the entity between tables like any com
 ### 7.14 Serialization
 
 ([serialization](decisions/serialization.md)) The processor generates a binary codec per component (one read or write
-per column, in declaration order), and the runtime writes and reads world snapshots: the component catalogue (stable
+per column, in layout order), and the runtime writes and reads world snapshots: the component catalogue (stable
 names, member names and types; an accessor column is named after its accessor), the entities with their generations, and
 the tables column by column.
 
@@ -1151,9 +1163,9 @@ See [inject-wiring](decisions/inject-wiring.md).
 - **Several engines.** One injector holds one engine (they are singletons). A process that needs several worlds (rooms
   of a server, a client and a server in one JVM) creates one injector per engine; `ecs-testing` does the same per
   test.
-- **Module path.** No runtime reflection and no opened packages (the `VarHandle`s for private fields are obtained by the
-  generated class in its own module, at class initialization); generated providers are registered with inject's
-  `register-factories` Maven goal or by hand.
+- **Module path.** No runtime reflection and no opened packages (the `VarHandle`s for fields generated code cannot reach
+  directly are obtained by the generated class in its own module, at class initialization); generated providers are
+  registered with inject's `register-factories` Maven goal or by hand.
 - **Composing an engine.** A feature (a set of hosts, say networking or debug overlays) is included by putting its
   module on the path and excluded with inject conditions on its hosts, which the generated contributions inherit, or
   with `EngineConfig` filters by group or host class (standalone systems, having no group, by host class only). A
@@ -1205,8 +1217,9 @@ declaration, a provider and a consumer.
    `world.add(entity, value)`, which looks the component up by class (through a `ClassValue` that maps each runtime
    class, a user subclass or implementation included, to its component type once; a class that is two components at once
    is rejected).
-2. **No reflection, boxing or lambdas on the hot path**; generated code is specialized per type. A private field's
-   `VarHandle` is a `static final` constant of the generated class, which C2 reduces to a plain field access.
+2. **No reflection, boxing or lambdas on the hot path**; generated code is specialized per type. The `VarHandle` of a
+   field generated code cannot reach directly is a `static final` constant of the generated class, which C2 reduces to a
+   plain field access.
 3. **No per-entity virtual dispatch.** One virtual call per system per tick (scheduler → generated system) and per
    observer per round; one monomorphic call per entity (generated loop → user method), usually inlined; typed stores
    keep user call sites monomorphic; command buffers are applied with type-agnostic array copies.
@@ -1257,7 +1270,7 @@ Choices that shape everything and are cheap to change only now:
    forcing them, and the only restriction is that a component is not `final`
    ([component-shapes](decisions/component-shapes.md), amending
    [flyweight-components](decisions/flyweight-components.md)). Fields keep the flyweight mechanism and its costs: every
-   field of every parameter is a store and a load in L1, read or not, the object stores prevent C2 from vectorizing the
+   field of every parameter is a store and a load in L1, read or not, the object stores keep C2 from vectorizing the
    loop, and an instance is only valid during the call (a system that keeps one sees it overwritten).
 2. **Decided by the owner:** the delta and the entity handle are annotated parameters, `@Delta float` and
    `@EntityId long` ([parameter-annotations](decisions/parameter-annotations.md)), and the delta stays a `tick`

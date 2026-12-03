@@ -25,3 +25,46 @@ contradicts the decision outright; the generated `$C$$Impl` has gaps in Java fea
 | m9 | minor | **`VarHandle` call shape is not pinned down.** "C2 reduces it to a plain field access" (1187) holds only for an exact call shape. Calling with the `$C$$Impl` receiver against a `C`-typed coordinate, or with a widened value type, goes through `asType` adaptation, which is slower before C2 compiles it and can box. Fix: generated code casts the receiver to the declaring class and uses the exact value type; obtain the handles with `withInvokeExactBehavior()`, so that a mismatch fails in tests instead of adapting. | 393–395, 1186–1187 | Exact-type invocation `(float) X.get(this)` stated (§4.1) |
 | m10 | minor | **Observer stamping for accessor writes is unspecified.** 7.7 says "a system's call" compares tracked accessor columns before and after. Observers with writable accessor parameters (`@OnAdd`) need the same compare, stamping the current value, or their writes are invisible to `@Changed`. Fix: say in 4.1 (observer class) and 7.7 that observer batch methods use the same two variants. | 416, 793–796 | Batches stamp like systems (§4.3, §7.8) |
 | m11 | minor | **`world.newValue` during a tick is unspecified.** It allocates (an instance plus one-row arrays) and runs the user constructor. Fix: list it with `world.store`, `world.query`, `world.commands` and `world.template` as throwing during a tick, or document it as setup-only. | 766–768, 141 | `world.newValue` allocates: a setup-time call, like `new` (§3.2, decision) |
+
+## Re-check
+
+Reviewer: separate agent, fresh context. Scope: 6d6b618 against this record (`git diff 507bb79 6d6b618`), vision
+§3.2, §4.1, §4.3, §7.8, §7.13 in full, plus §7.10, §7.12, §7.18, §8, §10.1 and both records. Line width is within 120
+outside tables and code in all three files.
+
+- M1: resolved (nit: say whether inherited non-component supertype members named `$…` are rejected too, not only
+  "own" ones).
+- M2: partially resolved. The rule is in §3.2, §4.1 and the decision, but §7.18 ("the `VarHandle`s for private
+  fields") and §8 item 2 ("A private field's `VarHandle`") still say private fields only; see also R1 and R2.
+- M3: open, put to the owner as intended. §7.13 is aligned ("without stored fields"); the §3.2 consequence and
+  `new Bow(5)` (§7.12) wait for the owner's answer.
+- M4: resolved. Feasible under JEP 513: the `$` column fields must have no initializer and be assigned in the prologue.
+- M5: resolved for systems; observers see R3.
+- m1: partially resolved. §4.3 is softened, but the decision's *Guidance* bullet still says accessors "let the JIT
+  vectorize loops", and the field-side claim ("keep/prevent C2 from vectorizing", §4.3, §10.1) is still unmeasured.
+- m2: resolved.
+- m3: partially resolved. "Otherwise another" does not say which constructor when there are several; a constructor
+  declaring checked exceptions, or throwing on zero/`null` arguments (at World build), is still unspecified.
+- m4: partially resolved. Order and duplicates settled; still open: accessor pairs split across levels, "from the
+  topmost" with several super-interfaces (and the same accessor inherited twice is not a duplicate), and fields typed
+  by a type variable of a generic supertype (`class C extends Base<String>`).
+- m5: partially resolved. Sealed and private types done; §7.10 still does not say that a `@Relation` component must be
+  a class and that its target field cannot be `final`.
+- m6: partially resolved. Vision §3.2 covers both shapes; the decision's *Consequences* still says "the field shape
+  keeps the flyweight caveat" only.
+- m7: resolved.
+- m8: resolved.
+- m9: resolved. `(float) X.get(this)` hits the fast path: VarHandle guards compare erased types, so a `$C$$Impl`
+  receiver matches; only primitive value types must be exact. If `withInvokeExactBehavior()` is ever used, the
+  receiver must be cast to the declaring class.
+- m10: resolved (nit: §4.1's observer bullet and §7.7 *Who stamps* do not mention observer stamping).
+- m11: resolved.
+
+| # | Severity | Finding | Where |
+|---|---|---|---|
+| R1 | major | **`privateLookupIn(C.class, lookup())` cannot reach supertype fields.** The fix routes private fields of any supertype, and package-private or `protected` fields of a supertype in another package, through `VarHandle`s, but a lookup on `C` has private access to `C` only (not to its superclass, which is not a nestmate) and package access to `C`'s package only. `findVarHandle(Super.class, …)` then throws `IllegalAccessException` at class initialization. Fix: obtain each handle with `privateLookupIn(D.class, lookup())`, `D` the field's declaring class (legal without `opens`, since `D` is in the same module); say "of the declaring class" in §4.1 too. | decision line 27; vision §4.1 |
+| R2 | minor | **Cross-module supertype fields: vision and decision differ.** The vision rejects "a field of a supertype in another module that generated code cannot reach without `opens`"; the decision rejects "a field of a supertype in another module" outright. State one rule, e.g. a compile error for a non-public field of a supertype in another module (public ones are accessed directly). | vision §3.2; decision *Hierarchy* |
+| R3 | minor | **Observer batches have no table loop.** §7.8 says a batch "stamps … as a system does (section 4.3)", but systems raise the table's latest stamp once per table from a local flag, and observers iterate recorded entities across tables. Say how a batch raises the latest stamp (per entity's table, or per run of entities in one table), on the normal path and in the generated `catch`. | §7.8 *Dispatch*, §4.3 |
+| R4 | minor | **"Declaration order" across fields and accessors is not stable across compilations.** For a supertype read from a class file, element order is the class file's (fields, then methods), not the source interleaving, so the same component can get a different column order, and layout hash, depending on whether its supertype was in the same compilation (IDE incremental builds), failing engine build spuriously. Order per type by kind (fields, then accessor pairs, each in declaration order), which class files preserve. | §3.2, §4.1 descriptor; decision *Columns*, *Hierarchy* |
+
+Owner, 2026-12-03: vision approved; `final` instance fields are a compile error (M3). The re-check's open points (M2, m1, m3–m6, R1–R4) are resolved in the commit that follows this record.

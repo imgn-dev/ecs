@@ -21,15 +21,16 @@ only restriction is that the component type is not `final`.
   - *Abstract accessor pairs* (`T x()` with `void x(T)`, in an interface or an abstract class) are implemented
     directly on the column arrays: a getter returns `column[row]`, a setter stores into it. Nothing is copied.
   - *Instance fields* (any visibility) are copied from the row into the instance before the call. After the call they
-    are written back (flyweight), compared bit by bit first where change tracking needs it. Fields the generated
-    code can reach are accessed directly; the others (private ones, and package-private or `protected` fields of a
-    supertype in another package) go through `static final` `VarHandle`s that the generated class obtains with
-    `MethodHandles.privateLookupIn(C.class, lookup())`. That is legal without `opens` because the generated class is
-    in the same module, and C2 reduces such handles to plain field access. A `final` instance field is a per-instance
-    constant set by the constructor: it is not stored per entity.
+    are written back (flyweight), compared bit by bit first where change tracking needs it. Fields the generated code
+    can reach are accessed directly; the others (private ones, and package-private or `protected` fields of a supertype
+    in another package) go through `static final` `VarHandle`s that the generated class obtains with
+    `MethodHandles.privateLookupIn(D.class, lookup())`, D being the class that declares the field. That is legal without
+    `opens` because D and the generated class are in the same module, and C2 reduces such handles to plain field access.
+    A `final` instance field is a compile error (the owner's decision, 2026-12-03): an instance the engine builds cannot
+    hold a per-entity value in it.
   - *Concrete methods* are left untouched. They see the fields and call the accessors like any other code.
   - A class may mix fields and abstract accessors; each member uses its own mechanism.
-- **Columns.** One column per stored field and per accessor pair, of its type, in declaration order.
+- **Columns.** One column per stored field and per accessor pair, of its type, in layout order (see *Hierarchy*).
 - **Instances.** The generated subclass calls a non-private constructor of the component. Java cannot create an
   instance otherwise, so a class whose constructors are all private is a compile error. A no-argument constructor
   also gives the default values, as in the approved vision. Without one, the processor uses another non-private
@@ -39,10 +40,11 @@ only restriction is that the component type is not `final`.
 - **API.** The approved API stays: values are passed as instances (`world.add(entity, value)`,
   `store.read(entity, into)`, `store.write(entity, from)`, templates' `with(value)`). The copy reads and writes
   through the component's own members, so any instance of the type works, the user's own implementations of an
-  interface included.
+  interface included. The constructor `$C$$Impl` calls is the no-argument one, or else the only non-private one with
+  zero-valued arguments; several candidates, only private constructors, or checked exceptions are compile errors.
 - **Guidance, not obligation.** The `@Component` Javadoc and the user documentation say, with the spike's numbers,
-  that abstract accessors avoid the per-call copy and let the JIT vectorize loops, so they are the faster choice in
-  hot systems. Fields remain fully supported.
+  that abstract accessors avoid the per-call copy (and may let C2 vectorize loops, which the spike did not measure),
+  so they are the faster choice in hot systems. Fields remain fully supported.
 
 ## Details settled by speed
 
@@ -59,10 +61,13 @@ You decide."). They are settled here; the vision states them.
   supertype, computed once per class and allocation-free afterwards. A class that is two components at once is
   rejected with `IllegalArgumentException`. Typed stores never take this path.
 - **Hierarchy.** Supertypes that are not components are allowed, and their instance fields are stored too; columns
-  follow declaration order, supertypes' members first, from the topmost, and two stored members with the same name
-  are a compile error. A component that extends or implements another component is a compile error, as are generic,
-  inner, local, anonymous, sealed and private component types, and a field of a supertype in another module
-  (unreachable without `opens`).
+  follow layout order, stable whether a type comes from sources or class files: by type (the superclass chain from the
+  topmost down, then interfaces depth-first in declaration order, each once, the component last), then fields before
+  accessor pairs, then by name. A pair belongs to the type declaring its getter; an accessor inherited along several
+  paths is one pair; two stored members with the same name are a compile error. A field typed by a type variable of a
+  generic supertype takes the component's type argument; an unresolved one is a compile error. A component that extends
+  or implements another component is a compile error, as are generic, inner, local, anonymous, sealed and private
+  component types, and a field of a supertype in another module (unreachable without `opens`).
 - **One generated class per component.** `$C$$Impl` holds the column arrays, set by `$attach(table, firstColumn)` once
   per table (it fetches its own columns, so no signature grows with the column count), and the row, set by `$row(int)`
   once per row: the shape the spike measured. Every generated member's name starts with `$`, and a component's own
@@ -77,7 +82,8 @@ You decide."). They are settled here; the vision states them.
   The change-detection milestone's benchmarks measure this choice. If the user method throws, a generated `catch`
   in the stamping variant compares and stamps the current row and raises the table's latest stamp before rethrowing.
 - **`@EntityRef` and relationship targets.** `@EntityRef` goes on a `long` field or on the getter of a `long` accessor
-  pair. A relation's target is a field: an accessor setter would bypass the relation index.
+  pair. A relation's target is a field: an accessor setter would bypass the relation index, so a `@Relation` component
+  is a class with a non-final `long` target field.
 - **Serialization** reads and writes columns, so private fields need nothing more. An accessor column is named after
   its accessor. Accessor columns are always serialized; a value to leave out is declared as a `transient` field.
 - **Layout across compilations.** The descriptor publishes its layout as a constant: per column, the member name, its
@@ -107,6 +113,7 @@ flyweight's cost.
 
 - Generated code has two mechanisms, plus their mix. The benchmarks measure each shape against its own baseline, and
   report the accessor shape against the field shape so the guidance stays backed by numbers.
-- The field shape keeps the flyweight caveat: an instance is valid only during the call.
+- An instance received as a parameter is valid only during the call, whatever its shape: kept, its fields are
+  overwritten by the next row, and its accessors read whichever row it is placed on next.
 - The vision, the records built on flyweights and Milestones 1–3 follow this record; Milestones 4–13 are revised
   before their own plans.

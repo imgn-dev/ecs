@@ -25,8 +25,9 @@ Facts established while implementing the [plan](milestone-1.md), kept for the co
   (W2, 1M entities) that is 130 B/op for the flyweight shape, and the idiomatic loop, which allocates nothing, shows
   over 1 B/op in its slow cells. The rule is therefore applied exactly by `SpikeAllocationTest` (benchmark thread
   alone, 2,000 ticks after 20,000 of warm-up, as `ZeroAllocationTest` will): 0 bytes for every shape and workload.
-  The same limit applies to the library benchmarks' `gc.alloc.rate.norm` < 0.01 B/op criterion: raised at the spike
-  gate.
+  The same limit applied to the library benchmarks' `gc.alloc.rate.norm` < 0.01 B/op criterion; at the spike gate the
+  owner replaced it with the exact per-thread count for every benchmark workload
+  ([component-shapes](../decisions/component-shapes.md)).
 - The spike runs on another machine with `./mvnw clean verify` then
   `java -jar ecs-benchmarks/target/ecs-benchmarks-0.1.0-SNAPSHOT.jar spike <report.md>` (dependencies in
   `target/lib`, on the manifest class path).

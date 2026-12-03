@@ -25,8 +25,15 @@ final class SystemGroupImpl implements SystemGroup {
         checkState(!engine.ticking(), "A tick of this engine is running");
         engine.ticking(true);
         try {
-            for (var system : systems) {
-                system.run(delta);
+            // A bottom-tested loop, not a for loop: when C2 inlines a field-shape system's run here (a group of one
+            // or two system classes), inside a top-tested loop it leaves the cursor's per-row field stores in the
+            // row loop instead of sinking them after it, which costs a third of the loop's speed.
+            var systems = this.systems;
+            if (systems.length != 0) {
+                var i = 0;
+                do {
+                    systems[i].run(delta);
+                } while (++i < systems.length);
             }
         } finally {
             engine.ticking(false);

@@ -125,7 +125,3 @@ prerequisite.
 ### Performance
 
 None: the guide adds no runtime code.
-
-## Vision
-
-Vision §5's module table does not list `ecs-docs`; adding it is the owner's call.

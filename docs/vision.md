@@ -577,6 +577,7 @@ Each module lives in a directory named after its artifact; groupId `be.imgn.ecs`
 | `ecs-testing` | `ecs/ecs-testing/` | `be.imgn.ecs.testing` | Helpers for users testing their systems and components: a test engine builder, AssertJ assertions on worlds and entities | yes |
 | `ecs-tests` | `ecs/ecs-tests/` | — | End-to-end tests compiling user code through both processors and running it, and the processor's tests that need the runtime | no |
 | `ecs-benchmarks` | `ecs/ecs-benchmarks/` | — | JMH benchmarks, with hand-written baselines | no |
+| `ecs-docs` | `ecs/ecs-docs/` | — | The user guide published at `https://imgn.dev/ecs/`: its Markdown pages, the generator that renders them, and the compiled examples they quote | no |
 
 **Dependencies and build order.** `ecs-processor` depends on `gaia-processing` only and names the ecs annotations by
 their qualified names, so the runtime never lands on the processor path and the processor never depends on `ecs`. Its

@@ -18,8 +18,9 @@ End-to-end tests need user code compiled through both ecs-processor and inject-p
 
 `ecs-parent` (aggregator, inherits `be.imgn.parent:parent`); `ecs-processor` (processor path only, depends on
 gaia-processing, not on `ecs`); `ecs` (runtime, module `be.imgn.ecs`, exported `be.imgn.ecs.spi` for generated code,
-compiled with ecs-processor and inject-processor); `ecs-testing` (user test helpers); `ecs-tests` and
-`ecs-benchmarks` (not published). Reactor order: ecs-processor, ecs, ecs-testing, ecs-tests, ecs-benchmarks.
+compiled with ecs-processor and inject-processor); `ecs-testing` (user test helpers); `ecs-tests`,
+`ecs-benchmarks` and `ecs-docs`, the user guide (not published). Reactor order: ecs-processor, ecs, ecs-testing,
+ecs-tests, ecs-benchmarks, ecs-docs.
 
 ## Reasons
 

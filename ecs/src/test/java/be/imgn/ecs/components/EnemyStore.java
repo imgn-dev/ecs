@@ -49,6 +49,7 @@ public final class EnemyStore extends Store<Enemy> {
         requireNonNull(commands, "commands");
         requireNonNull(value, "value");
         checkWritable();
+        checkAccess();
         support().record(commands, entity, componentId());
     }
 
@@ -56,6 +57,7 @@ public final class EnemyStore extends Store<Enemy> {
     public void add(Commands commands, long entity) {
         requireNonNull(commands, "commands");
         checkWritable();
+        checkAccess();
         support().record(commands, entity, componentId());
     }
 
@@ -78,6 +80,7 @@ public final class EnemyStore extends Store<Enemy> {
     public void remove(Commands commands, long entity) {
         requireNonNull(commands, "commands");
         checkWritable();
+        checkAccess();
         support().recordRemove(commands, entity, componentId());
     }
 

@@ -48,6 +48,7 @@ final class StoreGenerator {
                         .addParameter(PrimitiveTypeName.LONG, "entity")
                         .addStatement("requireNonNull(commands, $S)", "commands")
                         .addStatement("checkWritable()")
+                        .addStatement("checkAccess()")
                         .addStatement("support().recordRemove(commands, entity, componentId())")
                         .build())
                 .addMethod(method("add")
@@ -125,7 +126,8 @@ final class StoreGenerator {
                 .addParameter(model.type(), "value")
                 .addStatement("requireNonNull(commands, $S)", "commands")
                 .addStatement("requireNonNull(value, $S)", "value")
-                .addStatement("checkWritable()");
+                .addStatement("checkWritable()")
+                .addStatement("checkAccess()");
         if (model.isTag()) {
             return add.addStatement("support().record(commands, entity, componentId())")
                     .build();
@@ -150,7 +152,8 @@ final class StoreGenerator {
                 .addParameter(Names.COMMANDS_TYPE, "commands")
                 .addParameter(PrimitiveTypeName.LONG, "entity")
                 .addStatement("requireNonNull(commands, $S)", "commands")
-                .addStatement("checkWritable()");
+                .addStatement("checkWritable()")
+                .addStatement("checkAccess()");
         if (model.isTag()) {
             return add.addStatement("support().record(commands, entity, componentId())")
                     .build();

@@ -49,6 +49,7 @@ public final class FrozenStore extends Store<Frozen> {
         requireNonNull(commands, "commands");
         requireNonNull(value, "value");
         checkWritable();
+        checkAccess();
         support().record(commands, entity, componentId());
     }
 
@@ -56,6 +57,7 @@ public final class FrozenStore extends Store<Frozen> {
     public void add(Commands commands, long entity) {
         requireNonNull(commands, "commands");
         checkWritable();
+        checkAccess();
         support().record(commands, entity, componentId());
     }
 
@@ -78,6 +80,7 @@ public final class FrozenStore extends Store<Frozen> {
     public void remove(Commands commands, long entity) {
         requireNonNull(commands, "commands");
         checkWritable();
+        checkAccess();
         support().recordRemove(commands, entity, componentId());
     }
 

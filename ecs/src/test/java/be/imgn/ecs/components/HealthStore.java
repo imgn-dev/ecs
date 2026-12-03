@@ -52,6 +52,7 @@ public final class HealthStore extends Store<Health> {
         requireNonNull(commands, "commands");
         requireNonNull(value, "value");
         checkWritable();
+        checkAccess();
         int slot = support().record(commands, entity, componentId());
         var copied = false;
         try {
@@ -68,6 +69,7 @@ public final class HealthStore extends Store<Health> {
     public void add(Commands commands, long entity) {
         requireNonNull(commands, "commands");
         checkWritable();
+        checkAccess();
         int slot = support().record(commands, entity, componentId());
         HealthImpl.$copyIn(
                 (HealthImpl) support().defaults(componentId()), support().buffer(commands, componentId()), 0, slot);
@@ -92,6 +94,7 @@ public final class HealthStore extends Store<Health> {
     public void remove(Commands commands, long entity) {
         requireNonNull(commands, "commands");
         checkWritable();
+        checkAccess();
         support().recordRemove(commands, entity, componentId());
     }
 

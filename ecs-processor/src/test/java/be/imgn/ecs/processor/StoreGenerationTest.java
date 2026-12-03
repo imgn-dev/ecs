@@ -77,6 +77,7 @@ class StoreGenerationTest {
                         requireNonNull(commands, "commands");
                         requireNonNull(value, "value");
                         checkWritable();
+                        checkAccess();
                         int slot = support().record(commands, entity, componentId());
                         var copied = false;
                         try {
@@ -93,6 +94,7 @@ class StoreGenerationTest {
                     public void add(Commands commands, long entity) {
                         requireNonNull(commands, "commands");
                         checkWritable();
+                        checkAccess();
                         int slot = support().record(commands, entity, componentId());
                         $Position$$Impl.$copyIn(($Position$$Impl) support().defaults(componentId()), \
                 support().buffer(commands, componentId()), 0, slot);
@@ -102,6 +104,7 @@ class StoreGenerationTest {
                     public void remove(Commands commands, long entity) {
                         requireNonNull(commands, "commands");
                         checkWritable();
+                        checkAccess();
                         support().recordRemove(commands, entity, componentId());
                     }
 
@@ -316,6 +319,7 @@ class StoreGenerationTest {
                                 requireNonNull(commands, "commands");
                                 requireNonNull(value, "value");
                                 checkWritable();
+                                checkAccess();
                                 support().record(commands, entity, componentId());
                             }
 
@@ -323,6 +327,7 @@ class StoreGenerationTest {
                             public void add(Commands commands, long entity) {
                                 requireNonNull(commands, "commands");
                                 checkWritable();
+                                checkAccess();
                                 support().record(commands, entity, componentId());
                             }
                         """)

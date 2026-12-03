@@ -28,7 +28,8 @@ public abstract class Store<C> {
     protected Store(StoreSupport support, int componentId, boolean readOnly, @Nullable Commands owner);
     protected final StoreSupport support();
     protected final int componentId();
-    protected final void checkAccess();       // ISE: world-owned store (owner null) while the world ticks
+    protected final void checkAccess();       // ISE: world-owned store (owner null) while the world ticks;
+                                              // also called by the three recording calls
     protected final void checkWritable();     // ISE: read-only store
     protected final void checkOwnerRunning(); // ISE: owner non-null and not recording
     protected final void checkStructural();   // ISE: the world ticks
@@ -89,19 +90,20 @@ public void write(long entity, C from) {           // as read, after:
 }
 public boolean has(long entity) { checkAccess(); return support().has(entity, componentId()); }
 public void add(Commands commands, long entity, C value) {
-    requireNonNull(commands, "commands"); requireNonNull(value, "value"); checkWritable();
+    requireNonNull(commands, "commands"); requireNonNull(value, "value"); checkWritable(); checkAccess();
     int slot = support().record(commands, entity, componentId());
     var copied = false;
     try { $C$$Impl.$copyIn(value, support().buffer(commands, componentId()), 0, slot); copied = true; }
     finally { if (!copied) support().unrecord(commands); }
 }
 public void add(Commands commands, long entity) {  // data component; a tag only records
-    requireNonNull(commands, "commands"); checkWritable();
+    requireNonNull(commands, "commands"); checkWritable(); checkAccess();
     int slot = support().record(commands, entity, componentId());
     $C$$Impl.$copyIn((C) support().defaults(componentId()), support().buffer(commands, componentId()), 0, slot);
 }
 public void remove(Commands commands, long entity) {
-    requireNonNull(commands, "commands"); checkWritable(); support().recordRemove(commands, entity, componentId());
+    requireNonNull(commands, "commands"); checkWritable(); checkAccess();
+    support().recordRemove(commands, entity, componentId());
 }
 public void add(long entity, C value) {
     requireNonNull(value, "value"); checkWritable(); checkStructural(); support().addValue(entity, componentId(), value);

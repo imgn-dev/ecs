@@ -280,6 +280,10 @@ class TickTest {
             failures.add(catchThrowable(() -> positions.add(entity)));
             failures.add(catchThrowable(() -> positions.remove(entity)));
             failures.add(catchThrowable(() -> frozen.add(entity)));
+            var commands = members.getFirst().commands();
+            failures.add(catchThrowable(() -> positions.add(commands, entity, into)));
+            failures.add(catchThrowable(() -> positions.add(commands, entity)));
+            failures.add(catchThrowable(() -> positions.remove(commands, entity)));
             allowed.add(world.has(entity, Position.class));
             allowed.add(world.isAlive(entity));
             allowed.add(world.entityCount());
@@ -289,7 +293,7 @@ class TickTest {
         group.tick(1f);
 
         assertThat(failures)
-                .hasSize(14)
+                .hasSize(17)
                 .allSatisfy(failure -> assertThat(failure).isInstanceOf(IllegalStateException.class));
         assertThat(allowed).containsExactly(true, true, 1, 100);
         assertThat(world.entityCount()).isEqualTo(1);

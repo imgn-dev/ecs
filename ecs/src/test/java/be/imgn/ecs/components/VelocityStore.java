@@ -52,6 +52,7 @@ public final class VelocityStore extends Store<Velocity> {
         requireNonNull(commands, "commands");
         requireNonNull(value, "value");
         checkWritable();
+        checkAccess();
         int slot = support().record(commands, entity, componentId());
         var copied = false;
         try {
@@ -68,6 +69,7 @@ public final class VelocityStore extends Store<Velocity> {
     public void add(Commands commands, long entity) {
         requireNonNull(commands, "commands");
         checkWritable();
+        checkAccess();
         int slot = support().record(commands, entity, componentId());
         VelocityImpl.$copyIn(
                 (VelocityImpl) support().defaults(componentId()), support().buffer(commands, componentId()), 0, slot);
@@ -92,6 +94,7 @@ public final class VelocityStore extends Store<Velocity> {
     public void remove(Commands commands, long entity) {
         requireNonNull(commands, "commands");
         checkWritable();
+        checkAccess();
         support().recordRemove(commands, entity, componentId());
     }
 

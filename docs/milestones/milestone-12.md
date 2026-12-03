@@ -26,7 +26,7 @@
 - Engine state: provided values (vision §7.19 "Scope"), activation flags, interval accumulators and change stamps are
   not part of snapshots.
 - Remapping entity handles held outside components (in services): such handles belong in `@EntityRef` fields.
-- gaia's byte readers and writers (not in gaia 0.1.2; an optional later switch, vision §9).
+- gaia's byte readers and writers (released in gaia 0.2.0; an optional later switch, vision §9).
 - Several engines verified and documented, `EngineConfig` filters, `ecs-testing`: Milestone 13. Tests here that need a
   second world create a second injector (one engine each), which needs nothing from Milestone 13.
 
@@ -332,10 +332,10 @@ Milestone 11 is not required: loads and saves happen between ticks, on the loop 
 
 ## Prerequisites from gaia and inject
 
-Relies only on the JDK (`DataOutput`, `DataInput`), on gaia-processing 0.1.2 for the codec generation and the checks
-(`AnnotationReader.value` reads `serialized`), and on gaia-processing-testing 0.1.2 (`TestCompiler`,
-`Compilation.generatedFiles()` with class output) for the harness. Missing: none. gaia's byte readers and writers would
-be an optional replacement once released (vision §9).
+Relies only on the JDK (`DataOutput`, `DataInput`), on gaia-processing 0.2.0 for the codec generation and the checks
+(`AnnotationReader.value` reads `serialized`), and on gaia-processing-testing 0.2.0 (`TestCompiler`,
+`Compilation.generatedFiles()` with class output) for the harness. Missing: none. gaia's byte readers and writers (0.2.0) are
+an optional replacement (vision §9).
 
 ## Test requirements
 
@@ -366,7 +366,7 @@ test class loader, which loads the classes of the fixture's own packages child-f
 binary name with a compiled `ecs-tests` class, such as the shared `Health`, is still the fixture's version), and whose
 `getResources` for `META-INF/services/be.imgn.inject.context.Factory` returns its own entries plus those of the `ecs`
 runtime only, so the injector sees the fixture and not the other fixtures of `ecs-tests`; creates one injector per
-loader with that loader as the thread context class loader (inject 0.1.1's `DefaultContext` finds factories with
+loader with that loader as the thread context class loader (inject 0.2.0's `DefaultContext` finds factories with
 `ServiceLoader.load(Factory.class)`, which reads it), restored afterwards. The test drives the fixture through `ecs`'s
 interfaces, shared through the parent loader, and a fixture scenario class implementing a JDK functional interface,
 instantiated by name.

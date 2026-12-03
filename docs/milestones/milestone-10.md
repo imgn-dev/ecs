@@ -238,7 +238,7 @@ public final class Armory {
 
 ## Prerequisites from gaia and inject
 
-Nothing from gaia or inject beyond what Milestone 1 uses (inject 0.1.1 injecting `World` into hosts' constructors).
+Nothing from gaia or inject beyond what Milestone 1 uses (inject 0.2.0 injecting `World` into hosts' constructors).
 Missing: none.
 
 ## Test requirements

@@ -310,8 +310,8 @@ public final class Doubtful {
 
 ## Prerequisites from gaia and inject
 
-**Used, present in the published jars.** Everything Milestone 1 uses, plus gaia-processing 0.1.2
-`Diagnostics.Report.note` and gaia-processing-testing 0.1.2 `CompilationAssert.hadNoteContaining`.
+**Used, present in the published jars.** Everything Milestone 1 uses, plus gaia-processing 0.2.0
+`Diagnostics.Report.note` and gaia-processing-testing 0.2.0 `CompilationAssert.hadNoteContaining`.
 
 **Missing.** None.
 

@@ -410,9 +410,9 @@ try {
 
 ## Prerequisites from gaia and inject
 
-Relied on, all present in the published inject 0.1.1: `@PreDestroy` on the `@Singleton` engine, invoked by
+Relied on, all present in the published inject 0.2.0: `@PreDestroy` on the `@Singleton` engine, invoked by
 `Injector.close()`; `Injector.builder().bind(EngineConfig.class, ...)` replacing the `@Default` binding. gaia-processing
-0.1.2 for the new checks and the `NOTE` diagnostic. Missing: none.
+0.2.0 for the new checks and the `NOTE` diagnostic. Missing: none.
 
 ## Test requirements
 

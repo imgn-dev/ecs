@@ -1145,7 +1145,7 @@ declaration, a provider and a consumer.
 
 ## 9. What ecs needs from gaia and inject
 
-Published versions used: parent `2026-11-01`, gaia `0.1.2`, inject `0.1.1` (latest on Maven Central).
+Published versions used: parent `2026-12-01`, gaia `0.2.0`, inject `0.2.0` (latest on Maven Central).
 
 **Used as they are.**
 
@@ -1158,8 +1158,8 @@ Published versions used: parent `2026-11-01`, gaia `0.1.2`, inject `0.1.1` (late
   inject-processor processing the sources ecs-processor generates in a later round.
 
 **Prerequisites.** None known. Milestone documents record any they discover, with the missing feature, the reason,
-the proposed API and the workaround. Optional later improvement, not needed: once gaia releases its byte readers and
-writers (in its sources after 0.1.2), serialization could use them instead of `java.io.DataInput`/`DataOutput`.
+the proposed API and the workaround. Optional later improvement, not needed: serialization could use gaia's byte readers and
+writers (`ByteReader`, `ByteWriter`, released in 0.2.0) instead of `java.io.DataInput`/`DataOutput`.
 
 No structural blocker is known. Milestone 1's end-to-end test verifies the inject behaviours the design relies on:
 factories for classes ecs-processor generates, a default factory for a host that only a generated class depends on,

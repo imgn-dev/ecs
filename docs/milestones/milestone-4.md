@@ -265,7 +265,7 @@ public final class Mistakes {
 
 ## Prerequisites from gaia and inject
 
-Used from the published gaia 0.1.2 and inject 0.1.1, all present in the published jars:
+Used from the published gaia 0.2.0 and inject 0.2.0, all present in the published jars:
 
 - gaia-processing: `Step.metaAnnotations()` with `AnnotatedElements.withAnnotationsAnnotatedWith` for methods carrying
   group or phase annotations; `Step.annotations()` with `AnnotatedElements.annotatedWith` for the types marked

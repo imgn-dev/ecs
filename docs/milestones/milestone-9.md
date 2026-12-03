@@ -339,9 +339,9 @@ world.destroy(root);              // DESTROY_SOURCE: the whole tree goes, @OnDes
 
 ## Prerequisites from gaia and inject
 
-Relies on published gaia-processing 0.1.2 (`AnnotationReader.enumConstant(String)`, which needs no enum class on the
-processor path, `Diagnostics`, the `source` model) and inject 0.1.1 as in Milestone 1. The Checkstyle hook property
-exists in the published parent `2026-11-01`. Missing: none.
+Relies on published gaia-processing 0.2.0 (`AnnotationReader.enumConstant(String)`, which needs no enum class on the
+processor path, `Diagnostics`, the `source` model) and inject 0.2.0 as in Milestone 1. The Checkstyle hook property
+exists in the published parent `2026-12-01`. Missing: none.
 
 ## Test requirements
 

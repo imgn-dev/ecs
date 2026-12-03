@@ -346,7 +346,7 @@ while (running) {
 
 ## Prerequisites from gaia and inject
 
-Relies on published gaia-processing 0.1.2: `AnnotationReader.types(String)` for the `Class<?>[]` elements,
+Relies on published gaia-processing 0.2.0: `AnnotationReader.types(String)` for the `Class<?>[]` elements,
 `Diagnostics` reports on elements, annotations and attributes, the `source` model for the second loop body. Nothing
 from inject beyond Milestone 1. Missing: none.
 

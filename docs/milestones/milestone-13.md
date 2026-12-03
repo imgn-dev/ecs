@@ -328,16 +328,16 @@ Milestone 10 adds no system or observer code, so nothing here requires it.
 
 ## Prerequisites from gaia and inject
 
-Relied on, present in the published versions: inject 0.1.1 `@ConditioningAnnotation`, `@ConditionalOnProperty`,
+Relied on, present in the published versions: inject 0.2.0 `@ConditioningAnnotation`, `@ConditionalOnProperty`,
 condition evaluation on generated factories, `Injector.create()`, `Injector.builder().bind(...)` overrides,
 `Injector.close()` running `@PreDestroy`, the `be.imgn.inject` module (`exports be.imgn.inject.context`,
-`uses Factory`), `inject-maven-plugin` 0.1.1 `register-factories` (patches or generates the module descriptor in
-`process-classes`); gaia-core 0.1.2's module `be.imgn.gaia.core` (requires `org.jspecify` and
-`com.google.errorprone.annotations` transitively); gaia-processing 0.1.2 `Annotation.of(AnnotationMirror)` for
-copying annotations; gaia-processing-testing 0.1.2 `TestCompiler` and `Compilation.generatedFiles()` (class files
+`uses Factory`), `inject-maven-plugin` 0.2.0 `register-factories` (patches or generates the module descriptor in
+`process-classes`); gaia-core 0.2.0's module `be.imgn.gaia.core` (requires `org.jspecify` and
+`com.google.errorprone.annotations` transitively); gaia-processing 0.2.0 `Annotation.of(AnnotationMirror)` for
+copying annotations; gaia-processing-testing 0.2.0 `TestCompiler` and `Compilation.generatedFiles()` (class files
 included) for compiling modules in sequence.
 
-**Missing: per-injector condition properties.** In inject 0.1.1, conditions read only `System.getProperty`
+**Missing: per-injector condition properties.** In inject 0.2.0, conditions read only `System.getProperty`
 (`DefaultContext.systemProperties()`); the constructor taking a property map is package-private and
 `Injector.Builder` offers no property. Two engines in one JVM composed by `@ConditionalOnProperty` (a client and a
 server) cannot differ, and tests that vary properties race when run concurrently.

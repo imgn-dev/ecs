@@ -68,7 +68,7 @@ the component-model spike of vision §10.1, which decides how components are wri
   `-Xlint:-processing` appended. Packages `be.imgn.ecs` (API, annotations), `be.imgn.ecs.spi` (exported, for generated
   code; `Table` lives there, its mutators public but engine-only, as `addTable` is), `be.imgn.ecs.internal` (world,
   entity records, transitions, engine). Factories registered for the module path with inject's `register-factories`
-  goal or by hand, whichever the plan finds works with `inject-processor` 0.1.1.
+  goal or by hand, whichever the plan finds works with `inject-processor` 0.2.0.
 - **`ecs-tests`**: depends on `ecs`; test scope `ecs-processor`, `inject-processor`, `gaia-processing-testing`, JUnit,
   AssertJ. Both processors on the processor path (`ecs-processor` from the reactor). Components and group annotations
   in `src/main/java`, hosts in `src/test/java`, so separate compilation is exercised from the start.
@@ -311,20 +311,20 @@ None: this is the first milestone. The approved vision and the skeleton POMs are
 
 ## Prerequisites from gaia and inject
 
-**Used, present in the published jars.** gaia-processing 0.1.2: `StepProcessor`, `Step` (`annotations()`,
+**Used, present in the published jars.** gaia-processing 0.2.0: `StepProcessor`, `Step` (`annotations()`,
 `metaAnnotations()` for `@GroupingAnnotation`, deferral by returning elements), `ProcessingContext`
 (`annotationsAnnotatedWith` for the interception check, `annotation`, `methods`), `AnnotationReader`, `Diagnostics`,
 `ProcessingException`, `GeneratedSources`, `JavaFile`, `ClassName.generatedName(String)` and
 `ClassName.generatedName(ExecutableElement, String)` (both since 0.1.2), `MoreElements` (visibility, accessibility,
-nesting, records), `MoreTypes`. gaia-processing-testing 0.1.2: `TestCompiler`, `Compilation`, `CompilationAssert`
-(`hadErrorContaining(...).onLine(...)`, `hadNoWarnings()`, `generatedSourceFile`). gaia-core 0.1.2: `Preconditions`.
-inject 0.1.1: `@Inject`, `@Singleton`, `@ExposeAs`, `@IntoSet`, `@Provides`, `@Default` (the 0.1.1 sources bind
+nesting, records), `MoreTypes`. gaia-processing-testing 0.2.0: `TestCompiler`, `Compilation`, `CompilationAssert`
+(`hadErrorContaining(...).onLine(...)`, `hadNoWarnings()`, `generatedSourceFile`). gaia-core 0.2.0: `Preconditions`.
+inject 0.2.0: `@Inject`, `@Singleton`, `@ExposeAs`, `@IntoSet`, `@Provides`, `@Default` (the 0.2.0 sources bind
 defaults after contributions, so a `@Default` empty set loses to any `@IntoSet`), `Provider`, `Injector.create()`,
 `Injector.builder().bind(...)`, `@InterceptingAnnotation` (runtime retention, so visible from class files);
-inject-processor 0.1.1 has `PlanStage` default factories and depends on gaia-processing 0.1.2, the same version as
-`ecs-processor`; inject-maven-plugin 0.1.1 has `register-factories`.
+inject-processor 0.2.0 has `PlanStage` default factories and depends on gaia-processing 0.2.0, the same version as
+`ecs-processor`; inject-maven-plugin 0.2.0 has `register-factories`.
 
-**Missing.** None blocking. gaia-core 0.1.2 has no primitive-keyed map; table transitions need an allocation-free
+**Missing.** None blocking. gaia-core 0.2.0 has no primitive-keyed map; table transitions need an allocation-free
 `int`-to-`int` map, written in `be.imgn.ecs.internal` (open addressing). The class-to-id lookup uses a `ClassValue`
 per `World`, allocation-free once computed. Primitive maps would serve other projects too: a candidate for gaia,
 not a prerequisite. Proposed API: `be.imgn.gaia.core.collect.IntIntMap` (mutable, open addressing, no boxing) with

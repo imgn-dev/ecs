@@ -302,7 +302,7 @@ public final class Impossible {
 
 ## Prerequisites from gaia and inject
 
-**Used, present in the published jars.** Everything Milestones 1 and 2 use, plus gaia-processing 0.1.2
+**Used, present in the published jars.** Everything Milestones 1 and 2 use, plus gaia-processing 0.2.0
 `ProcessingContext.annotationsAnnotatedWith` for reusable aspects (including those declared in class files, whose
 meta-annotation has `CLASS` retention) and `AnnotationReader.types(...)` for the `Class<?>[]` elements. jspecify's
 `@Nullable` is read as a type annotation of the parameter with javac's own API.

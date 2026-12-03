@@ -392,8 +392,8 @@ update.tick(updateDelta);              // during the tick: observers run at each
 
 ## Prerequisites from gaia and inject
 
-Relies on published gaia-processing 0.1.2 (`AnnotationReader.type(String)` for `value`, `Diagnostics`, the `source`
-model) and on inject 0.1.1 as in Milestone 1 (`@IntoSet` contributions, `@InterceptingAnnotation` for the
+Relies on published gaia-processing 0.2.0 (`AnnotationReader.type(String)` for `value`, `Diagnostics`, the `source`
+model) and on inject 0.2.0 as in Milestone 1 (`@IntoSet` contributions, `@InterceptingAnnotation` for the
 interception check). Missing: none.
 
 ## Test requirements

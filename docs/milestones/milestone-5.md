@@ -219,7 +219,7 @@ engine.systems(Standalone.class);                   // IllegalArgumentException:
 
 ## Prerequisites from gaia and inject
 
-Used from the published gaia 0.1.2 and inject 0.1.1: gaia-processing `Step.annotations()` listing
+Used from the published gaia 0.2.0 and inject 0.2.0: gaia-processing `Step.annotations()` listing
 `be.imgn.ecs.Standalone` with `AnnotatedElements.annotatedWith`, which finds standalone methods in hosts with no
 grouped system (the group and phase meta-annotations of Milestone 4 do not reach them); `ProcessingContext.annotation`
 and `MoreElements.isAnnotatedWith` for `@Standalone` on class files of ordering targets (`CLASS` retention); inject

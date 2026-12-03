@@ -33,7 +33,7 @@ the component-model spike of vision §10.1, which decides how components are wri
    `remove`, `has`, `isAlive`, `entityCount`; `newValue`, a setup-time allocation like `new`. When it is built, the
    `World` creates one detached `$C$$Impl` per descriptor (`newValue()`) and keeps it as the component's default
    instance, never handed out; a component constructor that throws on its zero-valued arguments thus fails `World`
-   construction, hence engine build, with its exception, for every component on the path, whether or not a system
+   construction, hence engine build, for every component on the path, whether or not a system
    uses it.
 6. **Per-entity systems** (§3.2 parameter table, system kinds): component parameters, `@Read`, `@Delta float`,
    `@EntityId long`, `World`; generated system classes (§4.3, stamp-free variant) and `$Host$$Systems` contributions
@@ -439,7 +439,8 @@ later is a rename.
   defaults (what the constructor produces, setters a constructor calls included; zeros for an interface), and
   `world.add` copies them; a component inheriting a `protected` accessor pair from a supertype in another package
   round-trips through `newValue`, `world.add` and a system; a constructor that throws on its zero-valued arguments fails
-  engine build with its exception, both for a component a system uses and for one no system uses; `@EntityId` matches
+  engine build (zero-valued arguments: an `IllegalStateException` naming the component, with the exception as its
+  cause and asking for a non-private no-argument constructor), both for a component a system uses and for one no system uses; `@EntityId` matches
   the created handles; ordering across hosts; the inject behaviours of §9 (factories for generated classes, a default
   factory for a host only a generated contribution depends on, `@Default` empty sets beside contributions), a
   `@Singleton` host shared with application code, `World` injected into a host, `Provider<Engine>` in a host; a host

@@ -570,6 +570,9 @@ method, and not on a package-private one (checked with javac 25). Drift between 
 
 ## Decisions taken by this plan
 
+- A component constructor that throws on zero-valued arguments fails engine build with an `IllegalStateException`
+  naming the component, with the exception as its cause, and asking for a non-private no-argument constructor; the
+  generated descriptor's `newValue()` builds it (Checkstyle's `IllegalCatch` forbids that catch in the runtime).
 - An accessor pair declared with a raw type is a compile error (`ComponentErrorsTest.rawAccessorType`): its
   override in `$C$$Impl` would repeat the raw type and fail user builds under `-Werror`. An accessor declaring checked
   exceptions is a compile error too, since the value copy calls it directly.

@@ -32,6 +32,10 @@ component's package copies between a row and an instance with static methods. Pa
 back. Other parameters are written back unconditionally for untracked components, and compared bit by bit (stamping the
 row on a difference) for tracked ones. Records and classes without instance fields are allowed as tags only.
 
+[component-shapes](component-shapes.md) amends these rules: fields may have any visibility, supertypes other than
+`Object` are allowed, a non-private constructor suffices, records are not components (not even as tags), and the
+static copy methods are replaced by the generated `$C$$Impl`. The mechanism for fields described here stands.
+
 ## Reasons
 
 - Keeps the owner's model: plain classes, mutable by default, direct field access in system code.

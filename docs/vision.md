@@ -127,22 +127,35 @@ The processor generates one subclass per component, `$C$$Impl`, and gives each m
 shape allows:
 
 - **Accessor pairs** (`T x()` with `void x(T)`, abstract, in an interface or an abstract class) are implemented
-  directly on the storage columns: a getter returns `column[row]`, a setter stores into it. Nothing is copied.
-- **Instance fields** are copied from the row into the instance before a system call and written back after it (a
-  flyweight). A `final` instance field is a per-instance constant set by the constructor and is not stored.
+  directly on the storage columns: a getter returns `column[row]`, a setter stores into it. Nothing is copied. A getter
+  without its setter, or a setter without its getter, is a compile error.
+- **Instance fields**, declared in the component or inherited from a supertype, are copied from the row into the
+  instance before a system call and written back after it (a flyweight). A `final` instance field is a per-instance
+  constant set by the constructor and is not stored.
 - **Concrete methods**, `default` methods included, are left as written; they read the fields and call the accessors
   like any other code. Any other abstract method is a compile error.
 
 A class may mix fields and accessors. Stored members are of a primitive, enum or reference type; serialized components
-accept only primitives, `String`, enums and entity references (section 7.14). A component that extends or implements
-another component, or a generic, inner, local or anonymous component type, is a compile error.
+accept only primitives, `String`, enums and entity references (section 7.14). Columns follow declaration order,
+supertypes' members first, from the topmost; two stored members with the same name are a compile error. Generated
+members are named with a leading `$`, so a component's own members whose names start with `$` are a compile error.
+A component that extends or implements another component, and a generic, inner, local, anonymous, sealed or private
+component type, is a compile error, as is a field of a supertype in another module that generated code cannot reach
+without `opens`.
+
+**Constructors.** `$C$$Impl` calls a non-private constructor of the component, the no-argument one if there is one,
+otherwise another, passing each parameter's zero value; a class whose constructors are all private is a compile
+error. The generated constructor gives the instance its own one-row columns before calling `super(...)` (Java 25's
+flexible constructor bodies), so setters that a constructor calls already work: they set the defaults.
 
 A component value is any instance of the type: `new Health()`, the user's own implementation of an interface, or
-`world.newValue(Position.class)`, which returns a detached `$C$$Impl` holding its own values. A new detached value
-holds the defaults: what the constructor produces, zeros for an interface's accessors. Values are copied member by
-member everywhere (`world.add`, templates, commands), so references are copied shallowly. The `@Component` Javadoc and
-the user documentation say, with the spike's numbers, that accessors avoid the per-call copy and let the JIT vectorize
-loops, so they are the faster choice in hot systems; fields stay fully supported.
+`world.newValue(Position.class)`, which returns a new detached `$C$$Impl` on its own one-row columns (an allocation:
+a setup-time call, like `new`). A new detached value holds the defaults: what the constructor produces, zeros for an
+interface's accessors. Values are copied member by member everywhere (`world.add`, templates, commands), so
+references are copied shallowly. The `@Component` Javadoc and the user documentation say, with the spike's numbers,
+that accessors avoid the per-call copy, so they are the faster choice in hot systems; fields stay fully supported.
+An instance a system receives as a parameter is valid only during the call, whatever its shape: kept, its fields are
+overwritten by the next row, and its accessors read whichever row it is placed on next.
 
 **Groups** are defined by annotations marked with the meta-annotation `@GroupingAnnotation`. The annotation is both
 the marker of a system method and the key of its group, following the `@ScopingAnnotation` / `@SubscribingAnnotation`
@@ -389,12 +402,17 @@ Like inject's processor, it claims no annotation.
   of the type works; the binary codec; the default values (from a new detached `$Position$$Impl`); and the factories
   of the typed store and of `$Position$$Impl`.
 - **Component implementation** (`$Position$$Impl`, public final, in the component's package): extends the class or
-  implements the interface. It holds the column arrays as fields, set by `attach(...)` once per table, and the row, set
-  by `row(int)` once per row. Accessor methods read and write `column[row]`; fields are copied by `load()` and
-  `store()`, through `static final` `VarHandle`s for private fields (obtained once, when the class initializes, with
-  `MethodHandles.privateLookupIn`, legal without `opens` because the generated class is in the same module). Being
-  in the component's package, it also lets generated code elsewhere reach package-private members. A detached
-  instance (`world.newValue`) is attached to its own one-row columns, so values and the hot path share one class.
+  implements the interface. It holds the column arrays as fields, set by `$attach(table, firstColumn)` once per table
+  (it fetches its own columns, so no signature grows with the column count), and the row, set by `$row(int)` once
+  per row. Accessor methods read and write `column[row]`; fields are copied by `$load()` and `$store()`, directly
+  where the generated code can reach them, otherwise through `static final` `VarHandle`s (private fields, and
+  package-private or `protected` fields of a supertype in another package), obtained once, when the class
+  initializes, with `MethodHandles.privateLookupIn` (legal without `opens` because the generated class is in the same
+  module) and invoked with exact types (`(float) X.get(this)`), which C2 reduces to a plain field access. Every
+  generated member's name starts with `$`. Being in the component's package, the class also lets generated code
+  elsewhere reach package-private members. Every instance starts on its own one-row columns, which its constructor
+  creates before `super(...)`; a detached instance (`world.newValue`) stays on them, so values and the hot path share
+  one class.
 - **Typed store** (`$Position$$Store extends Store<Position>`, final): every operation (`read`, `write`, `has`, `add`
   and `remove` through `Commands`, cursor reads) implemented with direct static calls into the descriptor. A user call
   site such as `positions.read(entity, scratch)` always sees this one receiver class, so it is monomorphic
@@ -431,16 +449,16 @@ generates their factories, plus a default factory for each host without an `@Inj
   were compiled against, so a value recompiled with another type fails engine build with a clear message, as
   component layouts do (section 7.18).
 
-The processor checks everything it can: component fields (and their serializability), parameter types, conflicting
-annotations, aspects that can never match (`@With(A)` and `@Without(A)`), two system methods with the same name in one
-class, a method carrying two group or phase annotations or one of them with `@Standalone`, ordering targets (section
-7.9), ordering and phase cycles within the compilation, value annotations (section 7.19), writes that `@Parallel` makes
-unsafe (section 7.11), and inject interception: an intercepting annotation on a system method, or on its class (whose
-class-level sweep would intercept the system methods), is an error, because interception allocates per call. The
-meta-annotations `@GroupingAnnotation`, `@PhaseAnnotation`, `@ValueAnnotation` and `@Aspect`, and `@Standalone`, are
-retained in class files, so the processor recognizes groups, phases, values, aspects and standalone systems declared in
-other modules, including the systems an ordering constraint names. A standalone system uses the same generated system
-class as a grouped one.
+The processor checks everything it can: components (their shape, members, constructors and serializability), parameter
+types, conflicting annotations, aspects that can never match (`@With(A)` and `@Without(A)`), two system methods with the
+same name in one class, a method carrying two group or phase annotations or one of them with `@Standalone`, ordering
+targets (section 7.9), ordering and phase cycles within the compilation, value annotations (section 7.19), writes that
+`@Parallel` makes unsafe (section 7.11), and inject interception: an intercepting annotation on a system method, or on
+its class (whose class-level sweep would intercept the system methods), is an error, because interception allocates per
+call. The meta-annotations `@GroupingAnnotation`, `@PhaseAnnotation`, `@ValueAnnotation` and `@Aspect`, and
+`@Standalone`, are retained in class files, so the processor recognizes groups, phases, values, aspects and standalone
+systems declared in other modules, including the systems an ordering constraint names. A standalone system uses the same
+generated system class as a grouped one.
 
 ### 4.2 Engine build
 
@@ -488,11 +506,11 @@ public final class $Movement$$move$$System extends GeneratedSystem {
             var table = tables[t];
             int n = table.size();
             if (n == 0) { continue; }                      // churn leaves empty tables: skip them first
-            position.attach(table.floats(positionX), table.floats(positionY));   // column lookups once per table
-            velocity.attach(table.floats(velocityDx), table.floats(velocityDy));
+            position.$attach(table, positionColumn);      // column lookups once per table
+            velocity.$attach(table, velocityColumn);
             for (int row = 0; row < n; row++) {
-                position.row(row);
-                velocity.row(row);
+                position.$row(row);
+                velocity.$row(row);
                 host.move(position, velocity, delta);      // monomorphic; inlined unless the method is large
             }
         }
@@ -500,24 +518,27 @@ public final class $Movement$$move$$System extends GeneratedSystem {
 }
 ```
 
-Position and Velocity are accessor interfaces, so nothing is copied: once `move` is inlined, `position.x()` is
-`px[row]` and C2 can keep the arrays in registers and vectorize the loop, as in a hand-written SoA loop. For a
-component with fields, the loop calls its `load()` before the call and its `store()` after it (the write-back,
-skipped for `@Read`); the instance is a field of the system, so escape analysis cannot replace its fields with
-registers: each field costs a store and a load to a line that stays in L1, and the object stores keep C2 from
-vectorizing the loop. That is the price of fields, which the documentation states with the spike's numbers
-([component-shapes](decisions/component-shapes.md), [milestone-1-spike](benchmarks/milestone-1-spike.md)).
+Position and Velocity are accessor interfaces, so nothing is copied: once `move` is inlined, `position.x()` is a load of
+`x[row]` from an array C2 can keep in a register, as in a hand-written SoA loop, which C2 may then vectorize (the spike
+measured throughput, not vectorization). For a component with fields, the loop calls its `$load()` before the call and
+its `$store()` after it (the write-back, skipped for `@Read`); the instance is a field of the system, so escape analysis
+cannot replace its fields with registers: each field costs a store and a load to a line that stays in L1, and the object
+stores keep C2 from vectorizing the loop. That is the price of fields, which the documentation states with the spike's
+numbers ([component-shapes](decisions/component-shapes.md), [milestone-1-spike](benchmarks/milestone-1-spike.md)).
 
-Reference fields are compared before they are written back, tracked or not, so an unchanged reference costs no GC
-write barrier; reference accessor setters store without comparing. In the stamping variant, a tracked component is
-compared bit by bit (`Float.floatToRawIntBits`, so `NaN` and `-0.0f` count) and the row stamped when any member
-changed (section 7.7): for fields at write-back, for accessors by reading the row's tracked columns before the call
-and comparing them after it, since setters never stamp (one implementation class per component keeps every call site
-monomorphic). Each table also keeps its latest stamp per tracked component, never lower than any row stamp in it, so a
-`@Changed` system skips tables nothing touched since its last start. Row moves, spawns, snapshot loads, adds and
-`Store` writes raise it (`max`), the clamp covers it, and generated loops raise it once per table (once per chunk for
-`@Parallel`) from a local flag, never once per row. A system must not write through a `@Read` parameter: fields of
-one are not written back, but accessor writes reach storage.
+Reference fields are compared before they are written back, tracked or not, so an unchanged reference costs no GC write
+barrier; reference accessor setters store without comparing. In the stamping variant, a tracked component is compared
+bit by bit (`Float.floatToRawIntBits`, so `NaN` and `-0.0f` count) and the row stamped when any member changed (section
+7.7): for fields at write-back, for accessors by reading the row's tracked columns before the call and comparing them
+after it, since setters never stamp (one implementation class per component keeps every call site monomorphic). Each
+table also keeps its latest stamp per tracked component, never lower than any row stamp in it, so a `@Changed` system
+skips tables nothing touched since its last start. Row moves, spawns, snapshot loads, adds and `Store` writes raise it
+(`max`), the clamp covers it, and generated loops raise it once per table (once per chunk for `@Parallel`) from a local
+flag, never once per row. If the user method throws, the stamping variant's generated `catch` compares and stamps the
+current row and raises the table's latest stamp before rethrowing, so writes that persist (*Failures* below) are never
+missed by `@Changed` systems; the `try` costs nothing until it throws. A system must not write through a `@Read`
+parameter: fields of one are not written back, but accessor writes reach storage unstamped and race with systems that
+the scheduler runs concurrently because the access was declared a read. Observers stamp like systems (section 7.8).
 
 **Failures.** If a system or observer throws, the tick stops starting systems; workers catch the `Throwable` into a
 preallocated slot and still arrive at the barrier, so nothing hangs. The command buffers recorded since the last flush
@@ -840,9 +861,10 @@ order, then dispatches the events of that round.
   fires only the removal observers; a removal followed by an add fires both, removal first. Destroying an entity fires
   the `@OnRemove` observers of each of
   its components, then `@OnDestroy`.
-- *Dispatch* is batched: one call to the observer's generated batch method per observer per round and event, which
-  loops over the recorded entities with `$C$$Impl` instances and calls the user method directly; never one virtual
-  call per entity. Observers of one event run in host binary name order, then declaration order.
+- *Dispatch* is batched: one call to the observer's generated batch method per observer per round and event, which loops
+  over the recorded entities with `$C$$Impl` instances and calls the user method directly; never one virtual call per
+  entity. A batch stamps the members its observer changes as a system does (section 4.3). Observers of one event run in
+  host binary name order, then declaration order.
 - *Timing.* Between ticks, observers run before the `World` call returns. During a tick, they run at the flush.
   Their own structural changes go through `Commands` and are applied as further rounds of the same flush (between
   ticks, before the triggering `World` call returns), until none is left; a bound on the number of rounds fails fast
@@ -1075,7 +1097,7 @@ each `set` would move the entity to another table ([templates](decisions/templat
 ### 7.13 Tag components
 
 A `@Component` type with no stored member (no stored field, no accessor pair) is a tag: an empty interface, or a class
-or abstract class without instance fields. It has no columns, never appears as a component parameter (the processor
+or abstract class without stored fields. It has no columns, never appears as a component parameter (the processor
 rejects that), and is used in aspects (`@With(Enemy.class)`), through its store (`Store<Enemy>` parameters are legal:
 `enemies.add(commands, entity)`, `enemies.has(entity)`), with `world.add(entity, Enemy.class)` between ticks, and in
 templates. Adding or removing a tag moves the entity between tables like any component.

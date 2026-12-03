@@ -21,8 +21,9 @@ only restriction is that the component type is not `final`.
   - *Abstract accessor pairs* (`T x()` with `void x(T)`, in an interface or an abstract class) are implemented
     directly on the column arrays: a getter returns `column[row]`, a setter stores into it. Nothing is copied.
   - *Instance fields* (any visibility) are copied from the row into the instance before the call. After the call they
-    are written back (flyweight), compared bit by bit first where change tracking needs it. Non-private fields are
-    accessed directly. Private fields go through `static final` `VarHandle`s that the generated class obtains with
+    are written back (flyweight), compared bit by bit first where change tracking needs it. Fields the generated
+    code can reach are accessed directly; the others (private ones, and package-private or `protected` fields of a
+    supertype in another package) go through `static final` `VarHandle`s that the generated class obtains with
     `MethodHandles.privateLookupIn(C.class, lookup())`. That is legal without `opens` because the generated class is
     in the same module, and C2 reduces such handles to plain field access. A `final` instance field is a per-instance
     constant set by the constructor: it is not stored per entity.
@@ -50,24 +51,31 @@ You decide."). They are settled here; the vision states them.
 
 - **Tags.** A tag is a component with no stored member: a non-final class, abstract class or interface with no stored
   field and no accessor pair. Records are final, so empty records are not tags.
-- **Values of any shape.** `World.newValue(Class<C>)` returns a detached `$C$$Impl` attached to its own one-row
-  columns, the class the hot path uses, so call sites that see it stay monomorphic. `new C()` still works for concrete
-  classes, and so do the user's own implementations of an interface.
+- **Values of any shape.** `World.newValue(Class<C>)` (an allocation, for setup like `new`) returns a detached
+  `$C$$Impl` on its own one-row columns, the class the hot path uses, so call sites that see it stay monomorphic. `new
+  C()` still works for concrete classes, and so do the user's own implementations of an interface.
 - **Default values** are those of a new detached `$C$$Impl`: what the constructor produces, zeros for an interface.
 - **Generic `world.add(entity, value)`.** A `ClassValue` maps each runtime class to its nearest `@Component`
   supertype, computed once per class and allocation-free afterwards. A class that is two components at once is
   rejected with `IllegalArgumentException`. Typed stores never take this path.
-- **Hierarchy.** Supertypes that are not components are allowed, and their instance fields are stored too. A
-  component that extends or implements another component is a compile error, as are generic, inner, local and
-  anonymous component types, and a private field of a superclass in another module (unreachable without `opens`).
-- **One generated class per component.** `$C$$Impl` holds the column arrays, set by `attach(...)` once per table, and
-  the row, set by `row(int)` once per row: the shape the spike measured. Accessor setters are plain array stores.
-  Writing through a `@Read` parameter is unsupported and documented as such; accessor writes through it reach
-  storage. There is no read-only class: a second class would make call sites bimorphic, the cost W3 measured.
+- **Hierarchy.** Supertypes that are not components are allowed, and their instance fields are stored too; columns
+  follow declaration order, supertypes' members first, from the topmost, and two stored members with the same name
+  are a compile error. A component that extends or implements another component is a compile error, as are generic,
+  inner, local, anonymous, sealed and private component types, and a field of a supertype in another module
+  (unreachable without `opens`).
+- **One generated class per component.** `$C$$Impl` holds the column arrays, set by `$attach(table, firstColumn)` once
+  per table (it fetches its own columns, so no signature grows with the column count), and the row, set by `$row(int)`
+  once per row: the shape the spike measured. Every generated member's name starts with `$`, and a component's own
+  member named so is a compile error, so generated and user members never collide. Every instance starts on its own
+  one-row columns, created by its constructor before `super(...)` (flexible constructor bodies, Java 25), so setters a
+  component's constructor calls already work and set the defaults. Accessor setters are plain array stores. Writing
+  through a `@Read` parameter is unsupported and documented as such; accessor writes through it reach storage. There is
+  no read-only class: a second class would make call sites bimorphic, the cost W3 measured.
 - **Change detection for accessor writes.** In the stamping loop variant only, the loop reads the bits of the tracked
   accessor columns of the row before the call and compares them after it, as field write-back compares. Setters never
   stamp: the spike's separate stamping cursor lost W3 at 10k and 100k entities because it made call sites bimorphic.
-  The change-detection milestone's benchmarks measure this choice.
+  The change-detection milestone's benchmarks measure this choice. If the user method throws, a generated `catch`
+  in the stamping variant compares and stamps the current row and raises the table's latest stamp before rethrowing.
 - **`@EntityRef` and relationship targets.** `@EntityRef` goes on a `long` field or on the getter of a `long` accessor
   pair. A relation's target is a field: an accessor setter would bypass the relation index.
 - **Serialization** reads and writes columns, so private fields need nothing more. An accessor column is named after
@@ -81,8 +89,9 @@ You decide."). They are settled here; the vision states them.
   Those call sites stay monomorphic while one class reaches them, as with `World.newValue` values.
 - **A getter without a setter** (or a setter without a getter) is a compile error. `default` methods are concrete
   methods, not accessors.
-- **Private fields** are reached through `VarHandle`s obtained once in static initializers with `privateLookupIn`: class
-  initialization, not reflection on the hot path.
+- **Fields generated code cannot reach directly** (private ones, and package-private or `protected` fields of a
+  supertype in another package) go through `static final` `VarHandle`s obtained once in static initializers with
+  `privateLookupIn` and invoked with exact types: class initialization, not reflection on the hot path.
 - **Writes are immediate.** A throwing system leaves its accessor writes in place, as completed writes already stay.
   Reference setters store without comparing; reference fields still compare before write-back.
 - **Allocation rule** (the owner's choice at the spike gate): exact per-thread allocation counts over N ticks, as

@@ -21,6 +21,15 @@ public final class PositionBaseline implements Position {
         y = table.floats(first + 1);
     }
 
+    /// Fetches the columns of a table that is not an engine table: `CommandsBenchmark`'s hand-written storage.
+    ///
+    /// @param x the table's column of the abscissa
+    /// @param y the table's column of the ordinate
+    public void attach(float[] x, float[] y) {
+        this.x = x;
+        this.y = y;
+    }
+
     /// Places the cursor on a row.
     ///
     /// @param row the row

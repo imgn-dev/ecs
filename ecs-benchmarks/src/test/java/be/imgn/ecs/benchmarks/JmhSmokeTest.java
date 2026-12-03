@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
+import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
 import be.imgn.ecs.benchmarks.entityid.EntityIdBenchmark;
 import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
 import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
+import be.imgn.ecs.benchmarks.groupoverhead.EmptyCommandsBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
 import be.imgn.ecs.benchmarks.spike.ComponentModelSpike;
+import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.regex.Pattern;
@@ -38,6 +41,9 @@ class JmhSmokeTest {
                 EntityIdBenchmark.class,
                 GroupOverheadBenchmark.class,
                 WorldChurnBenchmark.class,
+                CommandsBenchmark.class,
+                StoreAccessBenchmark.class,
+                EmptyCommandsBenchmark.class,
                 EngineBuildBenchmark.class,
                 ComponentModelSpike.class);
     }

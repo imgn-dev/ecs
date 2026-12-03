@@ -2,11 +2,14 @@ package be.imgn.ecs.benchmarks.report;
 
 import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
+import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
 import be.imgn.ecs.benchmarks.entityid.EntityIdBenchmark;
 import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
 import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
+import be.imgn.ecs.benchmarks.groupoverhead.EmptyCommandsBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
+import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -16,13 +19,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
-/// The library benchmarks' report (milestone 1, *Library benchmarks*): every cell's gated ratios against their
-/// thresholds with the rerun rule applied, the ratios reported without a gate, `WorldChurnBenchmark`'s throughput
-/// and `EngineBuildBenchmark`'s times.
+/// The library benchmarks' report (milestone 1, *Library benchmarks*, and each later milestone's *Performance*):
+/// every cell's gated ratios against their thresholds with the rerun rule applied, the ratios reported without a
+/// gate, the scores of `CommandsBenchmark`, `EmptyCommandsBenchmark` and `WorldChurnBenchmark`, and
+/// `EngineBuildBenchmark`'s times.
 final class LibraryReport {
 
-    /// The benchmarks of the report, in report order.
-    static final List<Class<?>> BENCHMARKS = List.of(
+    /// The benchmarks of milestone 1's report, in report order.
+    static final List<Class<?>> MILESTONE_1 = List.of(
             IterationBenchmark.class,
             FragmentationBenchmark.class,
             FieldKindsBenchmark.class,
@@ -31,7 +35,21 @@ final class LibraryReport {
             WorldChurnBenchmark.class,
             EngineBuildBenchmark.class);
 
-    /// The gated ratios: each library method against the hand-written baseline of its shape.
+    /// The benchmarks of milestone 2's report, milestone 1's rerun among them, in report order.
+    static final List<Class<?>> MILESTONE_2 = List.of(
+            IterationBenchmark.class,
+            FragmentationBenchmark.class,
+            FieldKindsBenchmark.class,
+            EntityIdBenchmark.class,
+            StoreAccessBenchmark.class,
+            GroupOverheadBenchmark.class,
+            EmptyCommandsBenchmark.class,
+            CommandsBenchmark.class,
+            WorldChurnBenchmark.class,
+            EngineBuildBenchmark.class);
+
+    /// The gated ratios of a single-shape benchmark: each library method against the hand-written baseline of its
+    /// shape.
     static final List<Pair> GATED =
             List.of(new Pair("accessor", "accessorBaseline"), new Pair("field", "fieldBaseline"));
 
@@ -41,17 +59,28 @@ final class LibraryReport {
             new Pair("field", "idiomaticBaseline"),
             new Pair("accessor", "field"));
 
+    private static final Pair COMMANDS_GATED = new Pair("library", "shapeBaseline");
+    private static final Pair EMPTY_COMMANDS_GATED = new Pair("accessor (with)", "accessor (without)");
+    private static final Pair CHURN_GATED = new Pair("typed", "generic");
+
     private static final double LOOSE = 0.90;
     private static final double TIGHT = 0.95;
+    private static final double ONE_PERCENT_CHURN = 0.80;
+    private static final double TEN_PERCENT_CHURN = 0.60;
     private static final int SMALL_ITERATION = 10_000;
     private static final String NONE = "–";
 
+    private final int milestone;
     private final Map<Cell, Map<String, Measurement>> first;
     private final Map<Cell, Map<String, Measurement>> reruns;
     private final Machine machine;
 
     private LibraryReport(
-            Map<Cell, Map<String, Measurement>> first, Map<Cell, Map<String, Measurement>> reruns, Machine machine) {
+            int milestone,
+            Map<Cell, Map<String, Measurement>> first,
+            Map<Cell, Map<String, Measurement>> reruns,
+            Machine machine) {
+        this.milestone = milestone;
         this.first = first;
         this.reruns = reruns;
         this.machine = machine;
@@ -59,18 +88,22 @@ final class LibraryReport {
 
     /// Renders the report.
     ///
+    /// @param milestone the milestone whose report it is, which names it
     /// @param first the cells of the first run
     /// @param reruns the cells rerun by the rule (see [#toRerun(Map)]), which decide their gates
     /// @param machine the machine measured
     static String render(
-            Map<Cell, Map<String, Measurement>> first, Map<Cell, Map<String, Measurement>> reruns, Machine machine) {
-        return new LibraryReport(first, reruns, machine).markdown();
+            int milestone,
+            Map<Cell, Map<String, Measurement>> first,
+            Map<Cell, Map<String, Measurement>> reruns,
+            Machine machine) {
+        return new LibraryReport(milestone, first, reruns, machine).markdown();
     }
 
     /// The cells to rerun: those where a gated ratio misses its threshold by less than its error.
     static Set<Cell> toRerun(Map<Cell, Map<String, Measurement>> cells) {
         return cells.entrySet().stream()
-                .filter(cell -> GATED.stream().anyMatch(pair -> {
+                .filter(cell -> gated(cell.getKey()).stream().anyMatch(pair -> {
                     var ratio = pair.ratio(cell.getValue());
                     return ratio != null && outcome(ratio, threshold(cell.getKey())) == Outcome.WITHIN_ERROR;
                 }))
@@ -78,16 +111,40 @@ final class LibraryReport {
                 .collect(Collectors.toSet());
     }
 
-    /// The threshold of a cell's gated ratios (milestone 1, *Library benchmarks*).
+    /// The gated ratios of a cell: the shape ratios of a single-shape benchmark, `library` / `shapeBaseline` of
+    /// `CommandsBenchmark`, and the ratios milestone 2 states for `EmptyCommandsBenchmark` and
+    /// `WorldChurnBenchmark`.
+    static List<Pair> gated(Cell cell) {
+        if (is(cell, CommandsBenchmark.class)) {
+            return List.of(COMMANDS_GATED);
+        }
+        if (is(cell, EmptyCommandsBenchmark.class)) {
+            return List.of(EMPTY_COMMANDS_GATED);
+        }
+        if (is(cell, WorldChurnBenchmark.class)) {
+            return List.of(CHURN_GATED);
+        }
+        return GATED;
+    }
+
+    /// The threshold of a cell's gated ratios (milestone 1, *Library benchmarks*; milestone 2, *Performance*).
     static double threshold(Cell cell) {
-        if (cell.benchmark().equals(IterationBenchmark.class.getName())) {
+        if (is(cell, IterationBenchmark.class)) {
             return cell.entities() <= SMALL_ITERATION ? LOOSE : TIGHT;
         }
-        if (cell.benchmark().equals(FragmentationBenchmark.class.getName())
-                || cell.benchmark().equals(GroupOverheadBenchmark.class.getName())) {
+        if (is(cell, FragmentationBenchmark.class)
+                || is(cell, GroupOverheadBenchmark.class)
+                || is(cell, StoreAccessBenchmark.class)) {
             return LOOSE;
         }
+        if (is(cell, CommandsBenchmark.class)) {
+            return cell.workload().equals("TEN_PERCENT") ? TEN_PERCENT_CHURN : ONE_PERCENT_CHURN;
+        }
         return TIGHT;
+    }
+
+    private static boolean is(Cell cell, Class<?> benchmark) {
+        return cell.benchmark().equals(benchmark.getName());
     }
 
     /// Where a ratio stands against its threshold.
@@ -103,13 +160,15 @@ final class LibraryReport {
 
     private String markdown() {
         var out = new StringBuilder();
-        out.append("# Milestone 1: library benchmarks\n\n");
+        out.append("# Milestone ").append(milestone).append(": library benchmarks\n\n");
         out.append(machine.markdown());
         var rows = gatedRows();
         verdict(out, rows);
         gatedTable(out, rows);
         scoreTable(out);
         reportedTable(out);
+        commands(out);
+        emptyCommands(out);
         churn(out);
         build(out);
         method(out);
@@ -119,7 +178,7 @@ final class LibraryReport {
     private List<GatedRow> gatedRows() {
         var rows = new ArrayList<GatedRow>();
         for (var entry : sorted(first)) {
-            for (var pair : GATED) {
+            for (var pair : gated(entry.getKey())) {
                 var row = gatedRow(entry.getKey(), entry.getValue(), pair);
                 if (row != null) {
                     rows.add(row);
@@ -228,21 +287,82 @@ final class LibraryReport {
         out.append('\n');
     }
 
+    private void commands(StringBuilder out) {
+        if (!measured(CommandsBenchmark.class)) {
+            return;
+        }
+        out.append("## CommandsBenchmark (ticks/s, ± JMH's 99.9 % error; first run)\n\n")
+                .append("| Workload | Entities | library | shapeBaseline | idiomaticBaseline ")
+                .append("| library / idiomaticBaseline |\n|---|---:|---:|---:|---:|---:|\n");
+        for (var entry : sorted(first)) {
+            var cell = entry.getKey();
+            if (is(cell, CommandsBenchmark.class)) {
+                var measured = entry.getValue();
+                out.append(String.format(
+                        Locale.ROOT,
+                        "| %s | %s | %s | %s | %s | %s |%n",
+                        workload(cell),
+                        entities(cell),
+                        score(measured.get("library")),
+                        score(measured.get("shapeBaseline")),
+                        score(measured.get("idiomaticBaseline")),
+                        ratioText(new Pair("library", "idiomaticBaseline").ratio(measured))));
+            }
+        }
+        out.append('\n');
+    }
+
+    private void emptyCommands(StringBuilder out) {
+        if (!measured(EmptyCommandsBenchmark.class)) {
+            return;
+        }
+        out.append("## EmptyCommandsBenchmark (ticks/s, ± JMH's 99.9 % error; first run)\n\n")
+                .append("| Commands | Entities | accessor | accessorBaseline | idiomaticBaseline ")
+                .append("| accessor / accessorBaseline | accessor / idiomaticBaseline |\n")
+                .append("|---|---:|---:|---:|---:|---:|---:|\n");
+        for (var entry : sorted(first)) {
+            var cell = entry.getKey();
+            if (is(cell, EmptyCommandsBenchmark.class)) {
+                for (var commands : List.of("with", "without")) {
+                    var measured = entry.getValue();
+                    var accessor = "accessor (" + commands + ")";
+                    var accessorBaseline = "accessorBaseline (" + commands + ")";
+                    var idiomaticBaseline = "idiomaticBaseline (" + commands + ")";
+                    out.append(String.format(
+                            Locale.ROOT,
+                            "| %s | %s | %s | %s | %s | %s | %s |%n",
+                            commands,
+                            entities(cell),
+                            score(measured.get(accessor)),
+                            score(measured.get(accessorBaseline)),
+                            score(measured.get(idiomaticBaseline)),
+                            ratioText(new Pair(accessor, accessorBaseline).ratio(measured)),
+                            ratioText(new Pair(accessor, idiomaticBaseline).ratio(measured))));
+                }
+            }
+        }
+        out.append('\n');
+    }
+
     private void churn(StringBuilder out) {
         if (!measured(WorldChurnBenchmark.class)) {
             return;
         }
-        out.append("## WorldChurnBenchmark (operations/s; no ratio)\n\n")
-                .append("One operation destroys an entity, creates one and adds two components.\n\n")
-                .append("| Entities | generic |\n|---:|---:|\n");
+        out.append("## WorldChurnBenchmark (operations/s, ± JMH's 99.9 % error; first run)\n\n")
+                .append("One operation destroys an entity, creates one and adds two components and a tag: `generic` ")
+                .append("through `world.add`, `typed` through the world's stores.\n\n")
+                .append("| Entities | generic | typed | typed / generic |\n|---:|---:|---:|---:|\n");
         for (var entry : sorted(first)) {
             var cell = entry.getKey();
-            if (cell.benchmark().equals(WorldChurnBenchmark.class.getName())) {
+            if (is(cell, WorldChurnBenchmark.class)) {
+                var measured = entry.getValue();
                 out.append(String.format(
                         Locale.ROOT,
-                        "| %s | %s |%n",
+                        "| %s | %s | %s | %s |%n",
                         entities(cell),
-                        score(entry.getValue().get("generic"))));
+                        score(measured.get("generic")),
+                        score(measured.get("typed")),
+                        ratioText(CHURN_GATED.ratio(measured))));
             }
         }
         out.append('\n');
@@ -280,7 +400,9 @@ final class LibraryReport {
                 .append("- A ratio that misses its threshold by less than its error is rerun once (the cell's every ")
                 .append("method, in a new session), and the rerun decides.\n")
                 .append("- `idiomaticBaseline` indexes the accessor shape's columns directly; `accessor` / `field` ")
-                .append("compares the shapes.\n\n");
+                .append("compares the shapes.\n")
+                .append("- `EmptyCommandsBenchmark`'s `commands` parameter is part of its methods' names, so `with` ")
+                .append("and `without` form one cell: they run in the same session, and are rerun together.\n\n");
     }
 
     private static List<Map.Entry<Cell, Map<String, Measurement>>> sorted(Map<Cell, Map<String, Measurement>> cells) {
@@ -292,12 +414,12 @@ final class LibraryReport {
     }
 
     private static int order(String benchmark) {
-        for (var i = 0; i < BENCHMARKS.size(); i++) {
-            if (BENCHMARKS.get(i).getName().equals(benchmark)) {
+        for (var i = 0; i < MILESTONE_2.size(); i++) {
+            if (MILESTONE_2.get(i).getName().equals(benchmark)) {
                 return i;
             }
         }
-        return BENCHMARKS.size();
+        return MILESTONE_2.size();
     }
 
     private static String workload(Cell cell) {

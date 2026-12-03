@@ -4,6 +4,7 @@ import static be.imgn.ecs.benchmarks.Harness.DELTA;
 
 import be.imgn.ecs.Engine;
 import be.imgn.ecs.SystemGroup;
+import be.imgn.ecs.World;
 import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.benchmarks.Movers;
 import be.imgn.ecs.benchmarks.components.Marker0;
@@ -63,7 +64,15 @@ public class GroupOverheadBenchmark {
         var injector = Injector.create();
         this.injector = injector;
         var engine = injector.getInstance(Engine.class);
-        var world = engine.world();
+        populate(engine.world(), entities);
+        accessor = engine.systems(GroupOverheadAccessor.class);
+        var baselines = injector.getInstance(Baselines.class);
+        loops = baselines.loops();
+        idiomaticBaseline = baselines.idiomatic();
+    }
+
+    /// Creates the entities in one table, and the 15 empty tables: an entity is created in each, then destroyed.
+    static void populate(World world, int entities) {
         var movers = new Movers(world);
         for (var i = 0; i < entities; i++) {
             movers.accessor(i);
@@ -83,10 +92,6 @@ public class GroupOverheadBenchmark {
             }
             world.destroy(entity);
         }
-        accessor = engine.systems(GroupOverheadAccessor.class);
-        var baselines = injector.getInstance(Baselines.class);
-        loops = baselines.loops();
-        idiomaticBaseline = baselines.idiomatic();
     }
 
     /// Closes the injector.

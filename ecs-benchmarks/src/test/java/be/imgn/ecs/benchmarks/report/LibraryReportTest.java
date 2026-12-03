@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
+import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
 import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
 import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
+import be.imgn.ecs.benchmarks.groupoverhead.EmptyCommandsBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
 import be.imgn.ecs.benchmarks.report.LibraryReport.Outcome;
+import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +23,10 @@ class LibraryReportTest {
     private static final Cell ITERATION_10K = new Cell(IterationBenchmark.class.getName(), "", 10_000);
     private static final Cell ITERATION_100K = new Cell(IterationBenchmark.class.getName(), "", 100_000);
     private static final Cell MIXED = new Cell(FieldKindsBenchmark.class.getName(), "MIXED", 100_000);
+    private static final Cell COMMANDS_1 = new Cell(CommandsBenchmark.class.getName(), "ONE_PERCENT", 100_000);
+    private static final Cell COMMANDS_10 = new Cell(CommandsBenchmark.class.getName(), "TEN_PERCENT", 100_000);
+    private static final Cell EMPTY_COMMANDS = new Cell(EmptyCommandsBenchmark.class.getName(), "", 100);
+    private static final Cell CHURN = new Cell(WorldChurnBenchmark.class.getName(), "", 100_000);
 
     @Test
     void thresholdsFollowTheMilestone() {
@@ -56,7 +63,7 @@ class LibraryReportTest {
         var first = Map.of(ITERATION_100K, cell(94, 100, 100, 100), MIXED, cell(100, 100, 94, 100));
         var reruns = Map.of(ITERATION_100K, cell(96, 100, 100, 100), MIXED, cell(100, 100, 90, 100));
 
-        var report = LibraryReport.render(first, reruns, AARCH64);
+        var report = LibraryReport.render(1, first, reruns, AARCH64);
 
         assertThat(report)
                 .contains("- Gated ratios met: 3 of 4.")
@@ -73,6 +80,7 @@ class LibraryReportTest {
     @Test
     void ungatedBenchmarksAreReportedAsMeasured() {
         var report = LibraryReport.render(
+                1,
                 Map.of(
                         new Cell(WorldChurnBenchmark.class.getName(), "", 100_000),
                         Map.of("generic", new Measurement(2_000_000, 20_000, Double.NaN)),
@@ -87,6 +95,63 @@ class LibraryReportTest {
                 .contains("- Gated ratios met: 0 of 0.")
                 .contains("| 100,000 | 2,000,000.0 ± 20,000.0 |")
                 .contains("| buildEngine | 12.000 ± 1.000 |\n| createInjector | 40.000 ± 4.000 |");
+    }
+
+    @Test
+    void milestoneTwoThresholdsFollowTheMilestone() {
+        assertThat(LibraryReport.threshold(COMMANDS_1)).isEqualTo(0.80);
+        assertThat(LibraryReport.threshold(COMMANDS_10)).isEqualTo(0.60);
+        assertThat(LibraryReport.threshold(new Cell(StoreAccessBenchmark.class.getName(), "", 1_000_000)))
+                .isEqualTo(0.90);
+        assertThat(LibraryReport.threshold(EMPTY_COMMANDS)).isEqualTo(0.95);
+        assertThat(LibraryReport.threshold(CHURN)).isEqualTo(0.95);
+    }
+
+    @Test
+    void milestoneTwoGatesItsOwnRatios() {
+        var commands1 = Map.of(
+                "library", measurement(79), "shapeBaseline", measurement(100), "idiomaticBaseline", measurement(200));
+        var first = Map.of(
+                COMMANDS_1,
+                commands1,
+                COMMANDS_10,
+                Map.of(
+                        "library", measurement(61),
+                        "shapeBaseline", measurement(100),
+                        "idiomaticBaseline", measurement(200)),
+                EMPTY_COMMANDS,
+                Map.of(
+                        "accessor (with)", measurement(96),
+                        "accessorBaseline (with)", measurement(100),
+                        "idiomaticBaseline (with)", measurement(120),
+                        "accessor (without)", measurement(100),
+                        "accessorBaseline (without)", measurement(100),
+                        "idiomaticBaseline (without)", measurement(120)),
+                CHURN,
+                Map.of("generic", measurement(100), "typed", measurement(90)));
+
+        assertThat(LibraryReport.toRerun(first)).containsExactly(COMMANDS_1);
+
+        var report = LibraryReport.render(2, first, Map.of(COMMANDS_1, commands1), AARCH64);
+
+        assertThat(report)
+                .startsWith("# Milestone 2: library benchmarks")
+                .contains("- Gated ratios met: 2 of 4.")
+                .contains("| CommandsBenchmark | ONE_PERCENT | 100,000 | library / shapeBaseline | 0.7900 ± 0.0112 "
+                        + "| ≥ 0.80 | 0.7900 ± 0.0112 | **missed on rerun** |")
+                .contains("| CommandsBenchmark | TEN_PERCENT | 100,000 | library / shapeBaseline | 0.6100 ± 0.0086 "
+                        + "| ≥ 0.60 | – | met |")
+                .contains("| EmptyCommandsBenchmark | – | 100 | accessor (with) / accessor (without) | "
+                        + "0.9600 ± 0.0136 | ≥ 0.95 | – | met |")
+                .contains("| WorldChurnBenchmark | – | 100,000 | typed / generic | 0.9000 ± 0.0127 | ≥ 0.95 | – "
+                        + "| **missed** |")
+                .contains("| TEN_PERCENT | 100,000 | 61.0 ± 0.6 | 100.0 ± 1.0 | 200.0 ± 2.0 | 0.3050 ± 0.0043 |")
+                .contains("| with | 100 | 96.0 ± 1.0 | 100.0 ± 1.0 | 120.0 ± 1.2 | 0.9600 ± 0.0136 "
+                        + "| 0.8000 ± 0.0113 |")
+                .contains("| without | 100 | 100.0 ± 1.0 | 100.0 ± 1.0 | 120.0 ± 1.2 | 1.0000 ± 0.0141 "
+                        + "| 0.8333 ± 0.0118 |")
+                .contains("| 100,000 | 100.0 ± 1.0 | 90.0 ± 0.9 | 0.9000 ± 0.0127 |")
+                .doesNotContain("| EmptyCommandsBenchmark | – | 100 | accessor / accessorBaseline");
     }
 
     /// A cell's measurements, each with a 1 % error.

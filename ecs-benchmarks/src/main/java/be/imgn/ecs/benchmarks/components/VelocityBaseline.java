@@ -21,6 +21,15 @@ public final class VelocityBaseline implements Velocity {
         dy = table.floats(first + 1);
     }
 
+    /// Fetches the columns of a table that is not an engine table: `CommandsBenchmark`'s hand-written storage.
+    ///
+    /// @param dx the table's column of the abscissa per second
+    /// @param dy the table's column of the ordinate per second
+    public void attach(float[] dx, float[] dy) {
+        this.dx = dx;
+        this.dy = dy;
+    }
+
     /// Places the cursor on a row.
     ///
     /// @param row the row

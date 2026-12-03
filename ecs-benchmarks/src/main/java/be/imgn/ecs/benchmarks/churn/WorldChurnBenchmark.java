@@ -17,9 +17,10 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Warmup;
 
-/// Structural changes between ticks (milestone 1, `WorldChurnBenchmark`): over 100k entities, one operation
-/// destroys an entity, creates one and makes two `world.add` calls. No hand-written equivalent, so one method,
-/// `generic`, and no ratio: its throughput is reported.
+/// Structural changes between ticks (milestone 1, `WorldChurnBenchmark`, extended by milestone 2): over 100k
+/// entities, one operation destroys an entity, creates one, adds two components and a tag. `generic` makes the adds
+/// through `world.add`, the tag by its class; `typed` through the world's stores. No hand-written equivalent, so
+/// neither naming of the harness applies, and no shape is compared. Gate: `typed` / `generic` ≥ 0.95.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)
@@ -34,7 +35,7 @@ public class WorldChurnBenchmark {
     private int entities;
 
     private @Nullable Injector injector;
-    private Runnable churn = () -> {};
+    private @Nullable Churn churn;
 
     /// Creates the benchmark; called by JMH.
     public WorldChurnBenchmark() {}
@@ -60,9 +61,22 @@ public class WorldChurnBenchmark {
         }
     }
 
-    /// Destroys an entity, creates one and adds two components to it.
+    /// Destroys an entity, creates one and adds two components and a tag to it through the world.
     @Benchmark
     public void generic() {
-        churn.run();
+        churn().generic();
+    }
+
+    /// Destroys an entity, creates one and adds two components and a tag to it through the world's stores.
+    @Benchmark
+    public void typed() {
+        churn().typed();
+    }
+
+    private Churn churn() {
+        if (churn == null) {
+            throw new IllegalStateException("The benchmark is not set up");
+        }
+        return churn;
     }
 }

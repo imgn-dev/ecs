@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -20,29 +21,36 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
 /// Runs benchmarks through JMH's API and writes their report as Markdown.
 ///
 /// Usage: `BenchmarkReport <report> <output.md> [JMH options]`. The report is `spike` (the component-model spike,
-/// with `-prof gc`) or `milestone-1` (the library benchmarks, without a profiler, rerunning once every cell whose
-/// gated ratio misses its threshold by less than its error). The JMH options refine the run: `-p entities=100000`
-/// restricts a parameter, and benchmark patterns select a subset of the report's benchmarks.
+/// with `-prof gc`), `milestone-1` or `milestone-2` (that milestone's library benchmarks, milestone 2's with
+/// milestone 1's, without a profiler, rerunning once every cell whose gated ratio misses its threshold by less than
+/// its error). The JMH options refine the run: `-p entities=100000` restricts a parameter, and benchmark patterns
+/// select a subset of the report's benchmarks.
 public final class BenchmarkReport {
 
-    private static final String USAGE = "Usage: BenchmarkReport spike|milestone-1 <output.md> [JMH options]";
+    private static final String USAGE =
+            "Usage: BenchmarkReport spike|milestone-1|milestone-2 <output.md> [JMH options]";
 
     private BenchmarkReport() {}
 
     /// Runs the report named by the first argument.
     ///
-    /// @param args the report (`spike` or `milestone-1`), the Markdown file to write, then JMH options
+    /// @param args the report (`spike`, `milestone-1` or `milestone-2`), the Markdown file to write, then JMH
+    /// options
     /// @throws IllegalArgumentException if the arguments do not name a report and a file
     /// @throws CommandLineOptionException if the JMH options are invalid
     /// @throws RunnerException if JMH fails
     /// @throws IOException if the file cannot be written
     public static void main(String[] args) throws CommandLineOptionException, RunnerException, IOException {
-        if (args.length < 2 || !(args[0].equals("spike") || args[0].equals("milestone-1"))) {
+        if (args.length < 2 || !List.of("spike", "milestone-1", "milestone-2").contains(args[0])) {
             throw new IllegalArgumentException(USAGE);
         }
         var output = Path.of(args[1]).toAbsolutePath();
         var jmh = new CommandLineOptions(Arrays.copyOfRange(args, 2, args.length));
-        var report = args[0].equals("spike") ? spike(jmh) : milestone1(jmh);
+        var report = switch (args[0]) {
+            case "spike" -> spike(jmh);
+            case "milestone-1" -> library(1, LibraryReport.MILESTONE_1, jmh);
+            default -> library(2, LibraryReport.MILESTONE_2, jmh);
+        };
         Files.createDirectories(output.getParent());
         Files.writeString(output, report);
     }
@@ -56,10 +64,10 @@ public final class BenchmarkReport {
         return SpikeReport.render(new Runner(options).run(), Machine.current());
     }
 
-    private static String milestone1(Options jmh) throws RunnerException {
+    private static String library(int milestone, List<Class<?>> benchmarks, Options jmh) throws RunnerException {
         var options = new OptionsBuilder().parent(jmh);
         if (jmh.getIncludes().isEmpty()) {
-            options.include(LibraryReport.BENCHMARKS.stream()
+            options.include(benchmarks.stream()
                     .map(type -> "^" + Pattern.quote(type.getName()) + "\\.")
                     .collect(Collectors.joining("|")));
         }
@@ -68,7 +76,7 @@ public final class BenchmarkReport {
         for (var cell : LibraryReport.toRerun(first)) {
             reruns.putAll(Cell.of(new Runner(rerun(jmh, cell)).run()));
         }
-        return LibraryReport.render(first, reruns, Machine.current());
+        return LibraryReport.render(milestone, first, reruns, Machine.current());
     }
 
     /// The options running one cell again: its class's methods at its parameters only.

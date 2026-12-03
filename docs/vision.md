@@ -1,9 +1,10 @@
 # ecs — Vision
 
-`ecs` is an entity-component-system library for Java 25. Users write plain classes for components and annotated
-methods for systems. An annotation processor built on `gaia-processing` generates the storage access, the iteration
-loops and the wiring, and the [inject](https://github.com/imgn-dev/inject) framework assembles everything before the
-first `tick`. The developer experience is simple because the generator absorbs the complexity.
+`ecs` is an entity-component-system library for Java 25. Users write components as their own types (classes
+with fields, interfaces of accessors, or both) and systems as annotated methods. An annotation processor built on
+`gaia-processing` generates the storage access, the iteration loops and the wiring, and the
+[inject](https://github.com/imgn-dev/inject) framework assembles everything before the first `tick`. The developer
+experience is simple because the generator absorbs the complexity.
 
 This document fixes the goals, the system model, the architecture and the principles every milestone builds on.
 Design decisions are indexed in [DECISIONS.md](DECISIONS.md), each with its own record under `decisions/`.
@@ -13,8 +14,8 @@ Design decisions are indexed in [DECISIONS.md](DECISIONS.md), each with its own 
 1. **Runtime speed above everything once `tick` has run.** The hot path (anything reachable from a `tick` call)
    allocates nothing in steady state, uses no reflection and no boxing, has no per-entity virtual dispatch and no
    megamorphic call site that generated code can avoid, and iterates dense primitive arrays.
-2. **A simple developer experience.** A component is a class with fields. A system is a method whose parameters say
-   what it needs. A group of systems is ticked with one call.
+2. **A simple developer experience.** A component is a user type: a class with fields, an interface of accessors, or a
+   mix of both. A system is a method whose parameters say what it needs. A group of systems is ticked with one call.
 3. **The user owns the main loop.** The engine never assumes when, how often, or in which order groups are ticked, nor
    that the world is unchanged between ticks.
 4. **Ordinary dependency injection.** Classes that define systems are inject beans: they receive services and
@@ -34,8 +35,8 @@ Design decisions are indexed in [DECISIONS.md](DECISIONS.md), each with its own 
   it at all. See [no-preview-features](decisions/no-preview-features.md).
 - **Mutating the world from arbitrary threads.** The engine is driven by one thread (the loop thread); parallelism
   happens inside `tick`, under the engine's control.
-- **Records or immutable types as data components.** Constructing a record per entity per tick allocates; see
-  [flyweight-components](decisions/flyweight-components.md). Empty records are fine as tags.
+- **Final component types, records and enums included.** The processor generates a subclass of every component
+  ([component-shapes](decisions/component-shapes.md)), and a record constructed per entity per tick would allocate.
 - **Releases and versioning.** Out of scope for this document.
 
 ## 3. The system model
@@ -84,33 +85,64 @@ This restates the system model the project owner set out, and is the model the w
 
 ### 3.2 Elaborated
 
-**Components** are plain classes with mutable fields, marked `@Component` so that the processor generates their
-storage code in their own module ([component-marker](decisions/component-marker.md)):
+**Components** are whatever types the user writes, marked `@Component` so that the processor generates their storage
+code in their own module ([component-marker](decisions/component-marker.md),
+[component-shapes](decisions/component-shapes.md)). A component is a class or an interface; the only restriction is
+that it is not `final`, so records and enums are not components. Its stored members are its accessor pairs and its
+instance fields:
 
 ```java
 @Component
-public final class Position {
-    public float x;
-    public float y;
+public interface Position {        // accessors: the fastest shape
+    float x();
+    void x(float x);
+    float y();
+    void y(float y);
 }
 
 @Component
-public final class Velocity {
-    public float dx;
-    public float dy;
+public interface Velocity {
+    float dx();
+    void dx(float dx);
+    float dy();
+    void dy(float dy);
 }
 
 @Component
-public final class Enemy {}        // no fields: a tag
+public class Health {              // fields: a plain class
+    public int points = 100;
+    private int armor;             // any visibility
+
+    public void hit(int damage) { points -= Math.max(0, damage - armor); }
+}
 
 @Component
-public record Frozen() {}          // an empty record is a tag too
+public interface Enemy {}          // nothing stored: a tag
+
+@Component
+public abstract class Frozen {}     // a tag too
 ```
 
-Fields must be non-private and non-final, of a primitive, enum or reference type. Serialized components accept only
-primitives, `String`, enums and entity references (section 7.14). The class needs an accessible no-argument
-constructor, which also gives a new component its default values. Values are copied field by field everywhere
-(`world.add`, templates, commands), so reference fields are copied shallowly.
+The processor generates one subclass per component, `$C$$Impl`, and gives each member the fastest mechanism its
+shape allows:
+
+- **Accessor pairs** (`T x()` with `void x(T)`, abstract, in an interface or an abstract class) are implemented
+  directly on the storage columns: a getter returns `column[row]`, a setter stores into it. Nothing is copied.
+- **Instance fields** are copied from the row into the instance before a system call and written back after it (a
+  flyweight). A `final` instance field is a per-instance constant set by the constructor and is not stored.
+- **Concrete methods**, `default` methods included, are left as written; they read the fields and call the accessors
+  like any other code. Any other abstract method is a compile error.
+
+A class may mix fields and accessors. Stored members are of a primitive, enum or reference type; serialized components
+accept only primitives, `String`, enums and entity references (section 7.14). A component that extends or implements
+another component, or a generic, inner, local or anonymous component type, is a compile error.
+
+A component value is any instance of the type: `new Health()`, the user's own implementation of an interface, or
+`world.newValue(Position.class)`, which returns a detached `$C$$Impl` holding its own values. A new detached value
+holds the defaults: what the constructor produces, zeros for an interface's accessors. Values are copied member by
+member everywhere (`world.add`, templates, commands), so references are copied shallowly. The `@Component` Javadoc and
+the user documentation say, with the spike's numbers, that accessors avoid the per-call copy and let the JIT vectorize
+loops, so they are the faster choice in hot systems; fields stay fully supported.
 
 **Groups** are defined by annotations marked with the meta-annotation `@GroupingAnnotation`. The annotation is both
 the marker of a system method and the key of its group, following the `@ScopingAnnotation` / `@SubscribingAnnotation`
@@ -158,16 +190,16 @@ public final class Movement {
     // Per-entity system: runs once for every entity that has a Position and a Velocity.
     @Update
     void move(Position position, @Read Velocity velocity, @Delta float delta) {
-        position.x += velocity.dx * delta;
-        position.y += velocity.dy * delta;
+        position.x(position.x() + velocity.dx() * delta);
+        position.y(position.y() + velocity.dy() * delta);
     }
 
     // Per-entity system with a filter and the entity handle.
     @Update
     @Without(Frozen.class)
     void friction(Velocity velocity, @EntityId long entity) {
-        velocity.dx *= settings.friction();
-        velocity.dy *= settings.friction();
+        velocity.dx(velocity.dx() * settings.friction());
+        velocity.dy(velocity.dy() * settings.friction());
     }
 
     // A system that touches no entity: runs once per tick of its group.
@@ -235,7 +267,7 @@ for every primitive type, and `ObjectValue<T>` for references), so neither the p
 
 | Parameter | Receives |
 |---|---|
-| a `@Component` class `C` (not a tag) | the entity's `C`, as a reusable instance loaded from storage; written back after the call unless `@Read` |
+| a `@Component` type `C` (not a tag) | the entity's `C`, as a reusable `$C$$Impl` placed on its row: accessors read and write the columns; fields are loaded before the call and written back after it unless `@Read` |
 | `@Nullable C` (jspecify) | the entity's `C`, or `null` if it has none: an optional component |
 | `@Delta float` | the delta given to `tick(float)` (for an interval system, the interval) |
 | `@EntityId long` | the entity handle |
@@ -277,13 +309,13 @@ try (var injector = Injector.create()) {
     var paths = engine.system(Navigation.class, "rebuildPaths");   // SystemHandle<Navigation>, standalone
     Movement movement = move.bean();                          // the instance move runs on
 
-    var position = new Position();
-    var velocity = new Velocity();
+    var position = world.newValue(Position.class);   // a detached value of an interface component
+    var velocity = world.newValue(Velocity.class);
     for (int i = 0; i < 10_000; i++) {
-        position.x = i;
-        velocity.dx = 1;
+        position.x(i);
+        velocity.dx(1);
         long entity = world.create();
-        world.add(entity, position);    // copies the fields; the instance is not kept
+        world.add(entity, position);    // copies the members; the instance is not kept
         world.add(entity, velocity);
     }
 
@@ -351,29 +383,36 @@ the contribution is `$Movement$$Systems` and the system class of `move` is `$Mov
 Like inject's processor, it claims no annotation.
 
 - **Component descriptor** (`$Position$$Component`, public final, in the component's package, contributed with
-  `@IntoSet`): the field layout (one column per field, with its kind and whether it is an `@EntityRef`); public static
-  accessors over typed arrays the caller has already fetched, such as
-  `load(Position p, float[] x, float[] y, int row)` and `store(Position p, float[] x, float[] y, int row)`, which are
-  small enough to inline and let code in other packages reach package-private fields; the binary codec; the default
-  values (from a `new Position()`); and the factory of the typed store.
+  `@IntoSet`): the layout, published as a constant that later compilations read (one column per stored field and per
+  accessor pair, in declaration order, each with its member name, shape, type, kind and whether it is an
+  `@EntityRef`); the copy of a value into a row and out of it, through the component's own members, so any instance
+  of the type works; the binary codec; the default values (from a new detached `$Position$$Impl`); and the factories
+  of the typed store and of `$Position$$Impl`.
+- **Component implementation** (`$Position$$Impl`, public final, in the component's package): extends the class or
+  implements the interface. It holds the column arrays as fields, set by `attach(...)` once per table, and the row, set
+  by `row(int)` once per row. Accessor methods read and write `column[row]`; fields are copied by `load()` and
+  `store()`, through `static final` `VarHandle`s for private fields (obtained once, when the class initializes, with
+  `MethodHandles.privateLookupIn`, legal without `opens` because the generated class is in the same module). Being
+  in the component's package, it also lets generated code elsewhere reach package-private members. A detached
+  instance (`world.newValue`) is attached to its own one-row columns, so values and the hot path share one class.
 - **Typed store** (`$Position$$Store extends Store<Position>`, final): every operation (`read`, `write`, `has`, `add`
   and `remove` through `Commands`, cursor reads) implemented with direct static calls into the descriptor. A user call
   site such as `positions.read(entity, scratch)` always sees this one receiver class, so it is monomorphic
   ([typed-stores](decisions/typed-stores.md)). The engine creates one store instance per system (and per worker), each
   carrying the system's change stamp (section 7.7); they are all the same final class.
 - **System class**, one per system method (`$Movement$$move$$System extends GeneratedSystem`, final, in the host's
-  package): the iteration loop (section 4.3), the flyweights as final fields, and the declared access, aspect, group,
-  ordering constraints and flags as constants reported to the engine. Loop variants are bounded to two bodies: one
-  for tables without stamp columns, one that stamps. Inside a body, the presence of each `@Nullable` component and
-  whether each writable component is tracked are per-table locals, so the per-row branches on them are perfectly
-  predictable (and unswitched by C2 when it can); the variant count does not grow with the parameter count.
+  package): the iteration loop (section 4.3), one `$C$$Impl` per component parameter as a final field, and the declared
+  access, aspect, group, ordering constraints and flags as constants reported to the engine. Loop variants are bounded
+  to two bodies: one for tables without stamp columns, one that stamps. Inside a body, the presence of each `@Nullable`
+  component and whether each writable component is tracked are per-table locals, so the per-row branches on them are
+  perfectly predictable (and unswitched by C2 when it can); the variant count does not grow with the parameter count.
   - *`Commands`, `Store`, `Query`, `World` parameters*: instances handed to the constructor by the engine, passed
     straight through.
   - *Interval systems*: the accumulator check before the loop.
   - *Value parameters*: the slot (a `FloatValue`, say, a final class) handed to the constructor; its field is read
     once per run into a local. *Providers*: the returned value stored into the slot's field.
   - *`@Parallel` systems*: a `run(table, fromRow, toRow)` entry point; the engine creates one instance of the system
-    class per worker, each with its own flyweights, stores and command buffer.
+    class per worker, each with its own `$C$$Impl` instances, stores and command buffer.
 - **Observer class**, one per observer method: batch methods over the entities an event affects (section 7.8).
 - **Contribution** (`$Movement$$Systems`, public final, in the host's package): an `@Inject` constructor taking the
   host, `@IntoSet(SystemContribution.class)`, and a factory method that creates the host's system and observer
@@ -423,8 +462,8 @@ providers, so an application with no systems or no components still builds. Buil
 4. per group, orders the systems (explicit, phase and provider constraints), computes the access conflicts and builds
    the group's graph (section 7.11);
 5. if `EngineConfig` has a user-provided `ThreadFactory`, creates the worker threads with it (section 7.11); each worker
-   allocates its own per-worker system instances, flyweights and command buffers on its own thread, so they land in its
-   thread-local allocation buffer, away from other workers' (section 7.11).
+   allocates its own per-worker system instances, `$C$$Impl` instances and command buffers on its own thread, so they
+   land in its thread-local allocation buffer, away from other workers' (section 7.11).
 
 Nothing found during this step is looked up again on the hot path.
 
@@ -440,8 +479,8 @@ the system's matching tables, and for each table, its rows:
 // Generated for Movement.move(Position, @Read Velocity, @Delta float), stamp-free variant — simplified.
 public final class $Movement$$move$$System extends GeneratedSystem {
     private final Movement host;
-    private final Position position = new Position();     // flyweights, reused for every entity
-    private final Velocity velocity = new Velocity();
+    private final $Position$$Impl position = new $Position$$Impl();   // reused for every entity
+    private final $Velocity$$Impl velocity = new $Velocity$$Impl();
 
     @Override
     public void run(float delta) {
@@ -449,40 +488,43 @@ public final class $Movement$$move$$System extends GeneratedSystem {
             var table = tables[t];
             int n = table.size();
             if (n == 0) { continue; }                      // churn leaves empty tables: skip them first
-            var px = table.floats(positionX);              // column lookups once per table
-            var py = table.floats(positionY);
-            var vx = table.floats(velocityDx);
-            var vy = table.floats(velocityDy);
+            position.attach(table.floats(positionX), table.floats(positionY));   // column lookups once per table
+            velocity.attach(table.floats(velocityDx), table.floats(velocityDy));
             for (int row = 0; row < n; row++) {
-                $Position$$Component.load(position, px, py, row);
-                $Velocity$$Component.load(velocity, vx, vy, row);
+                position.row(row);
+                velocity.row(row);
                 host.move(position, velocity, delta);      // monomorphic; inlined unless the method is large
-                $Position$$Component.store(position, px, py, row);   // untracked: unconditional write-back
             }
         }
     }
 }
 ```
 
-Reference fields are compared before they are stored, tracked or not, so an unchanged reference costs no GC write
-barrier. In the stamping variant, the write-back of a tracked component compares bits (`Float.floatToRawIntBits`, so
-`NaN` and
-`-0.0f` count) and stamps the row when any field changed (section 7.7); each table also keeps its latest stamp per
-tracked component, never lower than any
-row stamp in it, so a `@Changed` system skips tables nothing touched since its last start. Row moves, spawns,
-snapshot loads, adds and `Store` writes raise it (`max`), the clamp covers it, and generated loops raise it once per
-table (once per chunk for `@Parallel`) from a local flag, never once per row. The flyweights are fields, so escape
-analysis
-cannot replace them with registers: each field costs a store and a load to a line that stays in L1, and the object
-stores keep C2 from vectorizing the loop. That is the price of plain classes
-([flyweight-components](decisions/flyweight-components.md), section 10).
+Position and Velocity are accessor interfaces, so nothing is copied: once `move` is inlined, `position.x()` is
+`px[row]` and C2 can keep the arrays in registers and vectorize the loop, as in a hand-written SoA loop. For a
+component with fields, the loop calls its `load()` before the call and its `store()` after it (the write-back,
+skipped for `@Read`); the instance is a field of the system, so escape analysis cannot replace its fields with
+registers: each field costs a store and a load to a line that stays in L1, and the object stores keep C2 from
+vectorizing the loop. That is the price of fields, which the documentation states with the spike's numbers
+([component-shapes](decisions/component-shapes.md), [milestone-1-spike](benchmarks/milestone-1-spike.md)).
+
+Reference fields are compared before they are written back, tracked or not, so an unchanged reference costs no GC
+write barrier; reference accessor setters store without comparing. In the stamping variant, a tracked component is
+compared bit by bit (`Float.floatToRawIntBits`, so `NaN` and `-0.0f` count) and the row stamped when any member
+changed (section 7.7): for fields at write-back, for accessors by reading the row's tracked columns before the call
+and comparing them after it, since setters never stamp (one implementation class per component keeps every call site
+monomorphic). Each table also keeps its latest stamp per tracked component, never lower than any row stamp in it, so a
+`@Changed` system skips tables nothing touched since its last start. Row moves, spawns, snapshot loads, adds and
+`Store` writes raise it (`max`), the clamp covers it, and generated loops raise it once per table (once per chunk for
+`@Parallel`) from a local flag, never once per row. A system must not write through a `@Read` parameter: fields of
+one are not written back, but accessor writes reach storage.
 
 **Failures.** If a system or observer throws, the tick stops starting systems; workers catch the `Throwable` into a
 preallocated slot and still arrive at the barrier, so nothing hangs. The command buffers recorded since the last flush
 are
-discarded (component values already written stay written, and anything an earlier `@Flush` applied stays applied; the
-structure is always consistent). If an observer throws during a flush (or between ticks), the rounds already applied
-stay applied and the rest of
+discarded (component values already written stay written, the throwing system's accessor writes included, and
+anything an earlier `@Flush` applied stays applied; the structure is always consistent). If an observer throws during
+a flush (or between ticks), the rounds already applied stay applied and the rest of
 the flush is discarded, the in-tick state is reset, and the first throwable is rethrown on the loop thread with
 the others
 suppressed. Calling `tick` from inside a tick (a system or observer ticking a group or a single system) throws
@@ -516,12 +558,12 @@ AssertJ. Users add `ecs` as a dependency and both `ecs-processor` and `inject-pr
 
 Chosen in [archetype-soa-storage](decisions/archetype-soa-storage.md).
 
-- **Archetype tables.** Entities with the same set of components share a table. A table has a `long[]` column of
-  entity handles and one **column** per field of each of its data components: a primitive array (`float[]`, `int[]`,
-  `long[]`, `double[]`, `boolean[]`, `byte[]`, `short[]`, `char[]`) for primitive fields, and a typed reference array
-  (`String[]`, `Sprite[]`) for reference fields. Tags have no column: they only distinguish tables. Tracked components
-  add two `int[]` stamp columns, changed and added (section 7.7). Rows are dense: removal swaps the last row in, and
-  the entity column says whose record to update.
+- **Archetype tables.** Entities with the same set of components share a table. A table has a `long[]` column of entity
+  handles and one **column** per stored member (field or accessor pair) of each of its data components: a primitive
+  array (`float[]`, `int[]`, `long[]`, `double[]`, `boolean[]`, `byte[]`, `short[]`, `char[]`) for primitive members,
+  and a typed reference array (`String[]`, `Sprite[]`) for reference members. Tags have no column: they only distinguish
+  tables. Tracked components add two `int[]` stamp columns, changed and added (section 7.7). Rows are dense: removal
+  swaps the last row in, and the entity column says whose record to update.
 - **Entity records.** An entity handle is a `long`: a 32-bit index and a 31-bit generation
   ([entity-handles](decisions/entity-handles.md)). Parallel `int[]` arrays indexed by the entity index hold the
   generation, the table id and the row. Generations use 31 bits, so a real handle never has bit 63 set (which marks
@@ -541,14 +583,12 @@ Chosen in [archetype-soa-storage](decisions/archetype-soa-storage.md).
   valid. In
   steady state (stable or recycled entity counts) no array is allocated.
 
-Why this layout: per-entity systems are the dominant cost of a game loop, and they read a few fields of a few
+Why this layout: per-entity systems are the dominant cost of a game loop, and they read a few members of a few
 components for every entity of a set. Archetype SoA tables turn that into linear scans of primitive arrays: the bytes
-fetched
-are the fields of the components the systems take, the hardware prefetcher sees sequential streams, and the JIT can
-hoist bounds
-checks. Sparse sets make structural changes cheaper but put an indirection in every multi-component iteration; arrays
-of component objects add a header and a pointer chase per component, and their locality depends on the garbage
-collector. Structural changes, which are rarer than iterations, pay instead.
+fetched are the members of the components the systems take, the hardware prefetcher sees sequential streams, and the JIT
+can hoist bounds checks. Sparse sets make structural changes cheaper but put an indirection in every multi-component
+iteration; arrays of component objects add a header and a pointer chase per component, and their locality depends on the
+garbage collector. Structural changes, which are rarer than iterations, pay instead.
 
 ## 7. Features
 
@@ -605,8 +645,9 @@ engine build. `engine.systems(Standalone.class)` and `engine.systems(PreUpdate.c
 
 ### 7.2 Cache-friendly component storage
 
-Section 6. Large components are copied whole into their flyweight even when a system reads one field, so the guidance
-is many small components rather than few large ones; the benchmarks track the cost per field.
+Section 6. An accessor component costs only the members a system touches. A component with fields is copied whole
+into its instance even when a system reads one field, so the guidance for fields is many small components rather than
+few large ones; the benchmarks track the cost per field.
 
 ### 7.3 Safe structural changes
 
@@ -614,21 +655,21 @@ The rule: while anything iterates, the world's structure is frozen, and structur
 ([deferred-commands](decisions/deferred-commands.md)).
 
 - **Recording.** `Commands` buffers (create, destroy, add, remove, spawn from a template, activate or deactivate a
-  system) are preallocated and laid out like tables: per component, one typed array per field, plus `int`/`long`
-  arrays for the operations. Adds copy values in through the typed store, with no dispatch:
+  system) are preallocated and laid out like tables: per component, one typed array per stored member, plus
+  `int`/`long` arrays for the operations. Adds copy values in through the typed store, with no dispatch:
   `positions.add(commands, entity, position)`, or `enemies.add(commands, entity)` for a tag. Adding a component the
   entity already has (at that point of the flush, or between ticks) overwrites its value in place, without a table
   move; adding a tag it already has does nothing.
 - **Applying.** The flush walks the operations in order; an add or spawn is a row move plus one `System.arraycopy`
-  per field column from the buffer's column, which needs no per-type code, so applying a buffer has no per-entity
+  per column from the buffer's column, which needs no per-type code, so applying a buffer has no per-entity
   dispatch.
 - **Provisional handles.** `commands.create()` returns a provisional handle: bit 63 set, then the buffer's id and a
   sequence number, so it is unique across the buffers of a flush and never equal to a real handle (real generations
   stay below 2^31). It can be used in
   any buffer of the same flush, including as a value: at the flush, provisional handles in `@EntityRef` columns of
-  recorded values (such as `childOf.parent = commands.create()`) are remapped to the real handles, created in buffer
-  order, so handles are deterministic even with workers. `Store` and `World` reject provisional handles (a one-bit
-  test); keeping one past the flush is invalid.
+  recorded values (such as `childOf.parent = commands.create()`, a field: section 7.10) are remapped to the real
+  handles, created in buffer order, so handles are deterministic even with workers. `Store` and `World` reject
+  provisional handles (a one-bit test); keeping one past the flush is invalid.
 - **During a tick.** Tables neither gain nor lose rows, so no iteration can be corrupted. Systems record into their
   own buffers (one per worker for `@Parallel` systems). Buffers are applied at the end of the tick (of the group, or a
   system's own tick), in system
@@ -640,8 +681,9 @@ The rule: while anything iterates, the world's structure is frozen, and structur
   applied when the last open cursor closes.
 - **Values.** Writing component values (`positions.write(entity, position)`) is not structural and is immediate; it
   counts as write access for scheduling. In a system, writing the current entity's component through a store while
-  the same component is a writable parameter is overwritten by the parameter's write-back; that is documented, and
-  the processor warns when a system has both a writable `C` parameter and a writable `Store<C>`.
+  the same component is a writable parameter is overwritten by the parameter's write-back if the component has
+  fields, and mixes with the parameter's accessor writes otherwise; that is documented, and the processor warns when a
+  system has both a writable `C` parameter and a writable `Store<C>`.
 
 ### 7.4 Aspect definitions for entity filtering
 
@@ -680,8 +722,13 @@ annotations on it, or between ticks with `world.query(Aspect.with(...).without(.
 
 ```java
 public final class Combat {
-    private final Position other = new Position();        // scratch instances of the host
+    private final Position other;                         // scratch values of the host
     private final Health health = new Health();
+
+    @Inject
+    public Combat(World world) {
+        other = world.newValue(Position.class);           // Position is an interface
+    }
 
     @Update
     @After(Movement.class)
@@ -743,9 +790,10 @@ query can carry the same annotations.
   than the start of every system that already ran.
 - **Seeing changes.** A system sees rows stamped after its previous start. On its first run, it sees every existing
   row as changed and added.
-- **Who stamps.** A flyweight write-back stamps `changed` when a field's bits differ. Stores stamp the value they
-  carry: the engine gives each system (and each worker) its own store instances, which carry the system's start
-  value, and `world.store(...)` returns stores that stamp the current value. Adds stamp `added` and `changed`.
+- **Who stamps.** A system's call stamps `changed` when a tracked member's bits differ: compared at write-back for
+  fields, before and after the call for accessors (section 4.3). Stores stamp the value they carry: the engine gives
+  each system (and each worker) its own store instances, which carry the system's start value, and
+  `world.store(...)` returns stores that stamp the current value. Adds stamp `added` and `changed`.
 - **Wrap-around.** Stamps are compared with wrap-around arithmetic. When the counter has advanced 2^30 steps since the
   last clamp, the next `tick` first clamps stamps and last-start values older than 2^29 steps (a pass over the stamp
   columns, once every 2^30 steps, allocation-free), so an old stamp never reads as new.
@@ -793,8 +841,8 @@ order, then dispatches the events of that round.
   the `@OnRemove` observers of each of
   its components, then `@OnDestroy`.
 - *Dispatch* is batched: one call to the observer's generated batch method per observer per round and event, which
-  loops over the recorded entities with flyweights and calls the user method directly; never one virtual call per
-  entity. Observers of one event run in host binary name order, then declaration order.
+  loops over the recorded entities with `$C$$Impl` instances and calls the user method directly; never one virtual
+  call per entity. Observers of one event run in host binary name order, then declaration order.
 - *Timing.* Between ticks, observers run before the `World` call returns. During a tick, they run at the flush.
   Their own structural changes go through `Commands` and are applied as further rounds of the same flush (between
   ticks, before the triggering `World` call returns), until none is left; a bound on the number of rounds fails fast
@@ -852,9 +900,9 @@ A relationship is a component marked `@Relation` whose one `@EntityRef` field ho
 ```java
 @Component
 @Relation(onTargetDestroyed = OnTargetDestroyed.DESTROY_SOURCE)
-public final class ChildOf {
+public class ChildOf {
     @EntityRef
-    public long parent;
+    public long parent;                 // a relation's target is a field
 }
 ```
 
@@ -874,9 +922,10 @@ void visit(long node, RelationStore<ChildOf> children) {
 }
 ```
 
-The target field is never written back from a flyweight or by `Store.write`: changing it would bypass the index, so
-re-targeting is structural (adding the relationship again, through `Commands` or `World`). `ChildOf` ships with `ecs`
-as the hierarchy relationship. An entity has at most one instance of a relationship component (no multi-target
+The target is a field, never written back after a system call nor by `Store.write`: changing it would bypass the
+index, so re-targeting is structural (adding the relationship again, through `Commands` or `World`). An accessor
+setter would write the column directly, so a relation's target cannot be an accessor. `ChildOf` ships with `ecs` as
+the hierarchy relationship. An entity has at most one instance of a relationship component (no multi-target
 pairs), which keeps relationships ordinary components in ordinary tables.
 
 ### 7.11 Parallelism
@@ -924,19 +973,19 @@ engine cannot see.
 **Inside a system.** A per-entity system annotated `@Parallel` has its matching rows split into chunks across the
 workers, in any group (opting a group in only concerns running different systems concurrently). The host method is
 then called concurrently, so the host must be thread-safe for that method; each worker uses its own instance of the
-generated system class, with its own flyweights, stores and command buffer. Chunks could touch the same other
-entities, so the processor rejects, on a `@Parallel` system, writable `Store` parameters and `@Read Store`
+generated system class, with its own `$C$$Impl` instances, stores and command buffer. Chunks could touch the same
+other entities, so the processor rejects, on a `@Parallel` system, writable `Store` parameters and `@Read Store`
 parameters of components the system writes; writes to other entities go through `Commands`. Chunk boundaries are
 fixed per tick and command buffers are merged in chunk order, so the result is deterministic.
 Without worker threads, a `@Parallel` system runs on the loop thread in one chunk.
 
-**False sharing.** Per-worker state is written for every entity, so it must not share cache lines between workers.
-Each worker allocates its system instances, flyweights and buffers itself, on its own thread, at engine build, so they
-come from separate thread-local allocation buffers; per-worker bookkeeping that the runtime owns (buffer cursors,
+**False sharing.** Per-worker state is written for every entity, so it must not share cache lines between workers. Each
+worker allocates its system instances, `$C$$Impl` instances and buffers itself, on its own thread, at engine build, so
+they come from separate thread-local allocation buffers; per-worker bookkeeping that the runtime owns (buffer cursors,
 barrier slots) is padded to 128 bytes. A copying collector may later move objects next to each other; the parallel
-scaling benchmark of the milestone that delivers parallelism detects that, and a remedy (re-allocating per-worker
-state after a full GC, or flyweights padded by generated subclasses of non-final components) is chosen there if
-needed. `@Contended` is not used: it requires `-XX:-RestrictContended` outside the JDK.
+scaling benchmark of the milestone that delivers parallelism detects that, and a remedy (re-allocating per-worker state
+after a full GC, or padding fields added to the generated `$C$$Impl` classes) is chosen there if needed. `@Contended` is
+not used: it requires `-XX:-RestrictContended` outside the JDK.
 
 **Workers.** Created at engine build by the user's `ThreadFactory`, and stopped by the engine's `@PreDestroy` (or
 `Engine.close()`); the loop thread takes part. They must be platform threads: spin-then-park hand-off and per-worker
@@ -956,7 +1005,7 @@ A `Template` is an immutable blueprint built at setup from component values, pos
 ```java
 var goblin = world.template()
         .with(position)                 // values copied in (references shallowly)
-        .with(new Health(30))
+        .with(new Health())             // points = 100, the class's default
         .tag(Enemy.class)
         .build();
 var archer = goblin.derive().with(new Bow(5)).build();
@@ -975,14 +1024,15 @@ method of an injected class; the calling system passes its stores, so the schedu
 ```java
 public final class Enemies {
     private final Template goblin;
-    private final Position position = new Position();   // reused for every spawn
+    private final Position position;                    // reused for every spawn
 
     @Inject
     public Enemies(World world) {
+        position = world.newValue(Position.class);
         var health = new Health();
         health.points = 30;
         goblin = world.template()
-                .with(new Position())        // a default, overwritten at each spawn
+                .with(world.newValue(Position.class))   // a default, overwritten at each spawn
                 .with(health)
                 .tag(Enemy.class)
                 .build();
@@ -991,8 +1041,8 @@ public final class Enemies {
     /** Spawns a goblin at (x, y). */
     public long goblin(Commands commands, Store<Position> positions, float x, float y) {
         long entity = commands.spawn(goblin);
-        position.x = x;
-        position.y = y;
+        position.x(x);
+        position.y(y);
         positions.add(commands, entity, position);   // the goblin already has a Position: overwritten in place
         return entity;
     }
@@ -1024,26 +1074,28 @@ each `set` would move the entity to another table ([templates](decisions/templat
 
 ### 7.13 Tag components
 
-A `@Component` class or record with no instance fields is a tag. It has no columns, never appears as a component
-parameter (the processor rejects that), and is used in aspects (`@With(Enemy.class)`), through its store
-(`Store<Enemy>` parameters are legal: `enemies.add(commands, entity)`, `enemies.has(entity)`), with
-`world.add(entity, Enemy.class)` between ticks, and in templates. Adding or removing a tag moves the entity between
-tables like any component.
+A `@Component` type with no stored member (no stored field, no accessor pair) is a tag: an empty interface, or a class
+or abstract class without instance fields. It has no columns, never appears as a component parameter (the processor
+rejects that), and is used in aspects (`@With(Enemy.class)`), through its store (`Store<Enemy>` parameters are legal:
+`enemies.add(commands, entity)`, `enemies.has(entity)`), with `world.add(entity, Enemy.class)` between ticks, and in
+templates. Adding or removing a tag moves the entity between tables like any component.
 
 ### 7.14 Serialization
 
-([serialization](decisions/serialization.md)) The processor generates a binary codec per component (one read or
-write per field, in declaration order), and the runtime writes and reads world snapshots: the component catalogue
-(stable names, field names and types), the entities with their generations, and the tables column by column.
+([serialization](decisions/serialization.md)) The processor generates a binary codec per component (one read or write
+per column, in declaration order), and the runtime writes and reads world snapshots: the component catalogue (stable
+names, member names and types; an accessor column is named after its accessor), the entities with their generations, and
+the tables column by column.
 
-- **Field types.** A serialized component's fields are primitives, `String`, enums (written by name) or `long`
-  entity references marked `@EntityRef`. Any other reference type must be `transient`, or the component marked
+- **Member types.** A serialized component's stored members are primitives, `String`, enums (written by name) or `long`
+  entity references marked `@EntityRef` (on the field, or on an accessor pair's getter). Any other reference member must
+  be a `transient` field (accessor columns are always serialized), or the component marked
   `@Component(serialized = false)`; otherwise the processor reports an error. User codecs for other types are not
   provided.
-- **Evolution.** On load, fields are matched by name: a field missing from the snapshot gets the component's default,
-  a field missing from the class is skipped, and a field whose type changed is an error unless it is a widening
+- **Evolution.** On load, members are matched by name: a member missing from the snapshot gets the component's default,
+  a member missing from the type is skipped, and a member whose type changed is an error unless it is a widening
   primitive conversion.
-- **Entities.** `@EntityRef` fields are remapped on load into a non-empty world.
+- **Entities.** `@EntityRef` members are remapped on load into a non-empty world.
 - **I/O.** Serialization is not on the hot path; it streams through `java.io.DataOutput`/`DataInput`.
 
 ### 7.15 Parallelism inside a system and between independent systems
@@ -1052,11 +1104,11 @@ Section 7.11.
 
 ### 7.16 Low allocation and low garbage pressure
 
-Covered by construction: flyweights instead of per-entity objects, preallocated columnar command buffers with values
-copied in, growable arrays that keep their capacity, reusable cursors and handles, batched observers with
-preallocated side buffers, intrusive relationship lists, preallocated worker coordination, no lambdas or iterators on
-the hot path, and no boxing (generated code is specialized per component field type). Every milestone's benchmarks
-assert zero allocation per tick in steady state (section 8).
+Covered by construction: one reusable `$C$$Impl` per component parameter instead of per-entity objects, preallocated
+columnar command buffers with values copied in, growable arrays that keep their capacity, reusable cursors and handles,
+batched observers with preallocated side buffers, intrusive relationship lists, preallocated worker coordination, no
+lambdas or iterators on the hot path, and no boxing (generated code is specialized per stored member type). Every
+milestone's benchmarks assert zero allocation per tick in steady state (section 8).
 
 ### 7.17 Dependency injection through inject
 
@@ -1070,14 +1122,15 @@ See [inject-wiring](decisions/inject-wiring.md).
 
 - **Separate compilation.** Components, systems and groups can live in different Maven modules and JPMS modules: each
   module is processed on its own, its descriptors and contributions are found by inject at runtime, and component ids
-  are assigned when the `World` is built, never at compile time. Each descriptor exposes a hash of its field layout,
-  and each generated system and observer class carries the hashes it was compiled against; building the engine fails
-  with a clear message
-  when a component module was recompiled with a different layout but its users were not.
+  are assigned when the `World` is built, never at compile time. Each descriptor exposes a hash of its layout (per
+  column, its member name, shape, type, kind and `@EntityRef`), and each generated system and observer class carries the
+  hashes it was compiled against; building the engine fails with a clear message when a component module was recompiled
+  with a different layout but its users were not.
 - **Several engines.** One injector holds one engine (they are singletons). A process that needs several worlds (rooms
   of a server, a client and a server in one JVM) creates one injector per engine; `ecs-testing` does the same per
   test.
-- **Module path.** No reflection and no opened packages; generated providers are registered with inject's
+- **Module path.** No runtime reflection and no opened packages (the `VarHandle`s for private fields are obtained by the
+  generated class in its own module, at class initialization); generated providers are registered with inject's
   `register-factories` Maven goal or by hand.
 - **Composing an engine.** A feature (a set of hosts, say networking or debug overlays) is included by putting its
   module on the path and excluded with inject conditions on its hosts, which the generated contributions inherit, or
@@ -1121,24 +1174,30 @@ declaration, a provider and a consumer.
 
 ## 8. Performance principles
 
-1. **No allocation in steady state** on anything reachable from `tick`: verified twice, by JMH's GC profiler
-   (`gc.alloc.rate.norm` < 0.01 B/op per tick, after warm-up, with entity churn where the benchmark has it), and by an
-   exact test in `ecs-tests` that reads the allocated bytes of the loop thread and of every worker over N ticks and
-   expects zero. The same holds for `World`, `Store` and `world.commands()` operations between ticks: loop code that
-   creates and destroys entities every frame allocates nothing in steady state, and should use typed stores rather
-   than the generic `world.add(entity, value)`, which looks the component up by class.
-2. **No reflection, boxing or lambdas on the hot path**; generated code is specialized per type.
+1. **No allocation in steady state** on anything reachable from `tick`: verified exactly, by reading the allocated bytes
+   of the loop thread and of every worker over N ticks after warm-up (with entity churn where the benchmark has it) and
+   expecting zero, in `ecs-tests` and in an allocation test per benchmark workload. JMH's GC profiler counts every
+   thread, its own included, so it cannot apply this rule ([milestone-1-spike](benchmarks/milestone-1-spike.md)). The
+   same holds for `World`, `Store` and `world.commands()` operations between ticks: loop code that creates and destroys
+   entities every frame allocates nothing in steady state, and should use typed stores rather than the generic
+   `world.add(entity, value)`, which looks the component up by class (through a `ClassValue` that maps each runtime
+   class, a user subclass or implementation included, to its component type once; a class that is two components at once
+   is rejected).
+2. **No reflection, boxing or lambdas on the hot path**; generated code is specialized per type. A private field's
+   `VarHandle` is a `static final` constant of the generated class, which C2 reduces to a plain field access.
 3. **No per-entity virtual dispatch.** One virtual call per system per tick (scheduler → generated system) and per
    observer per round; one monomorphic call per entity (generated loop → user method), usually inlined; typed stores
    keep user call sites monomorphic; command buffers are applied with type-agnostic array copies.
 4. **Loop-invariant decisions outside the loop.** Column lookups once per table; at most two loop bodies per system,
    chosen per table; per-table flags as locals, never relying on the JIT trusting instance `final` fields.
-5. **Two baselines per benchmark** ([benchmark-criteria](decisions/benchmark-criteria.md)): an idiomatic hand-written
-   SoA loop over the same arrays (which C2 may vectorize), and a hand-written loop with the same flyweight structure.
-   Acceptance ratios are set against the flyweight baseline, which isolates what the library adds; the ratio to the
-   idiomatic loop is reported as the cost of plain classes, separately for vectorizing and non-vectorizing hardware
-   when they differ. Parallel features add a scaling benchmark (speed-up per worker count). Absolute numbers are
-   reported at every code review with the JVM, CPU and core count.
+5. **Baselines per benchmark** ([benchmark-criteria](decisions/benchmark-criteria.md)): an idiomatic hand-written SoA
+   loop over the same arrays (which C2 may vectorize), and, per component shape the benchmark uses, a hand-written loop
+   with the structure the generated code has for that shape (accessors over attached columns, or fields loaded and
+   written back). Acceptance ratios are set against the baseline of the same shape, which isolates what the library
+   adds; the ratio to the idiomatic loop is reported, and so is the accessor shape against the field shape, so the
+   guidance on shapes stays backed by numbers, separately for vectorizing and non-vectorizing hardware when they differ.
+   Parallel features add a scaling benchmark (speed-up per worker count). Absolute numbers are reported at every code
+   review with the JVM, CPU and core count.
 6. **Setup may be slow.** Engine build, wiring, table creation, first transitions and query creation may allocate and
    compute; the first ticks warm caches.
 7. **No preview or incubator features** (section 2).
@@ -1157,8 +1216,8 @@ Published versions used: parent `2026-12-01`, gaia `0.2.0`, inject `0.2.0` (late
   `EngineConfig`), `@Singleton`, `@ExposeAs`, `@PreDestroy`, conditions, `Injector.builder()` overrides, and
   inject-processor processing the sources ecs-processor generates in a later round.
 
-**Prerequisites.** None known. Milestone documents record any they discover, with the missing feature, the reason,
-the proposed API and the workaround. Optional later improvement, not needed: serialization could use gaia's byte readers and
+**Prerequisites.** None known. Milestone documents record any they discover, with the missing feature, the reason, the
+proposed API and the workaround. Optional later improvement, not needed: serialization could use gaia's byte readers and
 writers (`ByteReader`, `ByteWriter`, released in 0.2.0) instead of `java.io.DataInput`/`DataOutput`.
 
 No structural blocker is known. Milestone 1's end-to-end test verifies the inject behaviours the design relies on:
@@ -1169,19 +1228,15 @@ and `@Default` empty set providers next to `@IntoSet` contributions.
 
 Choices that shape everything and are cheap to change only now:
 
-1. **Component model: flyweights or accessor interfaces** ([flyweight-components](decisions/flyweight-components.md)).
-   Plain mutable classes are stored as primitive columns and copied into a reusable instance around each call. The
-   flyweights are fields, so escape analysis cannot dissolve them: every field of every parameter is a store and a load
-   in L1, read or not, and the object stores prevent C2 from vectorizing the loop, while an idiomatic hand-written SoA
-   loop may vectorize. The gap is therefore larger on wide-SIMD hardware. The alternative is components declared as
-   interfaces of accessors (`float x(); void x(float)`) implemented by generated cursors over the columns: no copies and
-   a chance of vectorization after inlining, but no longer plain classes. A flyweight is only valid during the call: a
-   system that stores a component instance sees it overwritten. **Owner's decision: the more performant model.** It is
-   chosen by measurement at the start of Milestone 1, before any code generation: a JMH spike compares hand-written
-   loops in the exact shape each model would generate (small components whose fields are all used, a wide component of
-   which one field is read, writes with change tracking), against both baselines and with the allocation checks. The
-   faster model is adopted, the vision and the decision records are updated, and the remaining milestones follow it;
-   this document is written with flyweights until then.
+1. **Component model: decided by measurement and by the owner.** The spike at the start of Milestone 1 measured accessor
+   components 1.9 to 3.3 times faster than flyweights on aarch64 in the common case
+   ([milestone-1-spike](benchmarks/milestone-1-spike.md)); x86-64 is unmeasured. **Owner's decision:** components are
+   whatever the user wants (fields, accessors, or both), the documentation guides users towards accessors without
+   forcing them, and the only restriction is that a component is not `final`
+   ([component-shapes](decisions/component-shapes.md), amending
+   [flyweight-components](decisions/flyweight-components.md)). Fields keep the flyweight mechanism and its costs: every
+   field of every parameter is a store and a load in L1, read or not, the object stores prevent C2 from vectorizing the
+   loop, and an instance is only valid during the call (a system that keeps one sees it overwritten).
 2. **Decided by the owner:** the delta and the entity handle are annotated parameters, `@Delta float` and
    `@EntityId long` ([parameter-annotations](decisions/parameter-annotations.md)), and the delta stays a `tick`
    argument. Also decided: one handle type per system from the engine, typed by its host, with `bean()`, an optional
@@ -1211,13 +1266,13 @@ Choices that shape everything and are cheap to change only now:
      parent's flags, Error Prone and NullAway. gaia's `StepProcessor` claims no annotation, so inject-processor and
      ecs-processor leave `@Inject`, `@Component` and the rest unclaimed, and javac's `processing` lint is fatal under
      `-Werror`.
-   - *Visibility, an override.* Component fields are public and mutable by design, which Checkstyle's
-     `VisibilityModifier` rejects (test sources included). For `ChildOf` in `ecs`, the parent's documented hook
-     suffices and is not an override: `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`. For component
-     classes in the test sources of `ecs`, `ecs-tests` and `ecs-benchmarks`, whose fields carry no annotation, the plan
-     is a module-level suppressions file that restates the parent's entries and adds `VisibilityModifier` for
-     component source files only (by path pattern), as performance-driven code (the flyweight model). It is needed
-     only if the flyweight model wins point 1.
+   - *Visibility, an override.* Component fields may have any visibility, but public mutable fields are the plain-class
+     shape of the owner's brief, which Checkstyle's `VisibilityModifier` rejects (test sources included). For
+     `ChildOf` in `ecs`, the parent's documented hook suffices and is not an override:
+     `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef`. For component classes with public fields in the
+     test sources of `ecs`, `ecs-tests` and `ecs-benchmarks`, which test the field shape, a module-level suppressions
+     file restates the parent's entries and adds `VisibilityModifier` for component source files only (by path
+     pattern).
    - *Generated code.* Everything ecs-processor generates compiles without warnings under the parent's
      `-Xlint:all -Werror` (no raw or unchecked casts); `ecs-tests` compiles user code with those flags.
    - *Benchmarks.* The parent already excludes generated sources from Error Prone; any further exclusion JMH needs

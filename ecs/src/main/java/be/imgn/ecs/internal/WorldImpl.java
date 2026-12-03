@@ -223,10 +223,20 @@ public final class WorldImpl implements World {
 
     /// Creates an entity in the empty table.
     long createEntity() {
+        return createEntity(tables.root());
+    }
+
+    /// Creates an entity in a table; the cells of its row are left for the caller to fill.
+    long createEntity(Table table) {
         var entity = records.allocate();
-        var root = tables.root();
-        records.place(EntityRecords.index(entity), root.id(), root.append(entity));
+        records.place(EntityRecords.index(entity), table.id(), table.append(entity));
         return entity;
+    }
+
+    /// Moves a live entity's row from its table to another; the cells of components the source lacks are left for
+    /// the caller to fill.
+    void moveEntity(long entity, Table source, Table target) {
+        move(EntityRecords.index(entity), source, target);
     }
 
     /// Destroys a live entity.

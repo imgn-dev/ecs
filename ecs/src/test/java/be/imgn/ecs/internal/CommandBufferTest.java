@@ -16,6 +16,7 @@ import be.imgn.ecs.components.Health;
 import be.imgn.ecs.components.HealthStore;
 import be.imgn.ecs.components.Position;
 import be.imgn.ecs.components.PositionStore;
+import be.imgn.ecs.components.Velocity;
 import org.junit.jupiter.api.Test;
 
 /// Buffers recorded and applied directly, outside ticks: the recording flag is set by hand.
@@ -45,6 +46,17 @@ class CommandBufferTest {
 
     private FrozenStore frozen(CommandBuffer owner) {
         return new FrozenStore(world.support(), id(world, Frozen.class), false, owner.commands());
+    }
+
+    private Velocity velocity(float dx) {
+        var velocity = world.newValue(Velocity.class);
+        velocity.dx(dx);
+        return velocity;
+    }
+
+    private float dx(long entity) {
+        var table = world.tableOf(entity);
+        return table.floats(table.column(id(world, Velocity.class)))[world.rowOf(entity)];
     }
 
     @Test
@@ -265,6 +277,181 @@ class CommandBufferTest {
 
         assertThat(world.isAlive(entity)).isFalse();
         assertThat(world.entityCount()).isZero();
+    }
+
+    @Test
+    void aCreationAndTheRunAfterItGoStraightToTheFinalTable() {
+        var buffer = buffer();
+        var handle = buffer.commands().create();
+        positions(buffer).add(buffer.commands(), handle, position(world, 1, 2));
+        healths(buffer).add(buffer.commands(), handle, health(5, 3, "run"));
+        frozen(buffer).add(buffer.commands(), handle);
+
+        flush(buffer);
+
+        var tables = world.tables();
+        assertThat(tables.count()).isEqualTo(4);
+        assertThat(tables.get(1).contains(id(world, Position.class))).isTrue();
+        assertThat(tables.get(2).contains(id(world, Health.class))).isTrue();
+        assertThat(tables.get(3).contains(id(world, Frozen.class))).isTrue();
+        for (var id = 0; id < 3; id++) {
+            assertThat(tables.get(id).size()).isZero();
+            assertThat(tables.get(id).capacity()).isEqualTo(16);
+        }
+        var table = tables.get(3);
+        assertThat(table.size()).isEqualTo(1);
+        var entity = table.entities()[0];
+        assertThat(world.tableOf(entity)).isSameAs(table);
+        assertThat(x(world, entity)).isEqualTo(1f);
+        assertThat(y(world, entity)).isEqualTo(2f);
+        assertThat(points(world, entity)).isEqualTo(5);
+        assertThat(described(world, entity)).isEqualTo("run:3");
+    }
+
+    @Test
+    void aCreationWithARunThenItsDestructionLeavesNothing() {
+        var buffer = buffer();
+        var handle = buffer.commands().create();
+        positions(buffer).add(buffer.commands(), handle, position(world, 1, 1));
+        healths(buffer).add(buffer.commands(), handle);
+        frozen(buffer).add(buffer.commands(), handle);
+        buffer.commands().destroy(handle);
+
+        flush(buffer);
+
+        assertThat(world.entityCount()).isZero();
+        for (var id = 0; id < world.tables().count(); id++) {
+            assertThat(world.tables().get(id).size()).isZero();
+        }
+    }
+
+    @Test
+    void anAddThenARemoveOfOneComponentInARunCancelUnlessAddedAgain() {
+        var buffer = buffer();
+        var positions = positions(buffer);
+        var removed = buffer.commands().create();
+        positions.add(buffer.commands(), removed, position(world, 1, 1));
+        healths(buffer).add(buffer.commands(), removed, health(4, 0, ""));
+        positions.remove(buffer.commands(), removed);
+        var readded = buffer.commands().create();
+        positions.add(buffer.commands(), readded, position(world, 1, 1));
+        positions.remove(buffer.commands(), readded);
+        positions.add(buffer.commands(), readded, position(world, 2, 3));
+
+        flush(buffer);
+
+        var tables = world.tables();
+        var positionOnly = tables.get(tables.root().addTarget(id(world, Position.class)));
+        var both = tables.get(positionOnly.addTarget(id(world, Health.class)));
+        var healthOnly = tables.get(both.removeTarget(id(world, Position.class)));
+        assertThat(both.size()).isZero();
+        assertThat(healthOnly.size()).isEqualTo(1);
+        var first = healthOnly.entities()[0];
+        assertThat(world.has(first, Position.class)).isFalse();
+        assertThat(points(world, first)).isEqualTo(4);
+        assertThat(positionOnly.size()).isEqualTo(1);
+        var second = positionOnly.entities()[0];
+        assertThat(x(world, second)).isEqualTo(2f);
+        assertThat(y(world, second)).isEqualTo(3f);
+    }
+
+    @Test
+    void aRunOfALiveEntityMovesItOnceAndKeepsItsOtherValues() {
+        var entity = world.create();
+        world.add(entity, position(world, 1, 2));
+        world.add(entity, velocity(7));
+        var other = world.create();
+        world.add(other, position(world, 5, 6));
+        world.add(other, velocity(8));
+        var source = world.tableOf(entity);
+        var buffer = buffer();
+
+        healths(buffer).add(buffer.commands(), entity, health(5, 0, ""));
+        positions(buffer).remove(buffer.commands(), entity);
+        frozen(buffer).add(buffer.commands(), entity);
+        flush(buffer);
+
+        assertThat(world.has(entity, Position.class)).isFalse();
+        assertThat(world.has(entity, Frozen.class)).isTrue();
+        assertThat(points(world, entity)).isEqualTo(5);
+        assertThat(dx(entity)).isEqualTo(7f);
+        assertThat(world.tableOf(entity).size()).isEqualTo(1);
+        assertThat(source.size()).isEqualTo(1);
+        assertThat(world.rowOf(other)).isZero();
+        assertThat(x(world, other)).isEqualTo(5f);
+    }
+
+    @Test
+    void aRunBackToTheEntitysTableMovesItsRowAsOneByOne() {
+        var entity = world.create();
+        world.add(entity, position(world, 1, 2));
+        var other = world.create();
+        world.add(other, position(world, 3, 4));
+        var buffer = buffer();
+
+        positions(buffer).remove(buffer.commands(), entity);
+        positions(buffer).add(buffer.commands(), entity, position(world, 9, 9));
+        flush(buffer);
+
+        assertThat(world.tableOf(entity)).isSameAs(world.tableOf(other));
+        assertThat(world.rowOf(other)).isZero();
+        assertThat(world.rowOf(entity)).isEqualTo(1);
+        assertThat(x(world, entity)).isEqualTo(9f);
+        assertThat(x(world, other)).isEqualTo(3f);
+    }
+
+    @Test
+    void operationsInterleavedBetweenEntitiesApplyInRecordOrder() {
+        var buffer = buffer();
+        var positions = positions(buffer);
+        var first = buffer.commands().create();
+        var second = buffer.commands().create();
+        positions.add(buffer.commands(), first, position(world, 1, 0));
+        positions.add(buffer.commands(), second, position(world, 2, 0));
+        healths(buffer).add(buffer.commands(), first, health(3, 0, ""));
+
+        flush(buffer);
+
+        var positionOnly = world.tables().get(world.tables().root().addTarget(id(world, Position.class)));
+        assertThat(positionOnly.size()).isEqualTo(1);
+        var b = positionOnly.entities()[0];
+        assertThat(x(world, b)).isEqualTo(2f);
+        var both = world.tables().get(positionOnly.addTarget(id(world, Health.class)));
+        assertThat(both.size()).isEqualTo(1);
+        var a = both.entities()[0];
+        assertThat(x(world, a)).isEqualTo(1f);
+        assertThat(points(world, a)).isEqualTo(3);
+        assertThat(EntityRecords.index(a)).isLessThan(EntityRecords.index(b));
+    }
+
+    @Test
+    void aProvisionalOperandFailingAfterARunLeavesTheRunAppliedAndNothingAfter() {
+        var creator = buffer();
+        var user = buffer();
+        var late = creator.commands().create();
+        var entity = world.create();
+        var early = user.commands().create();
+        positions(user).add(user.commands(), early, position(world, 1, 0));
+        healths(user).add(user.commands(), entity, health(2, 0, ""));
+        positions(user).add(user.commands(), late, position(world, 3, 0));
+        positions(user).add(user.commands(), entity, position(world, 4, 0));
+        world.flusher().reversed(true);
+        try {
+            assertThatThrownBy(() -> flush(creator, user))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("before the buffer that created it is applied");
+        } finally {
+            world.flusher().reversed(false);
+            user.discard();
+            creator.discard();
+        }
+
+        assertThat(world.entityCount()).isEqualTo(2);
+        var positionOnly = world.tables().get(world.tables().root().addTarget(id(world, Position.class)));
+        assertThat(positionOnly.size()).isEqualTo(1);
+        assertThat(x(world, positionOnly.entities()[0])).isEqualTo(1f);
+        assertThat(points(world, entity)).isEqualTo(2);
+        assertThat(world.has(entity, Position.class)).isFalse();
     }
 
     @Test

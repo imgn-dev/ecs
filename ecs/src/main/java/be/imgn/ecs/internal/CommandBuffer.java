@@ -138,30 +138,94 @@ public final class CommandBuffer {
 
     /// Applies the operations to the world, in record order; an operation on an entity no longer alive is skipped.
     ///
+    /// A run of adds and removes on one operand, and a creation with the run that follows it on the new entity, are
+    /// applied together: the entity moves once, or is created, straight into the table the run ends in, then the
+    /// added values are copied there in record order. The result is that of applying them one by one, without the
+    /// row moves through the tables in between.
+    ///
     /// @throws IllegalStateException if a provisional operand does not resolve: see [#resolve(long)]
     void apply() {
-        for (var i = 0; i < count; i++) {
-            switch (ops[i]) {
-                case CREATE -> resolved[applied++] = world.createEntity();
-                case DESTROY -> {
-                    var entity = resolve(operands[i]);
-                    if (world.isAliveEntity(entity)) {
+        var i = 0;
+        while (i < count) {
+            var op = ops[i];
+            var operand = operands[i];
+            var end = i + 1;
+            if (op != DESTROY) {
+                while (end < count && ops[end] >= ADD && operands[end] == operand) {
+                    end++;
+                }
+            }
+            if (op == CREATE) {
+                createInto(i + 1, end);
+            } else {
+                // Nothing in a run changes how its one operand resolves, so a run throws before it changes anything
+                // or not at all.
+                var entity = resolve(operand);
+                if (world.isAliveEntity(entity)) {
+                    if (op == DESTROY) {
                         world.destroyEntity(entity);
+                    } else {
+                        change(entity, i, end);
                     }
                 }
-                case ADD -> {
-                    var entity = resolve(operands[i]);
-                    if (world.isAliveEntity(entity)) {
-                        var component = components[i];
-                        world.addFrom(entity, component, table(component), slots[i]);
-                    }
+            }
+            i = end;
+        }
+    }
+
+    // Creates an entity in the table the adds and removes of [from, to) take it to, then copies their values.
+    private void createInto(int from, int to) {
+        var table = target(world.tables().root(), from, to);
+        var entity = world.createEntity(table);
+        resolved[applied++] = entity;
+        copyAdded(table, world.rowOf(entity), from, to);
+    }
+
+    // Applies the adds and removes of [from, to) to a live entity.
+    private void change(long entity, int from, int to) {
+        var source = world.tableOf(entity);
+        var target = target(source, from, to);
+        if (target == source) {
+            // Overwrites only, or a run that leaves the table and comes back: one by one, so the entity's row ends
+            // where those moves put it.
+            for (var i = from; i < to; i++) {
+                var component = components[i];
+                if (ops[i] == ADD) {
+                    world.addFrom(entity, component, table(component), slots[i]);
+                } else {
+                    world.removeComponent(entity, component);
                 }
-                default -> {
-                    var entity = resolve(operands[i]);
-                    if (world.isAliveEntity(entity)) {
-                        world.removeComponent(entity, components[i]);
-                    }
+            }
+            return;
+        }
+        world.moveEntity(entity, source, target);
+        copyAdded(target, world.rowOf(entity), from, to);
+    }
+
+    // The table reached from `table` through the adds and removes of [from, to), one transition per operation as
+    // when they apply one by one, so the same tables exist afterwards, created in the same order.
+    private Table target(Table table, int from, int to) {
+        var tables = world.tables();
+        for (var i = from; i < to; i++) {
+            var component = components[i];
+            if (ops[i] == ADD) {
+                if (!table.contains(component)) {
+                    table = tables.withComponent(table, component);
                 }
+            } else if (table.contains(component)) {
+                table = tables.withoutComponent(table, component);
+            }
+        }
+        return table;
+    }
+
+    // Copies the values of the adds of [from, to) whose component the table holds, in record order, so the last
+    // add of a component gives its value.
+    private void copyAdded(Table table, int row, int from, int to) {
+        for (var i = from; i < to; i++) {
+            var component = components[i];
+            if (ops[i] == ADD && table.contains(component)) {
+                table.copyComponent(component, row, table(component), slots[i]);
             }
         }
     }

@@ -23,8 +23,8 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Types;
 import org.jspecify.annotations.Nullable;
 
-/// Generates `$C$$Impl`: the component's implementation over the columns of a table, which systems place on a row, and
-/// whose detached instances, on their own one-row columns, are the component's values.
+/// Generates `$C$$Impl`: the component's implementation over the columns of a table, which systems place on a row,
+/// and whose detached instances, on their own one-row columns, are the component's values.
 final class ImplGenerator {
 
     private static final String ROW = "$row";

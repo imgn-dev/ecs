@@ -2,8 +2,8 @@ package be.imgn.ecs.processor;
 
 import javax.lang.model.type.TypeMirror;
 
-/// The kind of a column, named as the runtime's `be.imgn.ecs.spi.ColumnKind` constants, with the `Table` method that
-/// returns such a column.
+/// The kind of a column, named as the runtime's `be.imgn.ecs.spi.ColumnKind` constants, with the `Table` method
+/// that returns such a column.
 enum ColumnKind {
     BOOLEAN("booleans"),
     BYTE("bytes"),

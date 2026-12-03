@@ -11,8 +11,7 @@ public interface EngineContext {
     ///
     /// @param binaryName the component type's binary name
     /// @return the component's id, or `-1` if the world has no descriptor for it (engine build then fails, naming
-    ///     the
-    /// component and the system)
+    /// the component and the system)
     /// @since 0.1.0
     int componentId(String binaryName);
 

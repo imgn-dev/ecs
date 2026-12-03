@@ -4,9 +4,9 @@ import java.util.Arrays;
 
 /// The records of a world's entities, indexed by entity index: generation, table and row.
 ///
-/// A handle is `(long) generation << 32 | index`. Generations run from 1 to 2^31 − 1, so `0L` is never issued and bit
-/// 63 is never set. Destroying an entity increments its index's generation and recycles the index; an index whose
-/// generation is already 2^31 − 1 is retired instead, never reused.
+/// A handle is `(long) generation << 32 | index`. Generations run from 1 to 2^31 − 1, so `0L` is never issued and
+/// bit 63 is never set. Destroying an entity increments its index's generation and recycles the index; an index
+/// whose generation is already 2^31 − 1 is retired instead, never reused.
 final class EntityRecords {
 
     static final int MAX_GENERATION = Integer.MAX_VALUE;

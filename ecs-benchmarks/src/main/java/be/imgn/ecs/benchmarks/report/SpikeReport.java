@@ -10,9 +10,9 @@ import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 import org.openjdk.jmh.results.RunResult;
 
-/// The spike's report: every cell, r = accessor / flyweight with its interval, the weighted geometric mean G, the W1
-/// check, the allocation rule and the ratios to the idiomatic loop, with the verdict of the decision rule for the
-/// machine measured (milestone 1, *Decision rule*).
+/// The spike's report: every cell, r = accessor / flyweight with its interval, the weighted geometric mean G, the
+/// W1 check, the allocation rule and the ratios to the idiomatic loop, with the verdict of the decision rule for
+/// the machine measured (milestone 1, *Decision rule*).
 final class SpikeReport {
 
     /// The allocation per operation at or above which a shape must be fixed or is disqualified.

@@ -5,8 +5,8 @@ import java.util.NoSuchElementException;
 
 /// A map from non-negative `int` keys to `int` values that neither boxes nor allocates, except when it grows.
 ///
-/// Open addressing with linear probing, a power-of-two capacity and a load factor of 0.5. Keys are component ids, never
-/// negative, so `-1` marks an empty slot.
+/// Open addressing with linear probing, a power-of-two capacity and a load factor of 0.5. Keys are component ids,
+/// never negative, so `-1` marks an empty slot.
 public final class IntIntMap {
 
     private static final int EMPTY = -1;

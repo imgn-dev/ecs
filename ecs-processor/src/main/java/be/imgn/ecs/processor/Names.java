@@ -2,8 +2,8 @@ package be.imgn.ecs.processor;
 
 import be.imgn.gaia.processing.source.ClassName;
 
-/// The names of the `ecs` and `inject` types the processor recognizes and the generated code refers to, by name only:
-/// the processor depends on neither module.
+/// The names of the `ecs` and `inject` types the processor recognizes and the generated code refers to, by name
+/// only: the processor depends on neither module.
 final class Names {
 
     static final String COMPONENT = "be.imgn.ecs.Component";

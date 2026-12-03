@@ -1,7 +1,7 @@
 package be.imgn.ecs.benchmarks.spike;
 
-/// The accessor model's system for `AccessorHost.moveLarge` (W4): per table, the cursors take the column arrays; per
-/// row, their row; the plain cursor serves untracked tables, the stamping one tracked tables.
+/// The accessor model's system for `AccessorHost.moveLarge` (W4): per table, the cursors take the column arrays;
+/// per row, their row; the plain cursor serves untracked tables, the stamping one tracked tables.
 final class AccessorLargeMoveSystem extends SpikeSystem {
     private final AccessorHost host;
     private final StampCounter counter;

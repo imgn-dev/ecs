@@ -4,8 +4,8 @@ import be.imgn.ecs.spi.Table;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 
-/// `Health`'s implementation, hand-written in the generated shape: the public field copied directly, the private ones
-/// through `VarHandle`s. Columns in layout order: `armor`, `points`, `title`.
+/// `Health`'s implementation, hand-written in the generated shape: the public field copied directly, the private
+/// ones through `VarHandle`s. Columns in layout order: `armor`, `points`, `title`.
 public final class HealthImpl extends Health {
     private static final VarHandle ARMOR;
     private static final VarHandle TITLE;

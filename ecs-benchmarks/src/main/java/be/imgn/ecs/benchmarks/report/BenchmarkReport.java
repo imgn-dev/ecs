@@ -14,8 +14,8 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
 
 /// Runs benchmarks through JMH's API, with `-prof gc`, and writes their report as Markdown.
 ///
-/// Usage: `BenchmarkReport spike <output.md> [JMH options]`, where the JMH options (such as `-p entities=10000`) refine
-/// the run.
+/// Usage: `BenchmarkReport spike <output.md> [JMH options]`, where the JMH options (such as `-p entities=10000`)
+/// refine the run.
 public final class BenchmarkReport {
 
     private static final String USAGE = "Usage: BenchmarkReport spike <output.md> [JMH options]";

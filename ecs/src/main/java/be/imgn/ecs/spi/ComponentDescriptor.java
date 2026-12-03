@@ -54,8 +54,8 @@ public abstract class ComponentDescriptor {
         return columns[column];
     }
 
-    /// Returns a new detached value of the component (its generated implementation on storage of its own), holding the
-    /// default values.
+    /// Returns a new detached value of the component (its generated implementation on storage of its own), holding
+    /// the default values.
     ///
     /// The world calls it once when it is built, for the component's default instance, then for each
     /// `World.newValue` call.

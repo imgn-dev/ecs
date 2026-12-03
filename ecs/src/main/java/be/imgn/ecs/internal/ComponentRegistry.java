@@ -11,8 +11,8 @@ import java.util.Map;
 import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
-/// The components of one world: ids by binary name (0 to n − 1, so they do not depend on the order of the descriptor
-/// set) and the resolution of runtime classes to components.
+/// The components of one world: ids by binary name (0 to n − 1, so they do not depend on the order of the
+/// descriptor set) and the resolution of runtime classes to components.
 final class ComponentRegistry {
 
     private final ComponentType[] types;

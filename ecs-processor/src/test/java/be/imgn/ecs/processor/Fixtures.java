@@ -15,8 +15,8 @@ import java.util.List;
 import java.util.Objects;
 import javax.tools.JavaFileObject;
 
-/// Compiles test fixtures with `EcsProcessor`, together with stubs of the `ecs` annotations and SPI types the fixtures
-/// and the generated code use.
+/// Compiles test fixtures with `EcsProcessor`, together with stubs of the `ecs` annotations and SPI types the
+/// fixtures and the generated code use.
 final class Fixtures {
 
     /// The options of every compilation: generated code must compile without a warning.
@@ -95,8 +95,8 @@ final class Fixtures {
         throw new IllegalArgumentException("No line contains " + marker);
     }
 
-    /// Compiles sources and asserts that the compilation failed with one error, containing a message, on the first line
-    /// of a source text that contains a marker.
+    /// Compiles sources and asserts that the compilation failed with one error, containing a message, on the first
+    /// line of a source text that contains a marker.
     static void assertOneError(String message, String text, String marker, JavaFileObject... sources) {
         assertOneError(OPTIONS, message, text, marker, sources);
     }
@@ -110,8 +110,9 @@ final class Fixtures {
         CompilationAssert.assertThat(compilation).hadErrorCount(1);
     }
 
-    /// Writes the class files a compilation generated to a directory, and returns the options that put it on the class
-    /// path of another compilation, before the class path of the tests, with the options of every compilation.
+    /// Writes the class files a compilation generated to a directory, and returns the options that put it on the
+    /// class path of another compilation, before the class path of the tests, with the options of every
+    /// compilation.
     static List<String> classPathOf(Compilation compilation, Path directory) {
         write(compilation, directory);
         var options = new ArrayList<>(OPTIONS);

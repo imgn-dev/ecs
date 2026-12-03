@@ -6,10 +6,10 @@ import be.imgn.gaia.processing.StepProcessor;
 import java.util.List;
 
 /// The annotation processor of imgn ecs. For each `@Component` type it generates `$C$$Impl`, the component's
-/// implementation over the storage columns, and `$C$$Component`, its descriptor; for each class with methods annotated
-/// with a group annotation (an annotation marked `@GroupingAnnotation`), one `$Host$$method$$System` per such method
-/// and the contribution `$Host$$Systems`, which inject adds to the engine. It checks what it processes and reports
-/// each problem on the element at fault. Like inject's processor, it claims no annotation.
+/// implementation over the storage columns, and `$C$$Component`, its descriptor; for each class with methods
+/// annotated with a group annotation (an annotation marked `@GroupingAnnotation`), one `$Host$$method$$System` per
+/// such method and the contribution `$Host$$Systems`, which inject adds to the engine. It checks what it processes
+/// and reports each problem on the element at fault. Like inject's processor, it claims no annotation.
 ///
 /// @since 0.1.0
 public final class EcsProcessor extends StepProcessor {

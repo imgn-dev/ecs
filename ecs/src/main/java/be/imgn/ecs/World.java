@@ -33,8 +33,7 @@ public interface World {
     /// @param component the component value to copy
     /// @throws NullPointerException if `component` is `null`
     /// @throws IllegalArgumentException if the value's class is not a component, or is two components at once, if
-    ///     the
-    /// entity is not alive, or if it already has that component
+    /// the entity is not alive, or if it already has that component
     /// @since 0.1.0
     void add(long entity, Object component);
 

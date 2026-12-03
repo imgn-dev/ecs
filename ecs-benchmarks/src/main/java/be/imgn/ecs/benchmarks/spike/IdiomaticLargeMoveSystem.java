@@ -2,8 +2,8 @@ package be.imgn.ecs.benchmarks.spike;
 
 import org.openjdk.jmh.annotations.CompilerControl;
 
-/// The idiomatic loop of W4: the arrays indexed directly by a per-row method that is never inlined, as the large system
-/// body of the other shapes is not. W4's one table is untracked.
+/// The idiomatic loop of W4: the arrays indexed directly by a per-row method that is never inlined, as the large
+/// system body of the other shapes is not. W4's one table is untracked.
 final class IdiomaticLargeMoveSystem extends SpikeSystem {
     private final StampCounter counter;
     private final SpikeTable[] tables;

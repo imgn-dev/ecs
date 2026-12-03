@@ -17,9 +17,9 @@ import javax.tools.JavaFileObject;
 
 /// Compiles fixtures that cannot sit in the module's sources, with both processors, and runs an injector over them.
 ///
-/// A component whose constructor throws would fail every injector of the module, so such fixtures are compiled
-/// here and loaded by their own class loader: inject finds factories with `ServiceLoader.load(Factory.class)`,
-/// which uses the thread's context class loader.
+/// A component whose constructor throws would fail every injector of the module, so such fixtures are compiled here
+/// and loaded by their own class loader: inject finds factories with `ServiceLoader.load(Factory.class)`, which
+/// uses the thread's context class loader.
 final class IsolatedFixture {
 
     /// The options of the module's own compilation: generated code compiles without a warning.

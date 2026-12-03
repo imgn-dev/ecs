@@ -12,8 +12,8 @@ import org.jspecify.annotations.Nullable;
 
 /// The tables of a world, the id of each being its position, with the empty table (no component) as the root.
 ///
-/// Transitions are cached in the tables; the map of component sets is consulted only on a cache miss, that is when a
-/// combination is reached from a table for the first time.
+/// Transitions are cached in the tables; the map of component sets is consulted only on a cache miss, that is when
+/// a combination is reached from a table for the first time.
 final class Tables {
 
     private static final int INITIAL_CAPACITY = 16;

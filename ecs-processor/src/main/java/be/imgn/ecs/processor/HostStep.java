@@ -22,8 +22,8 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
 import org.jspecify.annotations.Nullable;
 
-/// Checks the classes declaring methods annotated with a group annotation, the hosts, and generates a system class per
-/// system method and a contribution per host.
+/// Checks the classes declaring methods annotated with a group annotation, the hosts, and generates a system class
+/// per system method and a contribution per host.
 ///
 /// A host whose components of this compilation are not processed yet, such as one held back for a type another
 /// processor generates, is given back, to be processed in a later round.

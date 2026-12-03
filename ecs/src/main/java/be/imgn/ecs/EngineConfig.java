@@ -1,6 +1,7 @@
 package be.imgn.ecs;
 
-/// The configuration of an engine, bound by default to [#defaults()]; replace it with `Injector.builder().bind(...)`.
+/// The configuration of an engine, bound by default to [#defaults()]; replace it with
+/// `Injector.builder().bind(...)`.
 ///
 /// @since 0.1.0
 public final class EngineConfig {

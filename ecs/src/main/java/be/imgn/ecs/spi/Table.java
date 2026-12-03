@@ -10,9 +10,9 @@ import java.util.stream.IntStream;
 
 /// An archetype table: the entities that have exactly one set of components, stored by column, one row per entity.
 ///
-/// A table holds the entity handles in [#entities()] and one array per stored member of each of its components. Rows
-/// are dense: removing a row moves the last one into it. Generated systems read the size, the entities and the columns;
-/// the methods documented as engine-only are public for the runtime alone.
+/// A table holds the entity handles in [#entities()] and one array per stored member of each of its components.
+/// Rows are dense: removing a row moves the last one into it. Generated systems read the size, the entities and the
+/// columns; the methods documented as engine-only are public for the runtime alone.
 ///
 /// @since 0.1.0
 public final class Table {
@@ -41,7 +41,7 @@ public final class Table {
     /// @param capacity the initial number of rows the arrays hold
     /// @throws NullPointerException if `descriptors`, one of its elements or `components` is `null`
     /// @throws IllegalArgumentException if `id` is negative, `capacity` is not positive, or `components` is not
-    ///     strictly ascending
+    /// strictly ascending
     /// @throws IndexOutOfBoundsException if a component id is not an index of `descriptors`
     /// @since 0.1.0
     public Table(int id, ComponentDescriptor[] descriptors, int[] components, int capacity) {
@@ -241,8 +241,8 @@ public final class Table {
         return (Object[]) columns[column];
     }
 
-    /// Appends a row for an entity, growing the arrays when full; engine-only. The row's cells are left for the caller
-    /// to fill.
+    /// Appends a row for an entity, growing the arrays when full; engine-only. The row's cells are left for the
+    /// caller to fill.
     ///
     /// @param entity the entity's handle
     /// @return the new row
@@ -276,12 +276,12 @@ public final class Table {
         }
     }
 
-    /// Removes a row by moving the last row into it; engine-only. The vacated reference cells are cleared, so the table
-    /// keeps no reference to removed values.
+    /// Removes a row by moving the last row into it; engine-only. The vacated reference cells are cleared, so the
+    /// table keeps no reference to removed values.
     ///
     /// @param row the row to remove
     /// @return the handle of the entity moved into `row`, whose record the caller updates, or `0L` if `row` was the
-    ///     last row
+    /// last row
     /// @throws IndexOutOfBoundsException if `row` is not a row of the table
     /// @since 0.1.0
     public long swapRemove(int row) {
@@ -302,7 +302,8 @@ public final class Table {
         return moved;
     }
 
-    /// Doubles the capacity of every array, keeping the rows; engine-only. Reference columns keep their runtime type.
+    /// Doubles the capacity of every array, keeping the rows; engine-only. Reference columns keep their runtime
+    /// type.
     ///
     /// @since 0.1.0
     public void grow() {

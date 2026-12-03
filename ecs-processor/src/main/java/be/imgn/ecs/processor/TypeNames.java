@@ -64,9 +64,9 @@ final class TypeNames {
         return lower == null ? WildcardTypeName.unbounded() : WildcardTypeName.supertypeOf(name(lower));
     }
 
-    /// Returns the erasure of a type with each generic class given unbounded wildcards: `List<?>` for `List<Item>` or
-    /// the raw `List`, `List<?>[]` for `List<Item>[]`. Arrays of that type can be created, and it takes raw values
-    /// with no warning.
+    /// Returns the erasure of a type with each generic class given unbounded wildcards: `List<?>` for `List<Item>`
+    /// or the raw `List`, `List<?>[]` for `List<Item>[]`. Arrays of that type can be created, and it takes raw
+    /// values with no warning.
     static TypeName wildcardForm(TypeMirror type, Types types) {
         var erased = types.erasure(type);
         if (erased.getKind() == TypeKind.ARRAY) {
@@ -132,8 +132,8 @@ final class TypeNames {
         return type != null && containsTypeVariable(type);
     }
 
-    /// Calls an action with each class or interface a type names: itself, its type arguments, wildcard bounds, array
-    /// components and enclosing types.
+    /// Calls an action with each class or interface a type names: itself, its type arguments, wildcard bounds,
+    /// array components and enclosing types.
     static void forEachDeclared(TypeMirror type, Consumer<TypeElement> action) {
         switch (type.getKind()) {
             case ARRAY -> forEachDeclared(((ArrayType) type).getComponentType(), action);
@@ -158,8 +158,8 @@ final class TypeNames {
         }
     }
 
-    /// Returns a type as the layout constant prints it: canonical names, type arguments, wildcards and arrays, without
-    /// annotations, such as `java.util.List<? extends com.example.Item>[]`.
+    /// Returns a type as the layout constant prints it: canonical names, type arguments, wildcards and arrays,
+    /// without annotations, such as `java.util.List<? extends com.example.Item>[]`.
     static String layoutName(TypeMirror type) {
         return switch (type.getKind()) {
             case ARRAY -> layoutName(((ArrayType) type).getComponentType()) + "[]";

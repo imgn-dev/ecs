@@ -2,8 +2,8 @@ package be.imgn.ecs.benchmarks.report;
 
 import java.util.List;
 
-/// A ratio of mean scores with its relative error, √((e₁/s₁)² + (e₂/s₂)²), as the milestone's harness rules
-/// define it.
+/// A ratio of mean scores with its relative error, √((e₁/s₁)² + (e₂/s₂)²), as the milestone's harness
+/// rules define it.
 ///
 /// @param value the ratio
 /// @param relativeError its relative error (`NaN` when a score has no error)

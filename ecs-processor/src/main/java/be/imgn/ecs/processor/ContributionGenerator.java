@@ -16,8 +16,8 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
 
-/// Generates `$Host$$Systems`, the contribution inject adds to the runtime's set: it creates the host's systems with
-/// the engine's component ids, sharing one host instance.
+/// Generates `$Host$$Systems`, the contribution inject adds to the runtime's set: it creates the host's systems
+/// with the engine's component ids, sharing one host instance.
 final class ContributionGenerator {
 
     private ContributionGenerator() {}

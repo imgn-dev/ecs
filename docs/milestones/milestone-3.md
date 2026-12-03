@@ -367,35 +367,44 @@ meta-annotation has `CLASS` retention) and `AnnotationReader.types(...)` for the
 
 ### Performance
 
-Harness rules of Milestone 1. Ratios are `library` / the shape baseline, the hand-written loop with the structure the
-generated code has for each component's shape (vision §8.5); `library` / `idiomaticBaseline` reported.
+Harness rules and method names of Milestone 1 (vision §8.5): a single-shape benchmark has `accessor` /
+`accessorBaseline` and `field` / `fieldBaseline`, its threshold applies to each shape, and `accessor` / `field` is
+reported; a mixed-shape one has `library` / `shapeBaseline`; both report the ratios to `idiomaticBaseline`. Tags have
+no shape.
 
-- **`AspectFilterBenchmark`**: `hurt` (with, without, withAny) over 10k / 100k / 1M entities in 8 tables, half of them
-  matching; the baselines loop over the same matching tables. Threshold ≥ 0.90 / 0.95 / 0.95.
-- **`OptionalComponentBenchmark`**: `drift` over 100k / 1M entities in two equal tables, one with `Velocity`; the
-  shape baseline has the same per-table presence local. Threshold ≥ 0.95.
-- **`QueryBenchmark`**: a `Query` parameter of a per-entity system over 1k entities, each call scanning the query's
-  1k entities (over 4 tables) with `Store.read(cursor, into)`, 1M reads per tick. Shape baseline: a hand-written
-  nested loop whose inner loop fetches each table's columns once and runs a counted loop over its rows with the same
-  copies into the scratch value through its members. Threshold ≥ 0.70: the library's inner loop advances a cursor
-  (row increment, table switch) and compares the cached holder per read, which the JIT cannot turn into a counted,
-  unrolled loop as it does the baseline's. Method `pairs` (vision §7.5's pairwise loop): a per-entity system matching
-  one entity runs two nested pooled cursors over the same `Query` parameter (1k entities over 4 tables) and reads
-  `Position` through one store at both cursors per inner row, 2M reads per tick, so three quarters of the reads follow
-  a read in another table; baseline as above, the columns of both tables held in locals. `pairs` / its baseline is
-  reported, without a threshold: it measures the single-entry cache's refreshes, and a ratio below 0.50 is raised at
-  the milestone's code review with a per-cursor cache as the proposed fix.
-- **`QueryLookupBenchmark`**: 100k entities over 64 tables, a query matching 32 of them; `@Param`s select the
-  operation and the setting. `count()`: baseline a hand-written sum of the sizes of the matching tables;
-  `contains(entity)` on random live handles: baseline the same handle decode, record lookup and per-table-id flag,
-  hand-written. Settings: `parameter`, a `Query` parameter of a per-entity system over the 100k entities calling the
-  operation once per entity (the run-flag check); `world`, a `world.query` query between ticks called 100k times per
-  operation (the in-tick check). Threshold ≥ 0.90 for each of the four combinations.
-- **`CursorScanBenchmark`**: between ticks, one scan of 100k entities with `Temperature` with
-  `Store.read(cursor, into)`, toggling `Frozen` on 1 % of them (added if absent, removed if present, a rotating
-  selection) through `world.commands()`, applied at close, so the world's size stays constant. Shape baseline:
-  the same scan over the same arrays, the same table moves (swap-remove and append) applied after the scan as in
-  `CommandsBenchmark`. Threshold ≥ 0.70.
+- **`AspectFilterBenchmark`** (single-shape, both shapes: `hurt`'s health component as a field class or with accessor
+  pairs): `hurt` (with, without, withAny) over 10k / 100k / 1M entities in 8 tables, half of them matching; the
+  baselines loop over the same matching tables. Threshold ≥ 0.90 / 0.95 / 0.95.
+- **`OptionalComponentBenchmark`** (single-shape, both shapes: `Position` and `Velocity` of one shape): `drift` over
+  100k / 1M entities in two equal tables, one with `Velocity`; `accessorBaseline` and `fieldBaseline` have the same
+  per-table presence local. Threshold ≥ 0.95.
+- **`QueryBenchmark`** (single-shape, both shapes: the system's component and the `Position` read through the store
+  of one shape); `@Param` `pattern`. `scan`: a `Query` parameter of a per-entity system over 1k entities, each call
+  scanning the query's 1k entities (over 4 tables) with `Store.read(cursor, into)`, 1M reads per tick.
+  `accessorBaseline` and `fieldBaseline`: a hand-written nested loop whose inner loop fetches each table's columns once
+  and runs a counted loop over its rows with the same copies into the scratch value through its members. Threshold
+  ≥ 0.70: the library's inner loop advances a cursor (row increment, table switch) and compares the cached holder per
+  read, which the JIT cannot turn into a counted, unrolled loop as it does the baseline's. `pairs` (vision §7.5's
+  pairwise loop): a per-entity system matching one entity runs two nested pooled cursors over the same `Query`
+  parameter (1k entities over 4 tables) and reads `Position` through one store at both cursors per inner row, 2M reads
+  per tick, so three quarters of the reads follow a read in another table; baselines as for `scan`, the columns of
+  both tables held in locals. Its ratios are reported, without a threshold: they measure the single-entry cache's
+  refreshes, and a ratio below 0.50 is raised at the milestone's code review with a per-cursor cache as the proposed
+  fix.
+- **`QueryLookupBenchmark`** (single-shape, accessor only: the operations read no component, so the shape cannot
+  change them): 100k entities over 64 tables, a query matching 32 of them; `@Param`s select the operation and the
+  setting. `count()`: `accessorBaseline` a hand-written sum of the sizes of the matching tables; `contains(entity)` on
+  random live handles: `accessorBaseline` the same handle decode, record lookup and per-table-id flag, hand-written;
+  `idiomaticBaseline` the same operation, from a loop indexing the arrays directly in the `parameter` setting.
+  Settings: `parameter`, a `Query` parameter of a per-entity system over the 100k entities calling the operation once
+  per entity (the run-flag check); `world`, a `world.query` query between ticks called 100k times per operation (the
+  in-tick check). Threshold `accessor` / `accessorBaseline` ≥ 0.90 for each of the four combinations.
+- **`CursorScanBenchmark`** (single-shape, both shapes: `Temperature` of each shape; `Frozen` is a tag): between
+  ticks, one scan of 100k entities with `Temperature` with `Store.read(cursor, into)`, toggling `Frozen` on 1 % of
+  them (added if absent, removed if present, a rotating selection) through `world.commands()`, applied at close, so the
+  world's size stays constant. `accessorBaseline` and `fieldBaseline`: the same scan over the same arrays, the same
+  table moves (swap-remove and append) applied after the scan as in `CommandsBenchmark`; `idiomaticBaseline`: the
+  same with direct row indexes. Threshold ≥ 0.70.
 - **Non-regression**: Milestone 2's `WorldChurnBenchmark` and `CommandsBenchmark`, with this milestone's
   open-cursor checks, against the build before it: Milestone 1's non-regression rule (after / before ≥ 0.95).
 

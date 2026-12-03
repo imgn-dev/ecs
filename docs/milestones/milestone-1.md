@@ -21,15 +21,20 @@ the component-model spike of vision §10.1, which decides how components are wri
    component, `transient` ones included (Milestone 12 counts them in `SerializedField.column`), for all eight primitive
    types, enums and other references. Generated per component: `$C$$Impl`, whose accessors read and write the columns
    and whose `$load()`/`$store()` copy the fields (through `VarHandle`s where generated code cannot reach them), and
-   the descriptor `$C$$Component`: layout constant, value copy through the component's own members, default values
-   from a new detached `$C$$Impl`, `@IntoSet` contribution. `World.newValue(Class)`. A member of a parameterized type
+   the descriptor `$C$$Component`: layout constant, value copy through the component's own members (through
+   `MethodHandle`s for accessors generated code cannot call directly), default values from a new detached `$C$$Impl`,
+   `@IntoSet` contribution. `World.newValue(Class)`. A member of a parameterized type
    (`List<Item>`) gets its typed column view through a suppressed one-line helper (see *Component member types and
    supertypes* below).
 4. **Storage** (§6, [entity-handles](../decisions/entity-handles.md)): archetype SoA tables, dense rows with
    swap-remove, entity records, handles with a 32-bit index and a 31-bit generation, index recycling and retiring,
    cached table transitions, matching of tables against systems with bit sets.
 5. **`World` between ticks** (§3.2 engine setup, §7.17): immediate `create`, `destroy`, `add(entity, value)`,
-   `remove`, `has`, `isAlive`, `entityCount`; `newValue`, a setup-time allocation like `new`.
+   `remove`, `has`, `isAlive`, `entityCount`; `newValue`, a setup-time allocation like `new`. When it is built, the
+   `World` creates one detached `$C$$Impl` per descriptor (`newValue()`) and keeps it as the component's default
+   instance, never handed out; a component constructor that throws on its zero-valued arguments thus fails `World`
+   construction, hence engine build, with its exception, for every component on the path, whether or not a system
+   uses it.
 6. **Per-entity systems** (§3.2 parameter table, system kinds): component parameters, `@Read`, `@Delta float`,
    `@EntityId long`, `World`; generated system classes (§4.3, stamp-free variant) and `$Host$$Systems` contributions
    (§4.1).
@@ -44,7 +49,8 @@ the component-model spike of vision §10.1, which decides how components are wri
 10. **Processor checks** (§3.2, §4.1) for components, the parameters above, hosts, group annotations on methods, and
     inject interception on system methods and their classes.
 11. **Measurement** (§8, [benchmark-criteria](../decisions/benchmark-criteria.md)): the `ecs-benchmarks` JMH harness
-    with both baselines, the benchmarks below, a smoke test, and the exact zero-allocation test in `ecs-tests`.
+    with its per-shape and idiomatic baselines, the benchmarks below, a smoke test, and the exact zero-allocation test
+    in `ecs-tests`.
 
 ## Non-goals
 
@@ -129,7 +135,8 @@ public final class EngineConfig {
 // be.imgn.ecs.spi (generated code only; non-generic so @IntoSet keys are plain Set<X>)
 public abstract class ComponentDescriptor {
     protected ComponentDescriptor(Class<?> type, ColumnKind... columns);
-    public abstract Object newValue();                  // a new detached $C$$Impl: the defaults (World.newValue)
+    public abstract Object newValue();                  // a new detached $C$$Impl: the defaults (World.newValue,
+                                                        // and once at World build: the default instance)
     public abstract void copyIn(Object value, Table table, int column, int row);  // World.add, through C's own
                                                         // members; column: the component's first; checked cast inside
     public abstract Object[] newReferenceColumn(int column, int capacity);  // new String[capacity], new Layer[...]
@@ -199,6 +206,12 @@ the cast in generated code holds; growth with `Arrays.copyOf` keeps that type.
   supertype in another package) go through `static final` `VarHandle`s obtained once, when the class initializes, with
   `MethodHandles.privateLookupIn` on the declaring class (legal without `opens`: same module). A field of a supertype
   in another module is a compile error. A component that extends or implements another component is a compile error.
+- *Accessors the value copy cannot call directly* (a `protected` accessor pair declared in a supertype in another
+  package: JLS §6.6.2.1 forbids calling it on a `C`-typed value from `$C$$Impl`, which still overrides it) go through
+  `static final` `MethodHandle`s, exactly as fields go through `VarHandle`s: obtained in `$C$$Impl`'s static
+  initializer with `MethodHandles.privateLookupIn(Declaring.class, MethodHandles.lookup())` (`findVirtual`), invoked
+  with `invokeExact` with exact types (receiver cast to the declaring class, result cast to the erasure of the member
+  type). Same-module rule as fields: such an accessor declared in a supertype in another module is a compile error.
 
 `World`, `Engine` and `SystemGroup` are plain interfaces; nothing requires sealing them. (Sealed types whose
 implementations sit in an internal package are fine: `ecs` is compiled as a named module, and the JVM accepts public
@@ -378,8 +391,10 @@ later is a rename.
   each column kind, as a field and as an accessor pair; for an accessor interface, a field class, a mixed abstract class
   (fields and accessor pairs) and a component extending a non-component superclass with fields; for a private field and
   a package-private field of a supertype in another package (both through a `static final` `VarHandle` from
-  `privateLookupIn`, no other reflection), for a `transient` field (it gets a column) and a static field (none); for a
-  field typed by a type variable of a generic supertype; for a component without a no-argument constructor (its only
+  `privateLookupIn`, no other reflection), for a `protected` accessor pair of a supertype in another package (the
+  value copy through `static final` `MethodHandle`s from `privateLookupIn`, invoked with `invokeExact`), for a
+  `transient` field (it gets a column) and a static field (none); for a field typed by a type variable of a generic
+  supertype; for a component without a no-argument constructor (its only
   non-private one called with zero values); for raw and unbounded-wildcard member types (columns in the `List<?>[]`
   form), for parameterized, bounded-wildcard and generic-array member types (`List<Item>`, `List<? extends Item>`,
   `List<Item>[]`: one suppressed typed-view helper per such column and generated class, and no other `@SuppressWarnings`
@@ -392,7 +407,8 @@ later is a rename.
   generic, inner, local, anonymous, sealed or `private` component type; a component that extends or implements another
   component; an abstract method that is not an accessor pair; a getter without its setter, a setter without its getter;
   a final instance field; a member whose name starts with `$`; two stored members with the same name; a field of a
-  supertype in another module; a field typed by an unresolved type variable; several non-private constructors without a
+  supertype in another module; a `protected` accessor pair of a supertype in another module; a field typed by an
+  unresolved type variable; several non-private constructors without a
   no-argument one, only private constructors, a constructor declaring checked exceptions; no stored member (until tags);
   a member whose type is not accessible from the component's package (a `private` member type of another class); a
   parameter that is not a component, `World`, `@Delta float` or `@EntityId long`; a primitive without
@@ -407,7 +423,8 @@ later is a rename.
   and nulls the vacated reference cells; growth doubles and keeps capacity; reference columns keep the member's array
   type (the erasure for a parameterized member type) after creation and growth; a `List<Item>` field round-trips
   through `world.add` and a system; a repeated transition reuses the cached target; component ids independent of set
-  iteration order; tables created before engine build matched at build, later ones on creation; the `World`
+  iteration order; tables created before engine build matched at build, later ones on creation; `World` construction
+  calls each descriptor's `newValue()` exactly once and keeps the result as the default instance; the `World`
   contracts of the API sketch (`has` with a non-component class included); `world.add` of a subclass or of a user's
   own implementation stores it as its component; a class that is two components at once is rejected with IAE;
   `newValue` returns the defaults and `world.add` of it stores them; engine build with empty sets; engine build
@@ -417,16 +434,17 @@ later is a rename.
   normally.
 - **End-to-end** (`ecs-tests`): exact results of `move` and `forget` over several tables, and of systems over a field
   class with a private field and over a mixed abstract class (fields, accessor pairs, a concrete method using both, a
-  non-component superclass with a field), so accessor interfaces, fields reached directly and through `VarHandle`s,
-  and their mix all run through generated code; `@Read` fields are not written back; `newValue` of each shape holds
-  the defaults (what the constructor produces, setters a constructor calls included; zeros for an interface), and
-  `world.add` copies them; a constructor that throws on its zero-valued arguments fails engine build with its
-  exception; `@EntityId` matches the created handles; ordering across hosts; the inject behaviours of §9 (factories
-  for generated classes, a default factory for a host only a generated contribution depends on, `@Default` empty sets
-  beside contributions), a `@Singleton` host shared with application code, `World` injected into a host,
-  `Provider<Engine>` in a host; a host dependency replaced through an `Injector.builder()` override (§7.17), the
-  system seeing the replacement; the interception compile error with a real inject intercepting annotation, through
-  `TestCompiler` with both processors.
+  non-component superclass with a field), so accessor interfaces, fields reached directly and through `VarHandle`s, and
+  their mix all run through generated code; `@Read` fields are not written back; `newValue` of each shape holds the
+  defaults (what the constructor produces, setters a constructor calls included; zeros for an interface), and
+  `world.add` copies them; a component inheriting a `protected` accessor pair from a supertype in another package
+  round-trips through `newValue`, `world.add` and a system; a constructor that throws on its zero-valued arguments fails
+  engine build with its exception, both for a component a system uses and for one no system uses; `@EntityId` matches
+  the created handles; ordering across hosts; the inject behaviours of §9 (factories for generated classes, a default
+  factory for a host only a generated contribution depends on, `@Default` empty sets beside contributions), a
+  `@Singleton` host shared with application code, `World` injected into a host, `Provider<Engine>` in a host; a host
+  dependency replaced through an `Injector.builder()` override (§7.17), the system seeing the replacement; the
+  interception compile error with a real inject intercepting annotation, through `TestCompiler` with both processors.
 - **`ZeroAllocationTest`** (`ecs-tests`): reads `com.sun.management.ThreadMXBean.getCurrentThreadAllocatedBytes()`;
   fails (never passes vacuously) unless `isThreadAllocatedMemorySupported()` and `isThreadAllocatedMemoryEnabled()`
   are both true; asserts that two consecutive readings differ by 0; builds 10,000 entities over at least four
@@ -456,17 +474,25 @@ later is a rename.
 
 ### Performance
 
-**Harness rules** for every milestone: each benchmark class runs its workload with its components in each shape it
-measures, with, per shape, a library method and a hand-written baseline of the same shape (`accessor` and
-`accessorBaseline` for accessor components, `field` and `fieldBaseline` for field components), plus one
-`idiomaticBaseline`, all over the same workload, except benchmarks with no hand-written equivalent (such as
-`WorldChurnBenchmark`), whose methods and ratios are stated with them, and the spike (`flyweight`, `accessor`,
-`idiomatic`); throughput mode, one operation = one tick; `@Fork(3)` with `-Xms2g -Xmx2g -XX:+AlwaysPreTouch`, 5
-warm-up and 5 measurement iterations of 1 s, fixed in the class; JDK 25, G1. Baselines use arrays of the same lengths
-and element types; each shape baseline reproduces §4.3 exactly for its shape (a final implementation class holding the
-column arrays and the row, attached per table and placed per row; for fields, the copy into the instance before the
-call and the write-back after it; a monomorphic host call), the idiomatic one indexes the arrays directly. Gates are
-set against the baseline of the same shape; the ratios to `idiomaticBaseline` and `accessor` / `field` are reported.
+**Harness rules** for every milestone. Method names, all methods of a class over the same workload:
+
+- A *single-shape* workload (every component it touches has one shape) runs with its components in each shape it
+  measures (both, unless the benchmark states otherwise and why): per shape, a library method and a hand-written
+  baseline of that shape (`accessor` and `accessorBaseline` for accessor components, `field` and `fieldBaseline` for
+  field components), plus one `idiomaticBaseline`. Variants of a workload are `@Param`s, never other method names.
+- A *mixed-shape* workload (it touches components of both shapes) has `library`, `shapeBaseline` (the hand-written
+  loop with the structure the generated code has for each component's shape) and `idiomaticBaseline`.
+- Exceptions: benchmarks with no hand-written equivalent (such as `WorldChurnBenchmark`), whose methods and ratios are
+  stated with them, and the spike (`flyweight`, `accessor`, `idiomatic`).
+
+Throughput mode, one operation = one tick; `@Fork(3)` with `-Xms2g -Xmx2g -XX:+AlwaysPreTouch`, 5 warm-up and 5
+measurement iterations of 1 s, fixed in the class; JDK 25, G1. Baselines use arrays of the same lengths and element
+types; each shape baseline (`accessorBaseline`, `fieldBaseline`, `shapeBaseline`) reproduces §4.3 exactly for each
+component's shape (a final implementation class holding the column arrays and the row, attached per table and placed
+per row; for fields, the copy into the instance before the call and the write-back after it; a monomorphic host call),
+the idiomatic one indexes the arrays directly. Gates are set against the baseline of the same shape (`accessor` /
+`accessorBaseline`, `field` / `fieldBaseline`, `library` / `shapeBaseline`); the ratios to `idiomaticBaseline` and,
+for a single-shape workload measured in both shapes, `accessor` / `field` are reported.
 A ratio is mean score / mean score. Its relative error is √((e₁/s₁)² +
 (e₂/s₂)²), where s is a score and e its JMH error (the half-width of JMH's 99.9 % confidence interval); a weighted
 geometric mean of ratios has the relative error √(Σ (wᵢ·εᵢ)²) over the ratios' relative errors εᵢ and
@@ -524,7 +550,8 @@ unmeasured, and the owner decided components of any shape at the gate
 decision; Milestones 4–13 (several hard-code flyweight shapes) are revised before their plans are written.
 
 **Library benchmarks** (thresholds: `accessor` / `accessorBaseline` and `field` / `fieldBaseline`, each; ratios to
-`idiomaticBaseline` and `accessor` / `field` reported). Each runs in both shapes except where stated:
+`idiomaticBaseline` and `accessor` / `field` reported). All are single-shape; each runs in both shapes except where
+stated:
 
 - **`IterationBenchmark`**: W1's `move` over 10k / 100k / 1M entities in one table. Threshold ≥ 0.90 / 0.95 / 0.95.
 - **`FragmentationBenchmark`**: `move` over 100k / 1M entities spread evenly over 64 tables (six one-`byte` marker

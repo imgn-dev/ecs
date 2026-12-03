@@ -160,6 +160,7 @@ public final class StoreSupport {                    // one per world, shared by
     public int record(Commands commands, long entity, int componentId);      // an add; returns its buffer slot
     public Table buffer(Commands commands, int componentId);                 // the buffer's columns for C
     public void recordRemove(Commands commands, long entity, int componentId);
+    public Object defaults(int componentId);         // the component's default instance (Milestone 1); read only
     // Milestone 7 adds counter() and advance(); Milestone 9 checkReference, addRelation, firstSource, nextSource
 }
 public interface EngineContext {                     // Milestone 1 methods, plus:
@@ -176,12 +177,15 @@ public final class SystemInfo {                      // Milestone 1 constructor 
 }
 ```
 
-A value-less add on a data component adds the defaults, the values of a new detached `$C$$Impl` (§3.2): what the
-constructor produces, zeros for an interface's accessors. On a tag store, `read` and `write` copy nothing after the
-presence check, so tags follow the same rules as components with no stored member. A buffer's columns for a component
-are laid out like a one-component `Table`, so generated stores copy recorded values in with the descriptor's value
-copy and the flush copies them with `System.arraycopy`. Operations applied at a flush skip an entity that is no longer
-alive (destroyed earlier in the same flush); removing an absent component is a no-op everywhere.
+A value-less add on a data component adds the defaults (§3.2): what the constructor produces, zeros for an interface's
+accessors. They are copied from the component's default instance, the detached `$C$$Impl` the `World` creates per
+descriptor when it is built (Milestone 1), so a value-less add allocates nothing: generated stores obtain it with
+`StoreSupport.defaults(componentId)` and copy it with the value copy like any value, `world.add(entity, Class)` with the
+descriptor's `copyIn`. The default instance is never handed out, so nothing writes to it. On a tag store, `read` and
+`write` copy nothing after the presence check, so tags follow the same rules as components with no stored member. A
+buffer's columns for a component are laid out like a one-component `Table`, so generated stores copy recorded values in
+with the value copy and the flush copies them with `System.arraycopy`. Operations applied at a flush skip an entity that
+is no longer alive (destroyed earlier in the same flush); removing an absent component is a no-op everywhere.
 
 **`world.store(Class<C>)`** maps a `Class<C>` to the `Store<?>` the descriptor creates and returns it as `Store<C>`:
 the one unchecked conversion in the runtime, through a single private helper annotated
@@ -191,15 +195,16 @@ signature or Javadoc, and callers receive `Store<C>` with no cast or suppression
 ([typed-stores](../decisions/typed-stores.md)).
 
 **Generated:** `$C$$Store` (public final, in the component's package, extends `Store<C>`, so user call sites stay
-monomorphic; values are copied in and out by `$C$$Component`'s value copy, which reads and writes through the
-component's own members, so any instance of `C` works: a `world.newValue` value, `new` on a class, or the user's own
-implementation of an interface; `read` and `write` decode and validate the handle once, through `locate`). The
-generated contribution `$Host$$Systems` takes the system's buffer from `context.commands(info)`, creates one store per
-system parameter, `new $C$$Store(context.stores(), id, readOnly, commands)` (the buffer as the store's owner), and
-passes both to the generated system's constructor, which passes them straight to the host call. The contribution
-records `@Flush` as the `flush` flag of the system's `SystemInfo`; the engine applies the buffers after a system
-whose flag is set (Milestone 4 makes it a barrier node from the same flag). `world.store(...)`
-creates one world-owned store per component through `ComponentDescriptor.newStore`.
+monomorphic; values are copied in and out by the value copy (`$C$$Impl`'s `$copyIn`/`$copyOut`), which reads and writes
+through the component's own members, reaching the fields it cannot reach directly through `VarHandle`s and the accessors
+it cannot call directly through `MethodHandle`s, as in Milestone 1, so any instance of `C` works: a `world.newValue`
+value, `new` on a class, or the user's own implementation of an interface; `read` and `write` decode and validate the
+handle once, through `locate`). The generated contribution `$Host$$Systems` takes the system's buffer from
+`context.commands(info)`, creates one store per system parameter, `new $C$$Store(context.stores(), id, readOnly,
+commands)` (the buffer as the store's owner), and passes both to the generated system's constructor, which passes them
+straight to the host call. The contribution records `@Flush` as the `flush` flag of the system's `SystemInfo`; the
+engine applies the buffers after a system whose flag is set (Milestone 4 makes it a barrier node from the same flag).
+`world.store(...)` creates one world-owned store per component through `ComponentDescriptor.newStore`.
 
 ## Usage examples
 
@@ -390,9 +395,10 @@ public final class Doubtful {
   the next tick runs normally; a system recording through stores after a `@Flush` sees the earlier flush's real
   handles; a provisional handle stored in a component and used in the next tick is rejected with IAE.
 - **`ZeroAllocationTest`** extended: decay and respawn over points spread on 1–100 (1 % of the entities destroyed and
-  recreated per tick with two adds and a tag), a chase system reading through `@Read Store<Position>`, a `@Flush` in
-  the group; between ticks, typed-store adds and removes, overwriting adds and `world.add(entity, Enemy.class)`.
-  Exactly 0 bytes after warm-up; `trim` is called before the warm-up, not during the measurement.
+  recreated per tick with two adds and a tag), a chase system reading through `@Read Store<Position>`, a `@Flush` in the
+  group; between ticks, typed-store adds and removes, overwriting adds, `world.add(entity, Enemy.class)` and value-less
+  adds of a data component (`store.add(entity)`, `world.add(entity, Class)`). Exactly 0 bytes after warm-up; `trim` is
+  called before the warm-up, not during the measurement.
 
 ## Acceptance criteria
 
@@ -403,31 +409,37 @@ public final class Doubtful {
 
 ### Performance
 
-Harness rules of Milestone 1. Ratios are `library` / the shape baseline, the hand-written loop with the structure the
-generated code has for each component's shape (vision §8.5); `library` / `idiomaticBaseline` reported.
+Harness rules and method names of Milestone 1 (vision §8.5): a single-shape benchmark has `accessor` /
+`accessorBaseline` and `field` / `fieldBaseline`, its threshold applies to each shape, and `accessor` / `field` is
+reported; a mixed-shape one has `library` / `shapeBaseline`; both report the ratios to `idiomaticBaseline`.
 
-- **`CommandsBenchmark`**: `move`, `decay` and `respawn` over 100k entities, points spread over 1–100 (1 %) or 1–10
-  (10 %) and reset to the top of the range, so 1 % or 10 % of the entities are destroyed and recreated per tick with
-  two adds (`Position`, `Health`) and a tag. The shape baseline runs the same loops (accessors over attached columns
-  for `Position` and `Velocity`, `Health`'s field loaded and written back), then applies the same changes to
-  hand-written arrays of the same layout (entity records, swap-remove, column append) with the library's transition
-  sequence: create into the empty table, then one move per add and per tag, each with its column lookups. The
-  idiomatic baseline appends each recreated entity straight into its final table. Threshold ≥ 0.80 at 1 %, ≥ 0.60 at
-  10 %.
-- **`StoreAccessBenchmark`**: 100k / 1M entities, each reading a random other entity's `Position` through
-  `@Read Store<Position>` and writing its own component. Shape baseline: the same handle decoding, generation
-  check and record lookup (once per read, as `locate` does), per-table column lookup and copy into the scratch value
-  through its accessors, hand-written; idiomatic: direct row indexes into a single table's arrays. Threshold ≥ 0.90.
-- **`EmptyCommandsBenchmark`**: one engine with two groups of the 64 systems of `GroupOverheadBenchmark`. Method
-  `library` ticks the group whose systems each also take a `Commands` and a `Store<Position>` they do not use, with
-  one `@Flush` in the middle; method `withoutCommands` ticks the group of the same systems without them. The ratio
-  includes setting and clearing each buffer's recording flag around its system. Threshold
-  `library` / `withoutCommands` ≥ 0.95; `library` / the shape baseline (as in `GroupOverheadBenchmark`) reported.
-- **`WorldChurnBenchmark`** (extended): between ticks, 100k entities; per operation, destroy one, create one, two adds
-  and a tag add, so both methods extend Milestone 1's workload (scores do not compare with Milestone 1's report).
-  Method `generic` (`world.add` plus `world.add(entity, Enemy.class)`) and method `typed` (world stores). Threshold
-  `typed` / `generic` ≥ 0.95, typed never slower beyond noise: it skips one class lookup and a checked copy inside a
-  destroy, a create and several row moves, a difference below the harness's resolution; the ratio is reported.
+- **`CommandsBenchmark`** (mixed-shape: accessor `Position` and `Velocity`, field `Health`): `move`, `decay` and
+  `respawn` over 100k entities, points spread over 1–100 (1 %) or 1–10 (10 %) and reset to the top of the range, so
+  1 % or 10 % of the entities are destroyed and recreated per tick with two adds (`Position`, `Health`) and a tag.
+  `shapeBaseline` runs the same loops (accessors over attached columns for `Position` and `Velocity`, `Health`'s field
+  loaded and written back), then applies the same changes to hand-written arrays of the same layout (entity records,
+  swap-remove, column append) with the library's transition sequence: create into the empty table, then one move per
+  add and per tag, each with its column lookups. `idiomaticBaseline` appends each recreated entity straight into its
+  final table. Threshold `library` / `shapeBaseline` ≥ 0.80 at 1 %, ≥ 0.60 at 10 %.
+- **`StoreAccessBenchmark`** (single-shape, both shapes): 100k / 1M entities, each reading a random other entity's
+  position component through `@Read Store` and writing its own position component, the same type: `Position` (accessor
+  pairs) or a field class with the same `float` members, so the store copy of both shapes is measured.
+  `accessorBaseline` and `fieldBaseline`: the same handle decoding, generation check and record lookup (once per read,
+  as `locate` does), per-table column lookup and copy into the scratch value through its members (accessors, or fields),
+  hand-written; `idiomaticBaseline`: direct row indexes into a single table's arrays. Threshold ≥ 0.90.
+- **`EmptyCommandsBenchmark`** (single-shape, accessor only: like `GroupOverheadBenchmark`, it measures dispatch and
+  the recording flags, not the shape): one engine with two groups of the 64 systems of `GroupOverheadBenchmark`;
+  `@Param` `commands`: `with` ticks the group whose systems each also take a `Commands` and a `Store<Position>` they do
+  not use, with one `@Flush` in the middle; `without` ticks the group of the same systems without them. Methods
+  `accessor`, `accessorBaseline` and `idiomaticBaseline`, as in `GroupOverheadBenchmark`. The ratio includes setting
+  and clearing each buffer's recording flag around its system. Threshold `accessor` (`with`) / `accessor` (`without`)
+  ≥ 0.95; `accessor` / `accessorBaseline` reported for both.
+- **`WorldChurnBenchmark`** (extended; no hand-written equivalent, Milestone 1's exception, so neither naming applies
+  and no shape is compared): between ticks, 100k entities; per operation, destroy one, create one, two adds and a tag
+  add, so both methods extend Milestone 1's workload (scores do not compare with Milestone 1's report). Method
+  `generic` (`world.add` plus `world.add(entity, Enemy.class)`) and method `typed` (world stores). Threshold `typed` /
+  `generic` ≥ 0.95, typed never slower beyond noise: it skips one class lookup and a checked copy inside a destroy, a
+  create and several row moves, a difference below the harness's resolution; the ratio is reported.
 
 Every benchmark workload allocates exactly 0 bytes over N ticks after warm-up, counted per thread (the loop thread
 and every worker) as Milestone 1's harness does ([benchmark-criteria](../decisions/benchmark-criteria.md)); JMH's

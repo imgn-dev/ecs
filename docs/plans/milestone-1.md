@@ -94,11 +94,12 @@ profiles do not leak between workloads), harness rules of the milestone (`@Fork(
 - **Check**: a JUnit test (`SpikeEquivalenceTest`) runs each shape and `idiomatic` once on 1,000 entities and
   compares every column bit for bit, W3's stamp columns included.
 - **Run**: through the report tool's runner (step 6 brings its library part forward: it runs JMH through
-  `org.openjdk.jmh.runner.Runner`, reads `RunResult` scores and errors, and writes Markdown), with `-prof gc`. Output:
+  `org.openjdk.jmh.runner.Runner`, reads `RunResult` scores and errors, and writes Markdown). Output:
   `docs/benchmarks/milestone-1-spike.md` with every cell, r with its interval, G with its interval, the W1-cells test of
-  the decision rule, the ratios of both shapes to `idiomatic`, `gc.alloc.rate.norm` per cell with the fix-or-disqualify
-  rule applied, the statement that the x86-64 case is unmeasured, and the machine (JVM, CPU, cores, OS, virtualization:
-  this is an OrbStack Linux VM on Apple silicon, 10 vCPUs, which the report states).
+  the decision rule, the ratios of both shapes to `idiomatic`, the fix-or-disqualify rule applied per shape and workload
+  by `SpikeAllocationTest` (the benchmark thread's allocated bytes, exactly; JMH's `-prof gc` counts every thread, so
+  its column is informative only), the statement that the x86-64 case is unmeasured, and the machine (JVM, CPU, cores,
+  OS, virtualization: this is an OrbStack Linux VM on Apple silicon, 10 vCPUs, which the report states).
 - **Spike gate.** No x86-64 machine with AVX2 is reachable from this environment, so by the decision rule the
   numbers go to the owner whatever the aarch64 result. The report gives the aarch64 verdict and asks the owner for
   either x86-64 numbers (the spike runs from the `ecs-benchmarks` jar with one command, given in the report) or a
@@ -167,13 +168,14 @@ As sketched. Choices left open by the milestone:
   API proposed for gaia (`get`, `getOrDefault`, `put`, `size`); keys are component ids (≥ 0), so `-1` marks empty
   slots.
 - `ComponentRegistry` (one per `World`): descriptors sorted by `type().getName()`, ids 0…n−1; a final holder
-  `ComponentType` (`int id`, the descriptor); binary-name lookup through a `HashMap<String, ComponentType>` built once
-  (engine build only). Class lookup through a `ClassValue<ComponentType>`, so lookups neither box nor allocate after
-  the first per class: `computeValue(c)` walks `c`, its superclass chain and every superinterface (each once) against
-  a `HashMap<Class<?>, ComponentType>` of the registered types; none gives a shared `NOT_A_COMPONENT` sentinel, one
-  gives its type, two or more give a new `ComponentType` marked ambiguous that names them (a component never extends
-  another, so two hits are always two components). `add` accepts any of these classes; `has`, `remove` and `newValue`
-  require the component type itself (`resolved.type() == c`), else IAE, so `newValue(Class<C>)` always returns a `C`.
+  `ComponentType` (`int id`, the descriptor, the default instance); binary-name lookup through a `HashMap<String,
+  ComponentType>` built once (engine build only). Class lookup through a `ClassValue<ComponentType>`, so lookups neither
+  box nor allocate after the first per class: `computeValue(c)` walks `c`, its superclass chain and every superinterface
+  (each once) against a `HashMap<Class<?>, ComponentType>` of the registered types; none gives a shared
+  `NOT_A_COMPONENT` sentinel, one gives its type, two or more give a new `ComponentType` marked ambiguous that names
+  them (a component never extends another, so two hits are always two components). `add` accepts any of these classes;
+  `has`, `remove` and `newValue` require the component type itself (`resolved.type() == c`), else IAE, so
+  `newValue(Class<C>)` always returns a `C`.
 - `EntityRecords`: `int[] generation`, `int[] table`, `int[] row`, an `int[]` free stack, grown by doubling.
   Handle = `(long) generation << 32 | index`, generation in 1…2^31−1 (starting at 1, so `0L` is never issued; bit 63
   never set). Destroying an entity frees its index (`table = -1`) and increments the generation; destroying an entity of
@@ -189,17 +191,21 @@ As sketched. Choices left open by the milestone:
   column; then `swapRemove` in the source, which moves the last row into the hole, nulls the vacated reference cells
   and returns the moved entity's handle (or `0L`), so `WorldImpl` updates that entity's record.
 - `WorldImpl` (`@Singleton`, `@ExposeAs({World.class, WorldImpl.class})`, `@Inject (Set<ComponentDescriptor>,
-  EngineConfig)`): the `World` contract of the sketch. `add(entity, value)`: resolves `value.getClass()` (IAE for a
-  non-component or an ambiguous class), checks the entity alive and the component absent (IAE; Milestone 2 makes it an
-  overwrite), moves the row through the cached transition, then `descriptor.copyIn(value, target,
-  target.column(id), row)`. `newValue(type)`: `type.cast(descriptor.newValue())`.
+  EngineConfig)`): the `World` contract of the sketch. Its constructor calls each descriptor's `newValue()` once and
+  keeps the result in the `ComponentType` as the component's default instance (never handed out; Milestone 2's
+  value-less adds copy from it). A `$C$$Impl` constructor that throws (a component constructor rejecting its zero-valued
+  arguments) throws out of the `WorldImpl` constructor, so engine build fails with that exception for every component in
+  the set, whether or not a system uses it. `add(entity, value)`: resolves `value.getClass()` (IAE for a non-component
+  or an ambiguous class), checks the entity alive and the component absent (IAE; Milestone 2 makes it an overwrite),
+  moves the row through the cached transition, then `descriptor.copyIn(value, target, target.column(id), row)`.
+  `newValue(type)`: `type.cast(descriptor.newValue())`.
 - `EngineImpl` (`@Singleton`, `@ExposeAs(Engine.class)`, `@Inject (WorldImpl, Set<SystemContribution>,
   EngineConfig)`): calls each contribution's `create` with its `EngineContext`, checks component ids, sets masks,
   groups systems by `SystemInfo.group()` and sorts each group by host binary name, then declaration index (§7.9);
   registers itself as the world's table listener and matches every existing table, then each new one once (bit-set
   containment over the masks). `systems(G)` returns the cached `SystemGroupImpl` for `G.getName()`, or a new cached
-  empty one for an unknown key. A `$C$$Impl` constructor that throws (a component constructor rejecting its
-  zero-valued arguments) throws out of `create`, so engine build fails with that exception.
+  empty one for an unknown key. `EngineImpl` depends on `WorldImpl`, so a throwing component constructor fails the
+  `World` before any system's `$C$$Impl` is created.
 - `SystemGroupImpl.tick(delta)`: IAE unless `delta >= 0` and finite (one comparison pair, NaN fails it); ISE when
   the engine's `ticking` flag is set; sets it, runs each system's `run(delta)` in order, clears it in `finally`, so a
   throwing system stops the tick and the throwable propagates unchanged.
@@ -281,10 +287,14 @@ ones included, so a host never looks for a descriptor that is not written yet an
   two-argument form: `$copyIn` reads it through a `C`-typed value, so a `protected` field of another package does not
   count); otherwise through a `VarHandle`. Its declaring class must be accessible from the component's package (it
   is named as `D.class` and as the receiver cast), else an error. An accessor that is package-private in a supertype
-  of another package cannot be overridden by `$C$$Impl`: an error.
+  of another package cannot be overridden by `$C$$Impl`: an error. An accessor pair is called directly by the value
+  copy when both methods pass the same two-argument `isAccessible` test; otherwise (a `protected` pair of a supertype
+  in another package, which `$C$$Impl` still overrides) through two `static final` `MethodHandle`s, its declaring
+  type named as for fields.
 - **Modules.** `context.elements().getModuleOf(declaring) != getModuleOf(component)` for any field's declaring class
   is the supertype-in-another-module error, whether or not the field would need a `VarHandle` (the milestone's rule,
-  stated for every field).
+  stated for every field); for an accessor pair, when it needs `MethodHandle`s (`privateLookupIn` needs the same
+  module).
 - **Constructor.** The no-argument non-private one, else the only non-private one; zero values per parameter:
   `0`, `0L`, `0f`, `0d`, `false`, `(byte) 0`, `(short) 0`, `(char) 0`, and `(T) null` with the parameter's type
   for references (exact for varargs and overloads; checked with javac 25 under `-Xlint:all`: no warning).
@@ -304,13 +314,15 @@ component, the member, the constructor, the parameter or the method):
   sealed, `private` (effective visibility); a supertype, transitively, annotated `@Component`.
 - Members: an abstract method that is not an accessor pair; a getter without its setter, a setter without its getter;
   a `final` instance field; a field or method declared or inherited (`Object`'s excepted) whose name starts with `$`;
-  two stored members with the same name; a field of a supertype in another module; an unresolved type variable; a
+  two stored members with the same name; a field of a supertype in another module, or a `protected` accessor pair of
+  one; an unresolved type variable; a
   member type not accessible from the component's package (each declared type in it: arguments, bounds, array
   components); no stored member (until tags).
 - Constructors: several non-private ones without a no-argument one, only private ones, the chosen one declaring checked
   exceptions.
-- Added by this plan (otherwise javac would fail on generated code): a `VarHandle` field whose declaring class the
-  component's package cannot name; an accessor `$C$$Impl` cannot override; a layout constant over 65,535 UTF-8 bytes.
+- Added by this plan (otherwise javac would fail on generated code): a `VarHandle` field or a `MethodHandle`
+  accessor whose declaring class the component's package cannot name (this narrows the vision: see *Decisions taken
+  by this plan*); an accessor `$C$$Impl` cannot override; a layout constant over 65,535 UTF-8 bytes.
 - Systems and hosts: as the milestone lists. The interception check matches what inject 0.2.0 intercepts: an
   annotation present on the method or its class whose type is directly annotated
   `be.imgn.inject.InterceptingAnnotation`; `@Nullable` is matched as the type-use annotation
@@ -321,9 +333,10 @@ component, the member, the constructor, the parameter or the method):
 With gaia's `JavaFile` and `GeneratedSources` (which adds `@Generated`), names from `ClassName.generatedName`
 (`ClassName.of(component).generatedName("Impl")`, `"Component"`; `ClassName.generatedName(method, "System")`;
 `ClassName.of(host).generatedName("Systems")`); methods through `Method.newConstructorBuilder()` and
-`Method.overriding(method, componentType, types)`. Generated names: columns `$c<i>`, row `$row`, handles `$h<i>`,
-typed views `$view<i>` (`i` = layout index). `$C$$Impl`, for a mixed abstract class `Mob extends Body` (`Body`
-declares `private int armor` in this package; `Mob` declares `public String name` and the pair `float x()`/`x(float)`):
+`Method.overriding(method, componentType, types)`. Generated names: columns `$c<i>`, row `$row`, handles `$h<i>`
+(`VarHandle`) and `$get<i>`/`$set<i>` (`MethodHandle`), typed views `$view<i>` (`i` = layout index). `$C$$Impl`, for a
+mixed abstract class `Mob extends Body` (`Body` declares `private int armor` in this package; `Mob` declares `public
+String name` and the pair `float x()`/`x(float)`):
 
 ```java
 public final class $Mob$$Impl extends Mob {
@@ -375,6 +388,25 @@ public final class $Mob$$Impl extends Mob {
 - `VarHandle` calls are exact: the receiver cast to the declaring class (`(Box<?>) this` when it is generic), the value
   cast to the erasure of the field's declared type (`(Object) $c3[$row]` for a field typed `T`), the result cast to it
   (`(int)`, `(List<?>)`); javac reports no redundant cast on signature-polymorphic calls (checked with javac 25).
+- **Accessors through `MethodHandle`s** (a `protected` pair `float x()`/`x(float)` declared in `a.Base`, a supertype
+  in another package of the same module): `$C$$Impl` overrides the pair on its column as usual; only the value copy
+  goes through the handles, `private static final MethodHandle $get<i>, $set<i>`, assigned in the static initializer
+  beside the `VarHandle`s:
+
+  ```java
+  var $lookup = MethodHandles.privateLookupIn(Base.class, MethodHandles.lookup());
+  $get2 = $lookup.findVirtual(Base.class, "x", MethodType.methodType(float.class));
+  $set2 = $lookup.findVirtual(Base.class, "x", MethodType.methodType(void.class, float.class));
+  // in $copyIn: table.floats(first + 2)[row] = (float) $get2.invokeExact((Base) value);
+  // in Milestone 2's $copyOut: $set2.invokeExact((Base) into, table.floats(first + 2)[row]);
+  ```
+
+  `invokeExact` with exact types: the receiver cast to the declaring class, the result cast to the erasure of the
+  member type (`(float)`, `(List<?>)`), the argument of that erased static type without a cast (javac reports a cast
+  to the argument's own type as redundant). `invokeExact` declares `Throwable`, so a copy method using handles wraps
+  its body in one `try` whose `catch (RuntimeException | Error e)` rethrows and whose `catch (Throwable e)` throws an
+  `UndeclaredThrowableException`. Checked with javac 25 under `-Xlint:all -Werror` (a direct `value.x()` on the
+  `C`-typed value is rejected, the handle form compiles and runs).
 - **Non-reifiable member types.** Accessor pairs and directly reached fields need the typed column: field
   `List<Item>[] $c<i>`, filled with `$view<i>(new List<?>[1])` in the constructor and
   `$view<i>(table.references(…))` in `$attach`, through the one helper the milestone allows,
@@ -410,7 +442,9 @@ gaia-processing-testing, the milestone's list, every compiling case with
 
 - `ComponentGenerationTest`: generated sources per column kind as field and as accessor pair; accessor interface,
   field class, mixed abstract class, non-component superclass with fields; private field and package-private field of
-  a supertype in another package (a `static final` `VarHandle` from `privateLookupIn`, no other reflection);
+  a supertype in another package (a `static final` `VarHandle` from `privateLookupIn`, no other reflection); a
+  `protected` accessor pair of a supertype in another package (`$get<i>`/`$set<i>` `MethodHandle`s from
+  `privateLookupIn`, `invokeExact` with exact types in `$copyIn`, the pair still overridden on its column);
   `transient` (a column) and static (none) fields; type-variable field; constructor with zero values; raw and wildcard
   member types; parameterized, bounded-wildcard and generic-array types (one view helper per such column, counted, and
   no other `@SuppressWarnings` in any generated source); `LAYOUT` in layout order (chain from the topmost,
@@ -422,14 +456,15 @@ gaia-processing-testing, the milestone's list, every compiling case with
 - `SeparateCompilationTest`: a first compilation's class output (`Compilation.generatedFiles()`) written to a JUnit
   `@TempDir` and prepended to `-classpath` (with `java.class.path`) in a second one, for: the layout read from
   `LAYOUT` (a host over a field component and over an accessor component, asserting the `$load`/`$store` calls), and
-  the missing-descriptor error (the component compiled without `EcsProcessor`). The supertype in another module: a
-  first compilation of a named module with the supertype, then the component's module compiled with
-  `--module-path` on that output.
+  the missing-descriptor error (the component compiled without `EcsProcessor`). The supertype in another module (a
+  field, and a `protected` accessor pair): a first compilation of a named module with the supertype, then the
+  component's module compiled with `--module-path` on that output.
 - `LocalComponentTest`: the local class error; the anonymous case asserts javac's own error.
 
-The fixtures need `be.imgn.ecs` annotations and the SPI types the generated code references; as the milestone states,
-they are declared in `ecs-processor`'s test sources (stubs with the real signatures, `Table` with its typed accessors
-included, in `src/test/resources/stubs`, compiled with each fixture), together with `inject` as a test dependency of
+The fixtures need `be.imgn.ecs` annotations and the SPI types the generated code references; they are stubs with the
+real signatures (`Table` with its typed accessors included) in `ecs-processor`'s test resources,
+`src/test/resources/stubs`, compiled with each fixture (the milestone says test sources; see *Decisions taken by this
+plan*), together with `inject` as a test dependency of
 `ecs-processor` for `@Inject`, `@IntoSet`, `Provider` and `InterceptingAnnotation` (non-compile scopes are ignored by
 `analyze`). Fixture components whose constructor calls a setter declare it package-private: javac's `this-escape`
 lint (part of `-Xlint:all`) warns on a public or protected constructor of a public class calling an overridable
@@ -439,18 +474,21 @@ method, and not on a package-private one (checked with javac 25). Drift between 
 ## Step 5: end to end (`ecs-tests`)
 
 - `src/main/java/be/imgn/ecs/tests/components`: `Position`, `Velocity` (accessor interfaces), `Sprite` (fields, with
-  `Layer`), `Target` (`public long entity`), `Health` (a field class with a private field and defaults set by its
-  package-private constructor), `Mob` (a mixed abstract class: extends the non-component `Body` with a field, declares
-  fields and accessor pairs, a concrete method using both, a package-private constructor setting a default through a
-  setter), `Inventory` (accessor pair of `List<Item>`, so the suppressed view helper compiles under the module's
-  `-Werror`), and the `@Simulation` group annotation. The existing step 1 `Position` class becomes the interface.
-  `src/test/java`: hosts and tests.
+  `Layer`), `Target` (`public long entity`), `Stamina` (a field class with a private field and defaults set by its
+  package-private constructor; not `Health`, the name Milestones 2 and 3 use for a class with a public no-argument
+  constructor), `Shield` (an abstract class inheriting a `protected` accessor pair from `ShieldBase` in
+  `be.imgn.ecs.tests.components.base`, reached by the value copy through `MethodHandle`s), `Mob` (a mixed abstract
+  class: extends the non-component `Body` with a field, declares fields and accessor pairs, a concrete method using
+  both, a package-private constructor setting a default through a setter), `Inventory` (accessor pair of `List<Item>`,
+  so the suppressed view helper compiles under the module's `-Werror`), and the `@Simulation` group annotation. The
+  existing step 1 `Position` class becomes the interface. `src/test/java`: hosts and tests.
 - Components stay in `src/main`, so their generated classes land in `target/generated-sources`, which the parent
   excludes from Error Prone. Hosts in `src/test` get their systems and contributions in `generated-test-sources`, which
   it does not exclude: `@Generated` turns Error Prone's warnings off there, its errors (NullAway included) still apply,
   and generated systems pass them (every field assigned in the constructor, no `null` argument).
-- Tests of the milestone's end-to-end list: `move` and `forget` over several tables; systems over `Health` (fields
-  reached directly and through `VarHandle`s) and `Mob` (the mix); `@Read` fields not written back; `newValue` of each
+- Tests of the milestone's end-to-end list: `move` and `forget` over several tables; systems over `Stamina` (fields
+  reached directly and through `VarHandle`s) and `Mob` (the mix); `Shield` round-tripping through `newValue`,
+  `world.add` and a system; `@Read` fields not written back; `newValue` of each
   shape holding the defaults (constructor values, setter-set defaults, zeros for an interface) and `world.add` copying
   them; `@EntityId`; ordering across hosts. inject behaviours: the generated factories exist; `TargetCleanup` (no
   `@Inject` constructor, reached only through `Provider<TargetCleanup>`) gets inject's default factory (**risk 4**:
@@ -459,11 +497,12 @@ method, and not on a package-private one (checked with javac 25). Drift between 
   the owner's decision); `@Default` empty sets beside contributions; a `@Singleton` host shared with application code;
   `World` injected into a host; `Provider<Engine>` in a host; an `Injector.builder()` override seen by the system.
 - **Isolated fixtures.** A component whose constructor throws on its zero-valued arguments cannot sit in the module's
-  sources: every injector of `ecs-tests` would fail. `IsolatedFixture` (test helper) compiles it and its host with
-  `TestCompiler` and both processors, writes the class output (classes and service files) to a `@TempDir`, and
-  creates the injector with a `URLClassLoader` over it (parent: the test class loader) as context class loader, which
-  inject's `ServiceLoader.load(Factory.class)` uses. The test expects the constructor's exception from
-  `getInstance(Engine.class)`. The interception compile error uses `TestCompiler` with both processors, as before.
+  sources: every injector of `ecs-tests` would fail. `IsolatedFixture` (test helper) compiles it with `TestCompiler` and
+  both processors, in two fixtures (with a host whose system uses it, and alone, used by no system), writes the class
+  output (classes and service files) to a `@TempDir`, and creates the injector with a `URLClassLoader` over it (parent:
+  the test class loader) as context class loader, which inject's `ServiceLoader.load(Factory.class)` uses. In both, the
+  test expects the constructor's exception from `getInstance(Engine.class)`, thrown while the `World` creates its
+  default instances. The interception compile error uses `TestCompiler` with both processors, as before.
 - `ZeroAllocationTest` exactly as the milestone states (`move` over accessors, `forget` over fields; churn adds a
   `world.newValue` value kept across iterations).
 - Engine build and injector creation time: a single-shot JMH benchmark (`EngineBuildBenchmark`,
@@ -536,9 +575,27 @@ method, and not on a package-private one (checked with javac 25). Drift between 
   library benchmarks.
 - The layout constant is `public static final String LAYOUT` on the descriptor, in the line format above, read with
   `getConstantValue()`; Milestone 1 uses it to know whether an earlier compilation's component has fields.
-- `$C$$Impl` carries the value copy (`$copyIn`, package-private static) so its `VarHandle`s stay private; the
+- `$C$$Impl` carries the value copy (`$copyIn`, package-private static) so its `VarHandle`s and `MethodHandle`s stay
+  private; the
   descriptor delegates. Systems create `$C$$Impl` with `new`; the descriptor's only factory is `newValue()`.
-- Generated member names `$c<i>`, `$row`, `$h<i>`, `$view<i>`, `$attach`, `$load`, `$store`, `$copyIn`.
+- Generated member names `$c<i>`, `$row`, `$h<i>`, `$get<i>`, `$set<i>`, `$view<i>`, `$attach`, `$load`, `$store`,
+  `$copyIn`.
+- Accessors the value copy cannot call directly (a `protected` pair of a supertype in another package) go through
+  `static final` `MethodHandle`s from `privateLookupIn` in `$C$$Impl`'s static initializer, called with `invokeExact`
+  with exact types inside one `try` per copy method (`RuntimeException` and `Error` rethrown, any other `Throwable`
+  wrapped in `UndeclaredThrowableException`); such a pair in a supertype of another module is a compile error.
+- The `World` creates one default instance per descriptor at construction (`newValue()`), kept in `ComponentType`;
+  a throwing component constructor therefore fails the `World`, hence engine build, for every component in the set.
+- `ComponentDescriptor` has public final `type()`, `columnCount()` and `kind(int)` beyond the milestone's SPI sketch,
+  for the runtime's registry and table creation.
+- `ecs-processor` takes `inject` as a test dependency (the milestone lists gaia-processing-testing, JUnit and AssertJ)
+  and keeps its fixture stubs in `src/test/resources/stubs` rather than test sources.
+- The engine-build and injector-creation times the milestone reports for the `ecs-tests` fixture are measured by
+  `EngineBuildBenchmark` (`Mode.SingleShotTime`) in `ecs-benchmarks`, over a fixture of the same shape.
+- Benchmark allocation tests run at 1,000 entities (100 for `GroupOverheadBenchmark`), which is not a workload size.
+- The check on a `VarHandle` field (or `MethodHandle` accessor) whose declaring class the component's package cannot
+  name narrows the vision, which accepts every non-component supertype: a component with a private field in a
+  package-private superclass of another package is rejected, since `D.class` cannot be named in generated code.
 - A field reached through a `VarHandle` keeps its column in the wildcard form and calls the handle with erased types,
   so no unchecked cast is needed for it; `VarHandle` calls cast the receiver to the declaring class.
 - `$load`/`$store` exist on every `$C$$Impl`; systems call them only for components with fields.
@@ -553,8 +610,9 @@ method, and not on a package-private one (checked with javac 25). Drift between 
 - Test components whose constructor calls a setter use a package-private constructor (`this-escape` lint).
 - Isolated fixtures (throwing constructor) run in their own class loader.
 
-None changes the vision or the milestone; the narrowed suppression is recorded in step 7, the rest in the code-gate
-summary.
+Where these differ from the milestone's wording (stubs, test dependency, the build benchmark's fixture), no behaviour
+or criterion changes; the declaring-class check narrows the vision (above). The narrowed suppression is recorded in
+step 7, the rest in the code-gate summary.
 
 ## Exit
 

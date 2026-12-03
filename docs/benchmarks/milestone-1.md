@@ -10,10 +10,7 @@
 
 ## Verdict on this machine
 
-- Gated ratios met: 20 of 23.
-- Not met: IterationBenchmark at 10,000, field / fieldBaseline.
-- Not met: FragmentationBenchmark at 100,000, field / fieldBaseline.
-- Not met: FragmentationBenchmark at 1,000,000, field / fieldBaseline.
+- Gated ratios met: 23 of 23.
 - An aarch64 machine: the thresholds gate on the aarch64 development machine.
 - The x86-64 case (AVX2 or wider) is unmeasured by this report.
 - Allocation: the benchmark allocation tests (`*AllocationTest`, part of `./mvnw verify`) count the benchmark thread's bytes exactly; this report does not run them.
@@ -22,63 +19,63 @@
 
 | Benchmark | Workload | Entities | Ratio | Value | Threshold | Rerun | Result |
 |---|---|---:|---|---:|---:|---:|---|
-| IterationBenchmark | – | 10,000 | accessor / accessorBaseline | 1.0222 ± 0.0392 | ≥ 0.90 | – | met |
-| IterationBenchmark | – | 10,000 | field / fieldBaseline | 0.6927 ± 0.0396 | ≥ 0.90 | – | **missed** |
-| IterationBenchmark | – | 100,000 | accessor / accessorBaseline | 1.1109 ± 0.0216 | ≥ 0.95 | – | met |
-| IterationBenchmark | – | 100,000 | field / fieldBaseline | 1.0067 ± 0.0394 | ≥ 0.95 | – | met |
-| IterationBenchmark | – | 1,000,000 | accessor / accessorBaseline | 1.0127 ± 0.0239 | ≥ 0.95 | – | met |
-| IterationBenchmark | – | 1,000,000 | field / fieldBaseline | 1.0038 ± 0.0415 | ≥ 0.95 | – | met |
-| FragmentationBenchmark | – | 100,000 | accessor / accessorBaseline | 0.9880 ± 0.0370 | ≥ 0.90 | – | met |
-| FragmentationBenchmark | – | 100,000 | field / fieldBaseline | 0.6674 ± 0.0415 | ≥ 0.90 | – | **missed** |
-| FragmentationBenchmark | – | 1,000,000 | accessor / accessorBaseline | 1.0463 ± 0.0459 | ≥ 0.90 | – | met |
-| FragmentationBenchmark | – | 1,000,000 | field / fieldBaseline | 0.7329 ± 0.0073 | ≥ 0.90 | – | **missed** |
-| FieldKindsBenchmark | MIXED | 100,000 | accessor / accessorBaseline | 1.0174 ± 0.0393 | ≥ 0.95 | – | met |
-| FieldKindsBenchmark | MIXED | 100,000 | field / fieldBaseline | 0.9925 ± 0.0598 | ≥ 0.95 | – | met |
-| FieldKindsBenchmark | MIXED | 1,000,000 | accessor / accessorBaseline | 1.0649 ± 0.0596 | ≥ 0.95 | – | met |
-| FieldKindsBenchmark | MIXED | 1,000,000 | field / fieldBaseline | 1.0043 ± 0.0206 | ≥ 0.95 | – | met |
-| FieldKindsBenchmark | WIDE | 100,000 | accessor / accessorBaseline | 0.9807 ± 0.0262 | ≥ 0.95 | – | met |
-| FieldKindsBenchmark | WIDE | 100,000 | field / fieldBaseline | 0.9746 ± 0.0300 | ≥ 0.95 | – | met |
-| FieldKindsBenchmark | WIDE | 1,000,000 | accessor / accessorBaseline | 1.0157 ± 0.0388 | ≥ 0.95 | – | met |
-| FieldKindsBenchmark | WIDE | 1,000,000 | field / fieldBaseline | 0.9792 ± 0.0370 | ≥ 0.95 | – | met |
-| EntityIdBenchmark | – | 100,000 | accessor / accessorBaseline | 1.0025 ± 0.0205 | ≥ 0.95 | – | met |
-| EntityIdBenchmark | – | 100,000 | field / fieldBaseline | 0.9956 ± 0.0166 | ≥ 0.95 | – | met |
-| EntityIdBenchmark | – | 1,000,000 | accessor / accessorBaseline | 1.0051 ± 0.0126 | ≥ 0.95 | – | met |
-| EntityIdBenchmark | – | 1,000,000 | field / fieldBaseline | 1.0072 ± 0.0163 | ≥ 0.95 | – | met |
-| GroupOverheadBenchmark | – | 100 | accessor / accessorBaseline | 1.0084 ± 0.0577 | ≥ 0.90 | – | met |
+| IterationBenchmark | – | 10,000 | accessor / accessorBaseline | 1.0025 ± 0.0248 | ≥ 0.90 | – | met |
+| IterationBenchmark | – | 10,000 | field / fieldBaseline | 0.9979 ± 0.0141 | ≥ 0.90 | – | met |
+| IterationBenchmark | – | 100,000 | accessor / accessorBaseline | 0.9901 ± 0.0341 | ≥ 0.95 | – | met |
+| IterationBenchmark | – | 100,000 | field / fieldBaseline | 0.9809 ± 0.0308 | ≥ 0.95 | – | met |
+| IterationBenchmark | – | 1,000,000 | accessor / accessorBaseline | 0.9954 ± 0.0214 | ≥ 0.95 | – | met |
+| IterationBenchmark | – | 1,000,000 | field / fieldBaseline | 0.9835 ± 0.0246 | ≥ 0.95 | – | met |
+| FragmentationBenchmark | – | 100,000 | accessor / accessorBaseline | 1.0012 ± 0.0293 | ≥ 0.90 | – | met |
+| FragmentationBenchmark | – | 100,000 | field / fieldBaseline | 0.9984 ± 0.0132 | ≥ 0.90 | – | met |
+| FragmentationBenchmark | – | 1,000,000 | accessor / accessorBaseline | 1.0117 ± 0.0144 | ≥ 0.90 | – | met |
+| FragmentationBenchmark | – | 1,000,000 | field / fieldBaseline | 0.9978 ± 0.0121 | ≥ 0.90 | – | met |
+| FieldKindsBenchmark | MIXED | 100,000 | accessor / accessorBaseline | 1.0216 ± 0.0257 | ≥ 0.95 | – | met |
+| FieldKindsBenchmark | MIXED | 100,000 | field / fieldBaseline | 1.0036 ± 0.0144 | ≥ 0.95 | – | met |
+| FieldKindsBenchmark | MIXED | 1,000,000 | accessor / accessorBaseline | 0.9996 ± 0.0138 | ≥ 0.95 | – | met |
+| FieldKindsBenchmark | MIXED | 1,000,000 | field / fieldBaseline | 1.0146 ± 0.0172 | ≥ 0.95 | – | met |
+| FieldKindsBenchmark | WIDE | 100,000 | accessor / accessorBaseline | 1.0114 ± 0.0286 | ≥ 0.95 | – | met |
+| FieldKindsBenchmark | WIDE | 100,000 | field / fieldBaseline | 0.9816 ± 0.0259 | ≥ 0.95 | – | met |
+| FieldKindsBenchmark | WIDE | 1,000,000 | accessor / accessorBaseline | 0.9688 ± 0.0209 | ≥ 0.95 | – | met |
+| FieldKindsBenchmark | WIDE | 1,000,000 | field / fieldBaseline | 0.9629 ± 0.0364 | ≥ 0.95 | – | met |
+| EntityIdBenchmark | – | 100,000 | accessor / accessorBaseline | 1.0303 ± 0.0293 | ≥ 0.95 | – | met |
+| EntityIdBenchmark | – | 100,000 | field / fieldBaseline | 0.9572 ± 0.0218 | ≥ 0.95 | – | met |
+| EntityIdBenchmark | – | 1,000,000 | accessor / accessorBaseline | 1.0464 ± 0.0200 | ≥ 0.95 | – | met |
+| EntityIdBenchmark | – | 1,000,000 | field / fieldBaseline | 0.9871 ± 0.0221 | ≥ 0.95 | – | met |
+| GroupOverheadBenchmark | – | 100 | accessor / accessorBaseline | 0.9980 ± 0.0212 | ≥ 0.90 | – | met |
 
 ## Scores (ticks/s, ± JMH's 99.9 % error; first run)
 
 | Benchmark | Workload | Entities | accessor | accessorBaseline | field | fieldBaseline | idiomaticBaseline |
 |---|---|---:|---:|---:|---:|---:|---:|
-| IterationBenchmark | – | 10,000 | 418,142.6 ± 12,608.4 | 409,052.3 ± 9,704.4 | 106,080.5 ± 5,367.2 | 153,137.9 ± 4,051.7 | 408,269.9 ± 14,104.6 |
-| IterationBenchmark | – | 100,000 | 35,890.3 ± 527.4 | 32,307.2 ± 411.4 | 9,903.3 ± 295.2 | 9,837.0 ± 249.9 | 33,043.1 ± 202.5 |
-| IterationBenchmark | – | 1,000,000 | 3,401.2 ± 59.8 | 3,358.7 ± 52.8 | 963.6 ± 21.1 | 959.9 ± 33.6 | 3,076.2 ± 36.1 |
-| FragmentationBenchmark | – | 100,000 | 33,981.4 ± 688.4 | 34,395.2 ± 1,082.6 | 9,989.3 ± 566.9 | 14,968.2 ± 379.0 | 33,000.3 ± 913.2 |
-| FragmentationBenchmark | – | 1,000,000 | 2,829.1 ± 105.5 | 2,703.9 ± 62.4 | 1,069.5 ± 6.3 | 1,459.2 ± 11.7 | 2,753.4 ± 67.4 |
-| FieldKindsBenchmark | MIXED | 100,000 | 14,877.8 ± 348.2 | 14,623.9 ± 450.0 | 2,546.0 ± 63.2 | 2,565.3 ± 140.9 | 11,419.0 ± 426.5 |
-| FieldKindsBenchmark | MIXED | 1,000,000 | 1,443.3 ± 27.6 | 1,355.3 ± 71.3 | 251.9 ± 4.6 | 250.8 ± 2.4 | 1,099.2 ± 53.4 |
-| FieldKindsBenchmark | WIDE | 100,000 | 78,418.7 ± 1,871.9 | 79,965.7 ± 967.8 | 663.7 ± 15.0 | 681.0 ± 14.3 | 82,288.1 ± 986.7 |
-| FieldKindsBenchmark | WIDE | 1,000,000 | 7,729.9 ± 175.1 | 7,610.4 ± 234.4 | 60.7 ± 1.9 | 62.0 ± 1.2 | 7,774.5 ± 401.9 |
-| EntityIdBenchmark | – | 100,000 | 7,447.4 ± 74.6 | 7,428.6 ± 132.8 | 7,212.7 ± 72.0 | 7,244.9 ± 96.7 | 7,460.4 ± 58.3 |
-| EntityIdBenchmark | – | 1,000,000 | 737.2 ± 4.1 | 733.5 ± 8.2 | 715.9 ± 10.5 | 710.8 ± 4.8 | 723.8 ± 18.9 |
-| GroupOverheadBenchmark | – | 100 | 346,586.7 ± 9,738.2 | 343,705.1 ± 17,118.7 | – | – | 437,115.9 ± 12,932.1 |
+| IterationBenchmark | – | 10,000 | 408,319.4 ± 9,088.8 | 407,294.8 ± 4,399.8 | 154,868.3 ± 1,567.1 | 155,195.8 ± 1,522.6 | 417,412.2 ± 9,691.1 |
+| IterationBenchmark | – | 100,000 | 32,662.3 ± 986.8 | 32,990.3 ± 548.4 | 10,094.0 ± 206.1 | 10,290.5 ± 245.9 | 33,644.6 ± 563.5 |
+| IterationBenchmark | – | 1,000,000 | 3,396.6 ± 43.3 | 3,412.3 ± 59.2 | 960.3 ± 7.3 | 976.4 ± 23.3 | 3,145.3 ± 69.8 |
+| FragmentationBenchmark | – | 100,000 | 34,806.2 ± 772.8 | 34,764.1 ± 663.8 | 15,749.8 ± 90.9 | 15,775.0 ± 187.0 | 34,129.8 ± 728.2 |
+| FragmentationBenchmark | – | 1,000,000 | 2,816.6 ± 30.8 | 2,783.9 ± 25.6 | 1,480.4 ± 14.6 | 1,483.7 ± 10.4 | 2,846.2 ± 42.0 |
+| FieldKindsBenchmark | MIXED | 100,000 | 14,895.1 ± 121.9 | 14,580.4 ± 347.1 | 2,613.9 ± 23.0 | 2,604.4 ± 29.5 | 11,799.5 ± 44.7 |
+| FieldKindsBenchmark | MIXED | 1,000,000 | 1,455.7 ± 17.3 | 1,456.2 ± 10.2 | 258.0 ± 2.8 | 254.3 ± 3.3 | 1,137.5 ± 14.8 |
+| FieldKindsBenchmark | WIDE | 100,000 | 80,366.9 ± 1,325.8 | 79,462.6 ± 1,826.6 | 686.1 ± 17.5 | 699.0 ± 4.6 | 83,965.1 ± 497.9 |
+| FieldKindsBenchmark | WIDE | 1,000,000 | 7,765.8 ± 101.9 | 8,016.0 ± 137.4 | 61.5 ± 2.2 | 63.8 ± 0.8 | 8,307.0 ± 175.6 |
+| EntityIdBenchmark | – | 100,000 | 7,375.0 ± 95.5 | 7,157.9 ± 181.4 | 6,802.4 ± 121.7 | 7,106.9 ± 100.4 | 7,299.6 ± 85.3 |
+| EntityIdBenchmark | – | 1,000,000 | 723.5 ± 8.0 | 691.4 ± 10.8 | 679.6 ± 11.0 | 688.4 ± 10.6 | 720.7 ± 6.6 |
+| GroupOverheadBenchmark | – | 100 | 353,087.2 ± 4,594.5 | 353,787.8 ± 5,921.9 | – | – | 457,039.8 ± 3,663.3 |
 
 ## Reported ratios (first run)
 
 | Benchmark | Workload | Entities | accessor / idiomaticBaseline | field / idiomaticBaseline | accessor / field |
 |---|---|---:|---:|---:|---:|
-| IterationBenchmark | – | 10,000 | 1.0242 ± 0.0470 | 0.2598 ± 0.0159 | 3.9417 ± 0.2322 |
-| IterationBenchmark | – | 100,000 | 1.0862 ± 0.0173 | 0.2997 ± 0.0091 | 3.6241 ± 0.1204 |
-| IterationBenchmark | – | 1,000,000 | 1.1057 ± 0.0234 | 0.3132 ± 0.0078 | 3.5298 ± 0.0992 |
-| FragmentationBenchmark | – | 100,000 | 1.0297 ± 0.0353 | 0.3027 ± 0.0191 | 3.4018 ± 0.2050 |
-| FragmentationBenchmark | – | 1,000,000 | 1.0275 ± 0.0458 | 0.3884 ± 0.0098 | 2.6453 ± 0.0999 |
-| FieldKindsBenchmark | MIXED | 100,000 | 1.3029 ± 0.0574 | 0.2230 ± 0.0100 | 5.8436 ± 0.1994 |
-| FieldKindsBenchmark | MIXED | 1,000,000 | 1.3131 ± 0.0685 | 0.2292 ± 0.0119 | 5.7293 ± 0.1508 |
-| FieldKindsBenchmark | WIDE | 100,000 | 0.9530 ± 0.0255 | 0.0081 ± 0.0002 | 118.1536 ± 3.8830 |
-| FieldKindsBenchmark | WIDE | 1,000,000 | 0.9943 ± 0.0561 | 0.0078 ± 0.0005 | 127.4141 ± 4.9956 |
-| EntityIdBenchmark | – | 100,000 | 0.9983 ± 0.0127 | 0.9668 ± 0.0122 | 1.0325 ± 0.0146 |
-| EntityIdBenchmark | – | 1,000,000 | 1.0186 ± 0.0272 | 0.9891 ± 0.0297 | 1.0298 ± 0.0162 |
-| GroupOverheadBenchmark | – | 100 | 0.7929 ± 0.0324 | – | – |
+| IterationBenchmark | – | 10,000 | 0.9782 ± 0.0315 | 0.3710 ± 0.0094 | 2.6366 ± 0.0645 |
+| IterationBenchmark | – | 100,000 | 0.9708 ± 0.0335 | 0.3000 ± 0.0079 | 3.2358 ± 0.1180 |
+| IterationBenchmark | – | 1,000,000 | 1.0799 ± 0.0276 | 0.3053 ± 0.0072 | 3.5368 ± 0.0524 |
+| FragmentationBenchmark | – | 100,000 | 1.0198 ± 0.0314 | 0.4615 ± 0.0102 | 2.2099 ± 0.0507 |
+| FragmentationBenchmark | – | 1,000,000 | 0.9896 ± 0.0182 | 0.5201 ± 0.0092 | 1.9026 ± 0.0280 |
+| FieldKindsBenchmark | MIXED | 100,000 | 1.2623 ± 0.0114 | 0.2215 ± 0.0021 | 5.6984 ± 0.0684 |
+| FieldKindsBenchmark | MIXED | 1,000,000 | 1.2797 ± 0.0225 | 0.2268 ± 0.0039 | 5.6428 ± 0.0911 |
+| FieldKindsBenchmark | WIDE | 100,000 | 0.9571 ± 0.0168 | 0.0082 ± 0.0002 | 117.1382 ± 3.5633 |
+| FieldKindsBenchmark | WIDE | 1,000,000 | 0.9348 ± 0.0233 | 0.0074 ± 0.0003 | 126.3446 ± 4.8110 |
+| EntityIdBenchmark | – | 100,000 | 1.0103 ± 0.0176 | 0.9319 ± 0.0199 | 1.0842 ± 0.0239 |
+| EntityIdBenchmark | – | 1,000,000 | 1.0039 ± 0.0144 | 0.9429 ± 0.0175 | 1.0646 ± 0.0209 |
+| GroupOverheadBenchmark | – | 100 | 0.7726 ± 0.0118 | – | – |
 
 ## WorldChurnBenchmark (operations/s; no ratio)
 
@@ -86,14 +83,14 @@ One operation destroys an entity, creates one and adds two components.
 
 | Entities | generic |
 |---:|---:|
-| 100,000 | 9,660,861.1 ± 216,824.0 |
+| 100,000 | 9,777,879.2 ± 145,070.0 |
 
 ## EngineBuildBenchmark (ms, one cold call per fork; no gate)
 
 | Method | Time |
 |---|---:|
-| buildEngine | 14.702 ± 3.209 |
-| createInjector | 25.563 ± 16.068 |
+| buildEngine | 11.873 ± 1.793 |
+| createInjector | 21.564 ± 5.075 |
 
 ## Method
 

@@ -7,7 +7,7 @@
     <parent>
         <groupId>be.imgn.parent</groupId>
         <artifactId>parent</artifactId>
-        <version>2026-11-01</version>
+        <version>2026-12-01</version>
         <relativePath/>
     </parent>
 
@@ -36,7 +36,7 @@
     </modules>
 
     <properties>
-        <gaia.version>0.1.2</gaia.version>
+        <gaia.version>0.2.0</gaia.version>
         <inject.version>0.1.1</inject.version>
         <jmh.version>1.37</jmh.version>
     </properties>

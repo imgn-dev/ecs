@@ -1,5 +1,7 @@
 package be.imgn.ecs.internal;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.ecs.Commands;
 import be.imgn.ecs.spi.Table;
 import java.util.Arrays;
@@ -14,10 +16,13 @@ import org.jspecify.annotations.Nullable;
 /// sequences are left under the current one, so a range never spans two ids.
 public final class CommandBuffer {
 
-    private static final byte CREATE = 0;
-    private static final byte DESTROY = 1;
-    private static final byte ADD = 2;
-    private static final byte REMOVE = 3;
+    // An operation's code: the operation in the low OP_BITS bits, the component of an add or a remove above them.
+    private static final int CREATE = 0;
+    private static final int DESTROY = 1;
+    private static final int ADD = 2;
+    private static final int REMOVE = 3;
+    private static final int OP_BITS = 2;
+    private static final int OP_MASK = (1 << OP_BITS) - 1;
     private static final int INITIAL_CAPACITY = 16;
     private static final long SEQUENCES = 1L << Integer.SIZE;
     private static final long MIN_SEQUENCES_LEFT = 1L << 31;
@@ -28,9 +33,8 @@ public final class CommandBuffer {
     private final BufferIds ids;
     private final Commands commands;
 
-    private byte[] ops = new byte[INITIAL_CAPACITY];
+    private int[] codes = new int[INITIAL_CAPACITY];
     private long[] operands = new long[INITIAL_CAPACITY];
-    private int[] components = new int[INITIAL_CAPACITY];
     // The row of an add's value in the buffer's table of its component.
     private int[] slots = new int[INITIAL_CAPACITY];
     private int count;
@@ -44,6 +48,22 @@ public final class CommandBuffer {
     // The real handles of the range's creations applied so far, indexed by sequence minus rangeStart.
     private long[] resolved = new long[INITIAL_CAPACITY];
     private int applied;
+
+    // The last run of the current apply that was looked up: from memoSource through the operations of
+    // [memoFrom, memoFrom + memoLength) to memoTarget, and the copies of its added values there. A run of the same
+    // operations from the same table reaches the same table and copies into the same columns, so it skips the
+    // lookups: a transition is a chain of dependent loads per operation, where comparing the operations is not.
+    private @Nullable Table memoSource;
+    private @Nullable Table memoTarget;
+    private int memoFrom;
+    private int memoLength;
+    // One copy per cell of an added value that memoTarget holds, in record order: the add's offset in the run, its
+    // buffer table and column there, and memoTarget's column.
+    private int copies;
+    private int[] copyOffsets = new int[INITIAL_CAPACITY];
+    private @Nullable Table[] copySources = new Table[INITIAL_CAPACITY];
+    private int[] copySourceColumns = new int[INITIAL_CAPACITY];
+    private int[] copyColumns = new int[INITIAL_CAPACITY];
 
     CommandBuffer(WorldImpl world) {
         this.world = world;
@@ -84,7 +104,7 @@ public final class CommandBuffer {
             resolved = Arrays.copyOf(resolved, (int) Math.min(2L * resolved.length, MAX_CREATES));
         }
         var handle = Long.MIN_VALUE | (long) id << Integer.SIZE | nextSequence++;
-        append(CREATE, handle, -1, -1);
+        append(CREATE, handle, -1);
         return handle;
     }
 
@@ -96,7 +116,7 @@ public final class CommandBuffer {
     public void destroy(long entity) {
         checkRecording();
         checkOperand(entity);
-        append(DESTROY, entity, -1, -1);
+        append(DESTROY, entity, -1);
     }
 
     /// Records the addition of a component; returns the component's table, whose last row is where the caller
@@ -109,21 +129,21 @@ public final class CommandBuffer {
             table = new Table(0, world.descriptors(), new int[] {componentId}, INITIAL_CAPACITY);
             tables[componentId] = table;
         }
-        append(ADD, entity, componentId, table.append(entity));
+        append(componentId << OP_BITS | ADD, entity, table.append(entity));
         return table;
     }
 
     /// Drops the addition just recorded, whose value could not be copied.
     void unrecord() {
         count--;
-        table(components[count]).swapRemove(slots[count]);
+        table(codes[count] >>> OP_BITS).swapRemove(slots[count]);
     }
 
     /// Records the removal of a component.
     void recordRemove(long entity, int componentId) {
         checkRecording();
         checkOperand(entity);
-        append(REMOVE, entity, componentId, -1);
+        append(componentId << OP_BITS | REMOVE, entity, -1);
     }
 
     /// Returns the buffer's table of a component it recorded an addition of.
@@ -144,13 +164,15 @@ public final class CommandBuffer {
     ///
     /// @throws IllegalStateException if a provisional operand does not resolve: see [#resolve(long)]
     void apply() {
+        // The memo's operations are those of this apply's arrays.
+        memoSource = null;
         var i = 0;
         while (i < count) {
-            var op = ops[i];
+            var op = codes[i] & OP_MASK;
             var operand = operands[i];
             var end = i + 1;
             if (op != DESTROY) {
-                while (end < count && ops[end] >= ADD && operands[end] == operand) {
+                while (end < count && (codes[end] & OP_MASK) >= ADD && operands[end] == operand) {
                     end++;
                 }
             }
@@ -177,7 +199,7 @@ public final class CommandBuffer {
         var table = target(world.tables().root(), from, to);
         var entity = world.createEntity(table);
         resolved[applied++] = entity;
-        copyAdded(table, world.rowOf(entity), from, to);
+        copyAdded(table, world.rowOf(entity), from);
     }
 
     // Applies the adds and removes of [from, to) to a live entity.
@@ -188,8 +210,8 @@ public final class CommandBuffer {
             // Overwrites only, or a run that leaves the table and comes back: one by one, so the entity's row ends
             // where those moves put it.
             for (var i = from; i < to; i++) {
-                var component = components[i];
-                if (ops[i] == ADD) {
+                var component = codes[i] >>> OP_BITS;
+                if ((codes[i] & OP_MASK) == ADD) {
                     world.addFrom(entity, component, table(component), slots[i]);
                 } else {
                     world.removeComponent(entity, component);
@@ -198,16 +220,37 @@ public final class CommandBuffer {
             return;
         }
         world.moveEntity(entity, source, target);
-        copyAdded(target, world.rowOf(entity), from, to);
+        copyAdded(target, world.rowOf(entity), from);
     }
 
-    // The table reached from `table` through the adds and removes of [from, to), one transition per operation as
-    // when they apply one by one, so the same tables exist afterwards, created in the same order.
-    private Table target(Table table, int from, int to) {
+    // The table reached from `source` through the adds and removes of [from, to); looks it up and plans the copies
+    // of the added values there, unless the memo holds the same run.
+    private Table target(Table source, int from, int to) {
+        var length = to - from;
+        if (source != memoSource || length != memoLength || !sameOperations(from, memoFrom, length)) {
+            lookUp(source, from, to);
+        }
+        return requireNonNull(memoTarget);
+    }
+
+    private boolean sameOperations(int from, int other, int length) {
+        for (var k = 0; k < length; k++) {
+            if (codes[from + k] != codes[other + k]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // One transition per operation as when they apply one by one, so the same tables exist afterwards, created in
+    // the same order; then one copy per cell of each add whose component the target holds, in record order, so the
+    // last add of a component gives its value.
+    private void lookUp(Table source, int from, int to) {
+        var table = source;
         var tables = world.tables();
         for (var i = from; i < to; i++) {
-            var component = components[i];
-            if (ops[i] == ADD) {
+            var component = codes[i] >>> OP_BITS;
+            if ((codes[i] & OP_MASK) == ADD) {
                 if (!table.contains(component)) {
                     table = tables.withComponent(table, component);
                 }
@@ -215,17 +258,48 @@ public final class CommandBuffer {
                 table = tables.withoutComponent(table, component);
             }
         }
-        return table;
+        var descriptors = world.descriptors();
+        copies = 0;
+        for (var i = from; i < to; i++) {
+            var component = codes[i] >>> OP_BITS;
+            var column = table.column(component);
+            if ((codes[i] & OP_MASK) == ADD && column >= 0) {
+                var cells = descriptors[component].columnCount();
+                if (copies + cells > copyColumns.length) {
+                    growCopies(copies + cells);
+                }
+                for (var c = 0; c < cells; c++) {
+                    copyOffsets[copies] = i - from;
+                    copySources[copies] = table(component);
+                    copySourceColumns[copies] = c;
+                    copyColumns[copies] = column + c;
+                    copies++;
+                }
+            }
+        }
+        memoSource = source;
+        memoTarget = table;
+        memoFrom = from;
+        memoLength = to - from;
     }
 
-    // Copies the values of the adds of [from, to) whose component the table holds, in record order, so the last
-    // add of a component gives its value.
-    private void copyAdded(Table table, int row, int from, int to) {
-        for (var i = from; i < to; i++) {
-            var component = components[i];
-            if (ops[i] == ADD && table.contains(component)) {
-                table.copyComponent(component, row, table(component), slots[i]);
-            }
+    private void growCopies(int needed) {
+        var capacity = Math.max(needed, 2 * copyColumns.length);
+        copyOffsets = Arrays.copyOf(copyOffsets, capacity);
+        copySources = Arrays.copyOf(copySources, capacity);
+        copySourceColumns = Arrays.copyOf(copySourceColumns, capacity);
+        copyColumns = Arrays.copyOf(copyColumns, capacity);
+    }
+
+    // Copies the added values of the run starting at `from`, the memo's run, into a row of its target.
+    private void copyAdded(Table target, int row, int from) {
+        for (var k = 0; k < copies; k++) {
+            target.copyCell(
+                    row,
+                    copyColumns[k],
+                    requireNonNull(copySources[k]),
+                    slots[from + copyOffsets[k]],
+                    copySourceColumns[k]);
         }
     }
 
@@ -284,7 +358,7 @@ public final class CommandBuffer {
 
     /// Returns the capacity of the operation arrays.
     int capacity() {
-        return ops.length;
+        return codes.length;
     }
 
     /// Opens the range at a sequence, on an empty buffer; for tests of id renewal, which would otherwise take 2^31
@@ -331,17 +405,15 @@ public final class CommandBuffer {
         }
     }
 
-    private void append(byte op, long operand, int component, int slot) {
-        if (count == ops.length) {
+    private void append(int code, long operand, int slot) {
+        if (count == codes.length) {
             var capacity = count * 2;
-            ops = Arrays.copyOf(ops, capacity);
+            codes = Arrays.copyOf(codes, capacity);
             operands = Arrays.copyOf(operands, capacity);
-            components = Arrays.copyOf(components, capacity);
             slots = Arrays.copyOf(slots, capacity);
         }
-        ops[count] = op;
+        codes[count] = code;
         operands[count] = operand;
-        components[count] = component;
         slots[count] = slot;
         count++;
     }

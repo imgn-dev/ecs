@@ -278,6 +278,44 @@ class TableTest {
         assertRow(target, targetRow, 1);
     }
 
+    @Test
+    void copyCellCopiesOneCellBetweenColumnsOfTheSameKind() {
+        var source = new Table(0, DESCRIPTORS, new int[] {2}, 4);
+        var target = table(0, 2);
+        var row = source.append(7);
+        source.floats(0)[row] = 2f;
+        source.floats(1)[row] = 3f;
+        target.append(8);
+        var targetRow = target.append(7);
+
+        target.copyCell(targetRow, 4, source, row, 0);
+
+        assertThat(target.floats(4)).startsWith(0f, 2f);
+        assertThat(target.floats(3)).startsWith(0f, 0f);
+        assertThatThrownBy(() -> target.copyCell(2, 4, source, row, 0)).isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> target.copyCell(targetRow, 4, source, 1, 0))
+                .isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> target.copyCell(targetRow, 5, source, row, 0))
+                .isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> target.copyCell(targetRow, 0, source, row, 0)).isInstanceOf(ClassCastException.class);
+    }
+
+    @Test
+    void copyCellCopiesEveryColumnKind() {
+        var source = new Table(0, ALL_KINDS_DESCRIPTORS, new int[] {0, 1}, 4);
+        var target = new Table(1, ALL_KINDS_DESCRIPTORS, new int[] {0}, 4);
+        source.append(7);
+        var row = source.append(8);
+        fillRow(source, row, 1);
+        var targetRow = target.append(8);
+
+        for (var column = 0; column < ColumnKind.values().length; column++) {
+            target.copyCell(targetRow, column, source, row, column);
+        }
+
+        assertRow(target, targetRow, 1);
+    }
+
     private static void fillRow(Table table, int row, int value) {
         table.booleans(0)[row] = value % 2 == 1;
         table.bytes(1)[row] = (byte) value;

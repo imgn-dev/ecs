@@ -19,7 +19,7 @@ public final class Table {
 
     private static final int NO_TARGET = -1;
 
-    // Column kinds as byte codes for copyCell: an enum switch is measurably slower there, the flush's hot path.
+    // Column kinds as byte codes for copyValue: an enum switch is measurably slower there, the flush's hot path.
     private static final byte BOOLEAN_KIND = 0;
     private static final byte BYTE_KIND = 1;
     private static final byte SHORT_KIND = 2;
@@ -285,7 +285,7 @@ public final class Table {
             var targetFirst = target.firstColumn[component];
             if (targetFirst >= 0) {
                 var targetColumn = targetFirst + column - firstColumn[component];
-                copyCell(columnKinds[column], columns[column], row, target.columns[targetColumn], targetRow);
+                copyValue(columnKinds[column], columns[column], row, target.columns[targetColumn], targetRow);
             }
         }
     }
@@ -304,7 +304,7 @@ public final class Table {
         var moved = 0L;
         if (row != last) {
             for (var column = 0; column < columns.length; column++) {
-                copyCell(columnKinds[column], columns[column], last, columns[column], row);
+                copyValue(columnKinds[column], columns[column], last, columns[column], row);
             }
             moved = entities[last];
             entities[row] = moved;
@@ -346,8 +346,27 @@ public final class Table {
         var fromFirst = from.firstColumn[componentId];
         checkArgument(first >= 0 && fromFirst >= 0, "both tables must hold the component");
         for (var column = first; column < columns.length && columnComponent[column] == componentId; column++) {
-            copyCell(columnKinds[column], from.columns[fromFirst + column - first], fromRow, columns[column], row);
+            copyValue(columnKinds[column], from.columns[fromFirst + column - first], fromRow, columns[column], row);
         }
+    }
+
+    /// Copies a cell of another table into a cell of this one; engine-only. The flush copies a buffered value this
+    /// way, cell by cell, through the columns it looked up once for a run of operations.
+    ///
+    /// @param row the row in this table
+    /// @param column the column in this table
+    /// @param from the other table, of the same world
+    /// @param fromRow the row in the other table
+    /// @param fromColumn the column in the other table, of the same kind as `column`
+    /// @throws NullPointerException if `from` is `null`
+    /// @throws IndexOutOfBoundsException if a row or a column is not one of its table
+    /// @throws ClassCastException if the columns differ in kind
+    /// @throws ArrayStoreException if the other cell's value does not fit this column
+    /// @since 0.1.0
+    public void copyCell(int row, int column, Table from, int fromRow, int fromColumn) {
+        checkIndex(row, size);
+        checkIndex(fromRow, from.size);
+        copyValue(from.columnKinds[fromColumn], from.columns[fromColumn], fromRow, columns[column], row);
     }
 
     /// Removes every row, keeping the capacity; engine-only. The reference cells are cleared, so the table keeps no
@@ -443,7 +462,7 @@ public final class Table {
 
     // A typed store per kind: System.arraycopy on an Object-typed array takes the generic stub, several times slower
     // for a single cell.
-    private static void copyCell(byte kind, Object from, int fromRow, Object to, int toRow) {
+    private static void copyValue(byte kind, Object from, int fromRow, Object to, int toRow) {
         switch (kind) {
             case BOOLEAN_KIND -> ((boolean[]) to)[toRow] = ((boolean[]) from)[fromRow];
             case BYTE_KIND -> ((byte[]) to)[toRow] = ((byte[]) from)[fromRow];

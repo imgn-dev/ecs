@@ -425,6 +425,125 @@ class CommandBufferTest {
     }
 
     @Test
+    void repeatedRunsEachCopyTheirOwnValues() {
+        var buffer = buffer();
+        for (var i = 0; i < 3; i++) {
+            var handle = buffer.commands().create();
+            positions(buffer).add(buffer.commands(), handle, position(world, i, -i));
+            healths(buffer).add(buffer.commands(), handle, health(10 + i, i, "r"));
+            frozen(buffer).add(buffer.commands(), handle);
+        }
+
+        flush(buffer);
+
+        assertThat(world.tables().count()).isEqualTo(4);
+        var table = world.tables().get(3);
+        assertThat(table.size()).isEqualTo(3);
+        for (var row = 0; row < 3; row++) {
+            var entity = table.entities()[row];
+            assertThat(x(world, entity)).isEqualTo(row);
+            assertThat(y(world, entity)).isEqualTo(-row);
+            assertThat(points(world, entity)).isEqualTo(10 + row);
+            assertThat(described(world, entity)).isEqualTo("r:" + row);
+        }
+    }
+
+    @Test
+    void aRunLikeThePreviousOneFromAnotherTableReachesItsOwnTarget() {
+        var positioned = world.create();
+        world.add(positioned, position(world, 1, 2));
+        var moving = world.create();
+        world.add(moving, velocity(3));
+        var buffer = buffer();
+
+        healths(buffer).add(buffer.commands(), positioned, health(4, 0, ""));
+        healths(buffer).add(buffer.commands(), moving, health(5, 0, ""));
+        flush(buffer);
+
+        assertThat(world.has(positioned, Position.class)).isTrue();
+        assertThat(world.has(positioned, Velocity.class)).isFalse();
+        assertThat(points(world, positioned)).isEqualTo(4);
+        assertThat(x(world, positioned)).isEqualTo(1f);
+        assertThat(world.has(moving, Position.class)).isFalse();
+        assertThat(world.has(moving, Velocity.class)).isTrue();
+        assertThat(points(world, moving)).isEqualTo(5);
+        assertThat(dx(moving)).isEqualTo(3f);
+    }
+
+    @Test
+    void runsDifferingFromThePreviousOneInAnOperationOrInLengthReachTheirOwnTargets() {
+        var buffer = buffer();
+        var positions = positions(buffer);
+        var both = buffer.commands().create();
+        positions.add(buffer.commands(), both, position(world, 1, 0));
+        healths(buffer).add(buffer.commands(), both, health(1, 0, ""));
+        var removed = buffer.commands().create();
+        positions.add(buffer.commands(), removed, position(world, 2, 0));
+        positions.remove(buffer.commands(), removed);
+        var longer = buffer.commands().create();
+        positions.add(buffer.commands(), longer, position(world, 3, 0));
+        healths(buffer).add(buffer.commands(), longer, health(3, 0, ""));
+        frozen(buffer).add(buffer.commands(), longer);
+        var shorter = buffer.commands().create();
+        positions.add(buffer.commands(), shorter, position(world, 4, 0));
+
+        flush(buffer);
+
+        var entities = new long[4];
+        for (var id = 0; id < world.tables().count(); id++) {
+            var table = world.tables().get(id);
+            for (var row = 0; row < table.size(); row++) {
+                var entity = table.entities()[row];
+                entities[EntityRecords.index(entity)] = entity;
+            }
+        }
+        assertThat(world.entityCount()).isEqualTo(4);
+        assertThat(x(world, entities[0])).isEqualTo(1f);
+        assertThat(points(world, entities[0])).isEqualTo(1);
+        assertThat(world.has(entities[0], Frozen.class)).isFalse();
+        assertThat(world.tableOf(entities[1])).isSameAs(world.tables().root());
+        assertThat(x(world, entities[2])).isEqualTo(3f);
+        assertThat(points(world, entities[2])).isEqualTo(3);
+        assertThat(world.has(entities[2], Frozen.class)).isTrue();
+        assertThat(x(world, entities[3])).isEqualTo(4f);
+        assertThat(world.has(entities[3], Health.class)).isFalse();
+    }
+
+    @Test
+    void anAddAndARemoveOfOneComponentDoNotShareATarget() {
+        var removed = world.create();
+        world.add(removed, position(world, 1, 2));
+        var overwritten = world.create();
+        world.add(overwritten, position(world, 3, 4));
+        var buffer = buffer();
+
+        positions(buffer).remove(buffer.commands(), removed);
+        positions(buffer).add(buffer.commands(), overwritten, position(world, 5, 6));
+        flush(buffer);
+
+        assertThat(world.has(removed, Position.class)).isFalse();
+        assertThat(world.has(overwritten, Position.class)).isTrue();
+        assertThat(x(world, overwritten)).isEqualTo(5f);
+    }
+
+    @Test
+    void aRunOfALaterFlushAtTheSamePositionsIsLookedUpAgain() {
+        var buffer = buffer();
+        var first = buffer.commands().create();
+        positions(buffer).add(buffer.commands(), first, position(world, 1, 0));
+        flush(buffer);
+        var second = buffer.commands().create();
+        healths(buffer).add(buffer.commands(), second, health(2, 0, ""));
+        flush(buffer);
+
+        var positionOnly = world.tables().get(world.tables().root().addTarget(id(world, Position.class)));
+        var healthOnly = world.tables().get(world.tables().root().addTarget(id(world, Health.class)));
+        assertThat(positionOnly.size()).isEqualTo(1);
+        assertThat(healthOnly.size()).isEqualTo(1);
+        assertThat(points(world, healthOnly.entities()[0])).isEqualTo(2);
+    }
+
+    @Test
     void aProvisionalOperandFailingAfterARunLeavesTheRunAppliedAndNothingAfter() {
         var creator = buffer();
         var user = buffer();

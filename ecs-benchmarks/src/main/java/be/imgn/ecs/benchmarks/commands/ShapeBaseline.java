@@ -12,7 +12,8 @@ import be.imgn.ecs.benchmarks.components.VelocityBaseline;
 
 /// `shapeBaseline`: the generated systems' three loops over hand-written storage, `Position` and `Velocity` through
 /// accessor implementations attached per table, `Health` loaded before the host call and written back after it (not
-/// for `respawn`, which reads it); `respawn` records into a hand-written buffer, applied after the loops.
+/// for `respawn`, which reads it); `respawn` records into a hand-written buffer, applied after the loops as the
+/// engine's flush applies its buffer: see [Respawns#apply(BaselineWorld)].
 final class ShapeBaseline {
     private final CommandsHost host;
     private final int top;

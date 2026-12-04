@@ -69,6 +69,26 @@ final class BaselineWorld {
         return tables[tableOf[(int) entity]];
     }
 
+    int rowOf(long entity) {
+        return rows[(int) entity];
+    }
+
+    /// The table without components.
+    BaselineTable root() {
+        return tables[0];
+    }
+
+    /// The table reached by adding a component to a table that does not hold it, through the cached transition,
+    /// created and cached on first use.
+    BaselineTable withComponent(BaselineTable from, int component) {
+        var targetId = from.addTarget(component);
+        if (targetId < 0) {
+            targetId = table(from.components() | 1 << component).id();
+            from.cacheAddTarget(component, targetId);
+        }
+        return tables[targetId];
+    }
+
     /// Creates an entity in the table without components.
     long create() {
         return create(tables[0]);
@@ -110,12 +130,7 @@ final class BaselineWorld {
     int add(long entity, int component) {
         var index = (int) entity;
         var source = tables[tableOf[index]];
-        var targetId = source.addTarget(component);
-        if (targetId < 0) {
-            targetId = table(source.components() | 1 << component).id();
-            source.cacheAddTarget(component, targetId);
-        }
-        var target = tables[targetId];
+        var target = withComponent(source, component);
         var targetRow = target.append(entity);
         var row = rows[index];
         source.moveRow(row, target, targetRow);
@@ -123,7 +138,7 @@ final class BaselineWorld {
         if (moved != 0L) {
             rows[(int) moved] = row;
         }
-        tableOf[index] = targetId;
+        tableOf[index] = target.id();
         rows[index] = targetRow;
         return targetRow;
     }

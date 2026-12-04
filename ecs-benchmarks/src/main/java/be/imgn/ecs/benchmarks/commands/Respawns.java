@@ -33,26 +33,27 @@ final class Respawns {
         count++;
     }
 
-    /// Applies the respawns in record order, with the engine's transition sequence: the destruction, the creation
-    /// in the table without components, then one move per added component and for the tag; then empties the buffer.
+    /// Applies the respawns in record order, as the engine's flush applies a destruction, then a creation with the
+    /// adds recorded right after it: the destruction; the table the adds end in, reached from the table without
+    /// components through one cached transition per added component and for the tag; the creation straight in that
+    /// table; then the values copied into its row, column by column, in record order. Then empties the buffer.
     void apply(BaselineWorld world) {
         for (var i = 0; i < count; i++) {
             world.destroy(entities[i]);
-            var entity = world.create();
-            var row = world.add(entity, BaselineWorld.POSITION);
-            var table = world.tableOf(entity);
+            var table = world.root();
+            table = world.withComponent(table, BaselineWorld.POSITION);
+            table = world.withComponent(table, BaselineWorld.VELOCITY);
+            table = world.withComponent(table, BaselineWorld.HEALTH);
+            table = world.withComponent(table, BaselineWorld.ENEMY);
+            var entity = world.create(table);
+            var row = world.rowOf(entity);
             var column = table.column(BaselineWorld.POSITION);
             table.floats(column)[row] = x[i];
             table.floats(column + 1)[row] = y[i];
-            row = world.add(entity, BaselineWorld.VELOCITY);
-            table = world.tableOf(entity);
             column = table.column(BaselineWorld.VELOCITY);
             table.floats(column)[row] = dx[i];
             table.floats(column + 1)[row] = dy[i];
-            row = world.add(entity, BaselineWorld.HEALTH);
-            table = world.tableOf(entity);
             table.ints(table.column(BaselineWorld.HEALTH))[row] = points[i];
-            world.add(entity, BaselineWorld.ENEMY);
         }
         count = 0;
     }

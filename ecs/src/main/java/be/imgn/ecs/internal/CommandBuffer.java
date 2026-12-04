@@ -99,9 +99,9 @@ public final class CommandBuffer {
         append(DESTROY, entity, -1, -1);
     }
 
-    /// Records the addition of a component; returns the row of the component's table where the caller copies the
-    /// value.
-    int recordAdd(long entity, int componentId) {
+    /// Records the addition of a component; returns the component's table, whose last row is where the caller
+    /// copies the value.
+    Table recordAdd(long entity, int componentId) {
         checkRecording();
         checkOperand(entity);
         var table = tables[componentId];
@@ -109,9 +109,8 @@ public final class CommandBuffer {
             table = new Table(0, world.descriptors(), new int[] {componentId}, INITIAL_CAPACITY);
             tables[componentId] = table;
         }
-        var slot = table.append(entity);
-        append(ADD, entity, componentId, slot);
-        return slot;
+        append(ADD, entity, componentId, table.append(entity));
+        return table;
     }
 
     /// Drops the addition just recorded, whose value could not be copied.
@@ -317,7 +316,9 @@ public final class CommandBuffer {
 
     private void checkOperand(long entity) {
         if (entity < 0) {
-            var owner = ids.get(bufferId(entity));
+            // The buffer's own handles, the common operand, skip the lookup: its current id maps to itself.
+            var bufferId = bufferId(entity);
+            var owner = bufferId == id ? this : ids.get(bufferId);
             if (owner == null
                     || Long.compareUnsigned(
                                     (entity & SEQUENCE_MASK) - owner.rangeStart, owner.nextSequence - owner.rangeStart)

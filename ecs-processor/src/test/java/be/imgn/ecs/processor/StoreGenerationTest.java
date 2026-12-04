@@ -78,10 +78,10 @@ class StoreGenerationTest {
                         requireNonNull(value, "value");
                         checkWritable();
                         checkAccess();
-                        int slot = support().record(commands, entity, componentId());
+                        var buffer = support().record(commands, entity, componentId());
                         var copied = false;
                         try {
-                            $Position$$Impl.$copyIn(value, support().buffer(commands, componentId()), 0, slot);
+                            $Position$$Impl.$copyIn(value, buffer, 0, buffer.size() - 1);
                             copied = true;
                         } finally {
                             if (!copied) {
@@ -95,9 +95,9 @@ class StoreGenerationTest {
                         requireNonNull(commands, "commands");
                         checkWritable();
                         checkAccess();
-                        int slot = support().record(commands, entity, componentId());
-                        $Position$$Impl.$copyIn(($Position$$Impl) support().defaults(componentId()), \
-                support().buffer(commands, componentId()), 0, slot);
+                        var buffer = support().record(commands, entity, componentId());
+                        $Position$$Impl.$copyIn(($Position$$Impl) support().defaults(componentId()), buffer, 0, \
+                buffer.size() - 1);
                     }
 
                     @Override
@@ -148,7 +148,7 @@ class StoreGenerationTest {
                 .contains("public final class $Health$$Store extends Store<Health> {")
                 .contains("$Health$$Impl.$copyOut(table, column, (int) location, into);")
                 .contains("$Health$$Impl.$copyIn(from, table, column, (int) location);")
-                .contains("$Health$$Impl.$copyIn(value, support().buffer(commands, componentId()), 0, slot);")
+                .contains("$Health$$Impl.$copyIn(value, buffer, 0, buffer.size() - 1);")
                 .contains("$Health$$Impl.$copyIn(($Health$$Impl) support().defaults(componentId()),");
         assertThat(compilation).generatedSourceFile("example.$Health$$Impl").contains("""
                     static void $copyOut(Table table, int first, int row, Health into) {

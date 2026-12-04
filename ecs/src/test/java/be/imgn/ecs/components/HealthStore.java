@@ -53,10 +53,10 @@ public final class HealthStore extends Store<Health> {
         requireNonNull(value, "value");
         checkWritable();
         checkAccess();
-        int slot = support().record(commands, entity, componentId());
+        var buffer = support().record(commands, entity, componentId());
         var copied = false;
         try {
-            HealthImpl.$copyIn(value, support().buffer(commands, componentId()), 0, slot);
+            HealthImpl.$copyIn(value, buffer, 0, buffer.size() - 1);
             copied = true;
         } finally {
             if (!copied) {
@@ -70,9 +70,8 @@ public final class HealthStore extends Store<Health> {
         requireNonNull(commands, "commands");
         checkWritable();
         checkAccess();
-        int slot = support().record(commands, entity, componentId());
-        HealthImpl.$copyIn(
-                (HealthImpl) support().defaults(componentId()), support().buffer(commands, componentId()), 0, slot);
+        var buffer = support().record(commands, entity, componentId());
+        HealthImpl.$copyIn((HealthImpl) support().defaults(componentId()), buffer, 0, buffer.size() - 1);
     }
 
     @Override

@@ -37,18 +37,13 @@ final class StoreSupportImpl extends StoreSupport {
     }
 
     @Override
-    public int record(Commands commands, long entity, int componentId) {
+    public Table record(Commands commands, long entity, int componentId) {
         return COMMANDS.buffer(commands).recordAdd(entity, componentId);
     }
 
     @Override
     public void unrecord(Commands commands) {
         COMMANDS.buffer(commands).unrecord();
-    }
-
-    @Override
-    public Table buffer(Commands commands, int componentId) {
-        return COMMANDS.buffer(commands).table(componentId);
     }
 
     @Override

@@ -132,10 +132,10 @@ final class StoreGenerator {
             return add.addStatement("support().record(commands, entity, componentId())")
                     .build();
         }
-        return add.addStatement("int slot = support().record(commands, entity, componentId())")
+        return add.addStatement("var buffer = support().record(commands, entity, componentId())")
                 .addStatement("var copied = false")
                 .beginControlFlow("try")
-                .addStatement("$T.$$copyIn(value, support().buffer(commands, componentId()), 0, slot)", model.impl())
+                .addStatement("$T.$$copyIn(value, buffer, 0, buffer.size() - 1)", model.impl())
                 .addStatement("copied = true")
                 .nextControlFlow("finally")
                 .beginControlFlow("if (!copied)")
@@ -158,10 +158,9 @@ final class StoreGenerator {
             return add.addStatement("support().record(commands, entity, componentId())")
                     .build();
         }
-        return add.addStatement("int slot = support().record(commands, entity, componentId())")
+        return add.addStatement("var buffer = support().record(commands, entity, componentId())")
                 .addStatement(
-                        "$T.$$copyIn(($T) support().defaults(componentId()), support().buffer(commands, componentId()),"
-                                + " 0, slot)",
+                        "$T.$$copyIn(($T) support().defaults(componentId()), buffer, 0, buffer.size() - 1)",
                         model.impl(),
                         model.impl())
                 .build();

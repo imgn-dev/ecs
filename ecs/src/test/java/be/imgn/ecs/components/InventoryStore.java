@@ -53,10 +53,10 @@ public final class InventoryStore extends Store<Inventory> {
         requireNonNull(value, "value");
         checkWritable();
         checkAccess();
-        int slot = support().record(commands, entity, componentId());
+        var buffer = support().record(commands, entity, componentId());
         var copied = false;
         try {
-            InventoryImpl.$copyIn(value, support().buffer(commands, componentId()), 0, slot);
+            InventoryImpl.$copyIn(value, buffer, 0, buffer.size() - 1);
             copied = true;
         } finally {
             if (!copied) {
@@ -70,9 +70,8 @@ public final class InventoryStore extends Store<Inventory> {
         requireNonNull(commands, "commands");
         checkWritable();
         checkAccess();
-        int slot = support().record(commands, entity, componentId());
-        InventoryImpl.$copyIn(
-                (InventoryImpl) support().defaults(componentId()), support().buffer(commands, componentId()), 0, slot);
+        var buffer = support().record(commands, entity, componentId());
+        InventoryImpl.$copyIn((InventoryImpl) support().defaults(componentId()), buffer, 0, buffer.size() - 1);
     }
 
     @Override

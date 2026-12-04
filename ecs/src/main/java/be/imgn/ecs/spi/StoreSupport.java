@@ -47,32 +47,23 @@ public abstract class StoreSupport {
     /// @since 0.1.0
     public abstract boolean has(long entity, int componentId);
 
-    /// Records the addition of a component and returns the row of the buffer table where the caller copies its
-    /// value; see [#buffer(Commands, int)].
+    /// Records the addition of a component and returns the buffer's table of that component, whose last row is
+    /// where the caller copies the value: a table holding the component alone, one row per recorded addition.
     ///
     /// @param commands the running system's buffer
     /// @param entity a real handle, or a provisional handle of the current flush
     /// @param componentId the component's id
-    /// @return the row in the buffer's table of the component
+    /// @return the buffer's table of the component, its last row the addition's
     /// @throws IllegalStateException if the buffer's system is not running
     /// @throws IllegalArgumentException if a real handle is not alive, or if a provisional handle is stale
     /// @since 0.1.0
-    public abstract int record(Commands commands, long entity, int componentId);
+    public abstract Table record(Commands commands, long entity, int componentId);
 
     /// Drops the addition [#record(Commands, long, int)] just recorded, when copying its value threw.
     ///
     /// @param commands the buffer the addition was recorded on
     /// @since 0.1.0
     public abstract void unrecord(Commands commands);
-
-    /// Returns a buffer's table of a component: a table holding that component alone, whose rows are the values of
-    /// the recorded additions.
-    ///
-    /// @param commands the buffer, which has recorded an addition of the component
-    /// @param componentId the component's id
-    /// @return the buffer's table of the component
-    /// @since 0.1.0
-    public abstract Table buffer(Commands commands, int componentId);
 
     /// Records the removal of a component.
     ///

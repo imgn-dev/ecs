@@ -541,6 +541,30 @@ class CommandBufferTest {
     }
 
     @Test
+    void recordReturnsTheComponentTableWithTheAdditionInItsLastRow() {
+        var buffer = buffer();
+        var other = buffer();
+        var support = world.support();
+        var position = id(world, Position.class);
+        var real = world.create();
+        var own = buffer.commands().create();
+        var foreign = other.commands().create();
+
+        var table = support.record(buffer.commands(), real, position);
+        assertThat(table).isSameAs(buffer.table(position));
+        assertThat(table.size()).isEqualTo(1);
+        assertThat(table.entities()[0]).isEqualTo(real);
+
+        assertThat(support.record(buffer.commands(), own, position)).isSameAs(table);
+        assertThat(support.record(buffer.commands(), foreign, position)).isSameAs(table);
+        assertThat(table.size()).isEqualTo(3);
+        assertThat(table.entities()[1]).isEqualTo(own);
+        assertThat(table.entities()[2]).isEqualTo(foreign);
+        // The creation, then the three additions.
+        assertThat(buffer.size()).isEqualTo(4);
+    }
+
+    @Test
     void aThrowingCopyRecordsNothing() {
         var entity = world.create();
         var buffer = buffer();

@@ -13,11 +13,9 @@ public abstract class StoreSupport {
 
     public abstract boolean has(long entity, int componentId);
 
-    public abstract int record(Commands commands, long entity, int componentId);
+    public abstract Table record(Commands commands, long entity, int componentId);
 
     public abstract void unrecord(Commands commands);
-
-    public abstract Table buffer(Commands commands, int componentId);
 
     public abstract void recordRemove(Commands commands, long entity, int componentId);
 

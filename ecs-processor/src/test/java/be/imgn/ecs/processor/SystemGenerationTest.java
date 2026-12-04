@@ -309,16 +309,17 @@ class SystemGenerationTest {
                 .contains("""
                         var host = provider.get();
                         int id0 = context.componentId("example.Health");
-                        int id1 = context.componentId("example.Position");
-                        int id2 = context.componentId("example.Enemy");
                         var info0 = new SystemInfo("example.Movement", "respawn", 0, "example.Simulation", false, \
                 "example.Health");
                         var commands0 = context.commands(info0);
                         return new GeneratedSystem[] {
                             new $Movement$$respawn$$System(info0, host, id0, commands0, \
-                new $Position$$Store(context.stores(), id1, false, commands0), \
-                new $Health$$Store(context.stores(), id0, false, commands0), \
-                new $Enemy$$Store(context.stores(), id2, false, commands0)),
+                new $Position$$Store(context.stores(), context.storeComponentId(info0, "example.Position"), false, \
+                commands0), \
+                new $Health$$Store(context.stores(), context.storeComponentId(info0, "example.Health"), false, \
+                commands0), \
+                new $Enemy$$Store(context.stores(), context.storeComponentId(info0, "example.Enemy"), false, \
+                commands0)),
                         };
                 """);
     }
@@ -354,7 +355,8 @@ class SystemGenerationTest {
                         var commands0 = context.commands(info0);
                         return new GeneratedSystem[] {
                             new $Movement$$chase$$System(info0, host, id0, \
-                new $Position$$Store(context.stores(), id1, true, commands0)),
+                new $Position$$Store(context.stores(), context.storeComponentId(info0, "example.Position"), true, \
+                commands0)),
                             new $Movement$$move$$System(new SystemInfo("example.Movement", "move", 1, \
                 "example.Simulation", false, "example.Velocity"), host, id0),
                         };

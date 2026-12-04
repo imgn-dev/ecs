@@ -32,9 +32,10 @@ import org.openjdk.jmh.annotations.Warmup;
 /// stores. Hit points are spread over the workload's range and reset to its top, so 1 % or 10 % of the entities
 /// respawn per tick. `shapeBaseline` runs the same loops over hand-written storage of the engine's layout and
 /// applies the same changes as the engine's flush: each respawned entity created straight in the table its adds end
-/// in, found through the same cached transitions, then its values copied there; `idiomaticBaseline` creates each
-/// respawned entity straight in its one table, with no transition. Gate: `library` / `shapeBaseline` ≥ 0.45 at 1 %,
-/// ≥ 0.35 at 10 %.
+/// in, found through the same cached transitions when its run differs from the last one looked up in the flush and
+/// reused from it otherwise, as the flush's memo does, then its values copied there; `idiomaticBaseline` creates
+/// each respawned entity straight in its one table, with no transition. Gate: `library` / `shapeBaseline` ≥ 0.45 at
+/// 1 %, ≥ 0.35 at 10 %.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)

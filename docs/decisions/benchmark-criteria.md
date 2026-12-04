@@ -46,8 +46,10 @@ Each milestone document states its benchmarks and ratios.
 **Status:** decided by the owner on 2026-12-04; revisited in a later milestone.
 
 `library` / `shapeBaseline` is gated at ≥ 0.45 at 1 % churn and ≥ 0.35 at 10 %, against a `shapeBaseline` that
-mirrors the engine's coalesced flush by hand. Measured: 0.53 ± 0.03 and 0.41 ± 0.02. The remaining gap has two
-parts:
+mirrors the engine's coalesced flush by hand, its lookups reused across identical runs as the flush's memo reuses
+them. Measured: 0.51 ± 0.02 and 0.43 ± 0.02 (0.53 and 0.41 against the earlier baseline, which looked up every
+respawn's transitions and columns). Each threshold is the ratio minus 0.05, rounded down to 0.05, and is kept where
+the ratio did not fall: 0.45 at 1 %, 0.35 kept at 10 %. The remaining gap has two parts:
 
 - **The respawn system's loop.** C2 leaves the nine or so non-inlined runtime calls of the rare respawn branch in
   the row loop, which costs register spills and field reloads on every scanned row (about 1.2 ns per row at 1 %).

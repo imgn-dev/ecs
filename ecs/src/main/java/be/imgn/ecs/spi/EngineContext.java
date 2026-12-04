@@ -28,6 +28,17 @@ public interface EngineContext {
     /// @since 0.1.0
     StoreSupport stores();
 
+    /// Returns the id of the component of a member's `Store` parameter, for the store's constructor.
+    ///
+    /// @param member the member's metadata, the one its generated system reports
+    /// @param binaryName the component type's binary name
+    /// @return the component's id
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalStateException if the world has no descriptor for the component (naming the component and the
+    /// member)
+    /// @since 0.1.0
+    int storeComponentId(MemberInfo member, String binaryName);
+
     /// Returns a member's buffer, for its `Commands` parameter and as the owner of its `Store` parameters.
     ///
     /// The first call for a member creates its buffer; later calls return the same one. A system's buffer is

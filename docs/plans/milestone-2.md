@@ -66,6 +66,7 @@ public abstract Store<?> newStore(StoreSupport support, int componentId);   // n
 public abstract void copyOut(Table table, int column, int row, Object into);
 // EngineContext gains:
 StoreSupport stores();
+int storeComponentId(MemberInfo member, String binaryName);  // ISE naming the member if no descriptor
 Commands commands(MemberInfo member);
 // SystemInfo gains:
 public SystemInfo(String host, String method, int declarationIndex, String group, boolean flush, String... components);
@@ -146,8 +147,10 @@ The cast of the default instance is to `$C$$Impl`, which needs no unchecked conv
   - `void addValue(long entity, int componentId, Object value)`, the immediate add shared with `World.add`;
   - `boolean has(long entity, int componentId)`;
   - `boolean ticking()`.
-- **`EngineContext`**: `stores()` and `commands(MemberInfo)`. `commands` creates the member's buffer on first call
-  and returns the same one afterwards.
+- **`EngineContext`**: `stores()`, `storeComponentId(MemberInfo, String)` and `commands(MemberInfo)`. `commands`
+  creates the member's buffer on first call and returns the same one afterwards. `storeComponentId` is the id of a
+  store parameter's component; without a descriptor it fails engine build as a component parameter does, naming
+  the system and the component.
 - **`ComponentDescriptor`**:
   - `newStore(StoreSupport, int)`, abstract;
   - `copyOut(Table, int column, int row, Object into)`, abstract: the reverse of `copyIn`, which `StoreSupport` does
@@ -253,7 +256,8 @@ hand-written `GeneratedSystem`s for the in-tick tests.
     elements; for the current round's components, the step already knows which stores it generates.
 - **Contribution:**
   - per system with a `Commands` or `Store` parameter: `var commandsN = context.commands(info)`, then
-    `new $C$$Store(context.stores(), idN, readOnly, commandsN)` per store parameter;
+    `new $C$$Store(context.stores(), context.storeComponentId(infoN, "C"), readOnly, commandsN)` per store
+    parameter;
   - `SystemInfo` gets `flush`.
 - **Generated system:** it takes the `Commands` and store instances in its constructor and passes them to the host
   call; the loop is otherwise unchanged.
@@ -319,9 +323,10 @@ hand-written `GeneratedSystem`s for the in-tick tests.
 12. **`requires static transitive org.jspecify`**, for the `@Nullable` of generated stores.
 13. **`CommandsBenchmark` respawns with three adds and the tag** (`Position`, `Velocity`, `Health`, `Enemy`):
     without `Velocity`, respawned entities would leave `move`'s tables. `shapeBaseline` mirrors the coalesced flush by
-    hand: a swap-remove destroy, a walk of the four cached transitions, one append into the final table, then typed
-    stores per column. Its thresholds are 0.45 at 1 % and 0.35 at 10 % (the owner's decision of 2026-12-04,
-    [benchmark-criteria](../decisions/benchmark-criteria.md)).
+    hand: a swap-remove destroy, a walk of the four cached transitions (once per flush, reused by each identical
+    respawn as the flush reuses an identical run's lookups), one append into the final table, then typed stores per
+    column. Its thresholds are 0.45 at 1 % and 0.35 at 10 % (the owner's decision of 2026-12-04, measured 0.51 and
+    0.43, [benchmark-criteria](../decisions/benchmark-criteria.md)).
 14. **`EmptyCommandsBenchmark`'s systems take a `@Read Store<Position>`** beside their `Commands`.
 
 ## Exit

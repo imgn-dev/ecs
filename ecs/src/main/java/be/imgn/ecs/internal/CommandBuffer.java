@@ -93,11 +93,16 @@ public final class CommandBuffer {
     /// Records the creation of an entity.
     ///
     /// @return its provisional handle
-    /// @throws IllegalStateException if the buffer does not record, or if its range is full
+    /// @throws IllegalStateException if the buffer does not record, if its range is full, or if its id has no
+    /// sequence left because a discard found no fresh id
     public long create() {
         checkRecording();
         var offset = nextSequence - rangeStart;
-        if (offset == MAX_CREATES || nextSequence == SEQUENCES) {
+        if (nextSequence == SEQUENCES) {
+            throw new IllegalStateException(
+                    "The world's command buffer ids are exhausted, and this buffer has no sequence left under its id");
+        }
+        if (offset == MAX_CREATES) {
             throw new IllegalStateException("A buffer holds at most 2^31 - 1 creations between two flushes");
         }
         if (offset == resolved.length) {

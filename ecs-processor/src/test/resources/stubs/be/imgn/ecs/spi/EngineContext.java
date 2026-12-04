@@ -10,5 +10,7 @@ public interface EngineContext {
 
     StoreSupport stores();
 
+    int storeComponentId(MemberInfo member, String binaryName);
+
     Commands commands(MemberInfo member);
 }

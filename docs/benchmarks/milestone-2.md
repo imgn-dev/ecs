@@ -48,8 +48,8 @@
 | StoreAccessBenchmark | – | 1,000,000 | field / fieldBaseline | 0.9821 ± 0.0345 | ≥ 0.90 | – | met |
 | GroupOverheadBenchmark | – | 100 | accessor / accessorBaseline | 0.9771 ± 0.0254 | ≥ 0.90 | – | met |
 | EmptyCommandsBenchmark | – | 100 | accessor (with) / accessor (without) | 0.9722 ± 0.0297 | ≥ 0.95 | – | met |
-| CommandsBenchmark | ONE_PERCENT | 100,000 | library / shapeBaseline | 0.5269 ± 0.0333 | ≥ 0.45 | – | met |
-| CommandsBenchmark | TEN_PERCENT | 100,000 | library / shapeBaseline | 0.4115 ± 0.0208 | ≥ 0.35 | – | met |
+| CommandsBenchmark | ONE_PERCENT | 100,000 | library / shapeBaseline | 0.5114 ± 0.0221 | ≥ 0.45 | – | met |
+| CommandsBenchmark | TEN_PERCENT | 100,000 | library / shapeBaseline | 0.4324 ± 0.0189 | ≥ 0.35 | – | met |
 | WorldChurnBenchmark | – | 100,000 | typed / generic | 1.0566 ± 0.0476 | ≥ 0.95 | – | met |
 
 ## Scores (ticks/s, ± JMH's 99.9 % error; first run)
@@ -94,8 +94,8 @@
 
 | Workload | Entities | library | shapeBaseline | idiomaticBaseline | library / idiomaticBaseline |
 |---|---:|---:|---:|---:|---:|
-| ONE_PERCENT | 100,000 | 2,890.2 ± 108.8 | 5,484.9 ± 278.1 | 7,382.9 ± 226.3 | 0.3915 ± 0.0190 |
-| TEN_PERCENT | 100,000 | 655.7 ± 30.8 | 1,593.3 ± 30.1 | 2,459.8 ± 288.2 | 0.2666 ± 0.0337 |
+| ONE_PERCENT | 100,000 | 3,026.9 ± 88.6 | 5,918.7 ± 188.6 | 7,558.4 ± 179.5 | 0.4005 ± 0.0151 |
+| TEN_PERCENT | 100,000 | 708.2 ± 30.6 | 1,637.8 ± 11.3 | 2,675.5 ± 109.3 | 0.2647 ± 0.0157 |
 
 ## EmptyCommandsBenchmark (ticks/s, ± JMH's 99.9 % error; first run)
 
@@ -157,3 +157,4 @@ The Milestone 1 report, run on this build and machine (the tick loop changed): g
 - `idiomaticBaseline` indexes the accessor shape's columns directly; `accessor` / `field` compares the shapes.
 - `EmptyCommandsBenchmark`'s `commands` parameter is part of its methods' names, so `with` and `without` form one cell: they run in the same session, and are rerun together.
 - The `CommandsBenchmark` thresholds are the owner's of 2026-12-04 ([benchmark-criteria](../decisions/benchmark-criteria.md)).
+- The `CommandsBenchmark` gated rows and scores come from a later run of `CommandsBenchmark` alone (same machine, default settings), after `shapeBaseline` was made to reuse its lookups across identical runs as the flush does.

@@ -478,6 +478,58 @@ class TickTest {
     }
 
     @Test
+    void aFlushThatThrowsAtAFlushSystemStopsTheTickAndTheNextTickRunsNormally() {
+        var group =
+                engine(simulation("a.A"), flushing("b.B"), simulation("c.C")).systems(Simulation.class);
+        var a = members.get(0);
+        var b = members.get(1);
+        var c = members.get(2);
+        var target = world.create();
+        var count = world.entityCount();
+        var created = new long[1];
+        a.step(() -> {
+            created[0] = a.commands().create();
+            a.positions().add(a.commands(), created[0], position(world, 1, 0));
+        });
+        b.step(() -> {
+            b.healths().add(b.commands(), target, health(5, 0, "applied"));
+            b.commands().destroy(created[0]);
+            b.healths().add(b.commands(), target, health(6, 0, "dropped"));
+            b.positions().add(b.commands(), target, position(world, 9, 9));
+        });
+        c.step(() -> c.commands().create());
+        // B's buffer is applied before A's, so B's destroy of A's provisional handle fails B's flush.
+        world.flusher().reversed(true);
+
+        assertThatThrownBy(() -> group.tick(1f))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("before the buffer that created it is applied");
+
+        assertThat(log).containsExactly("a.A#run", "b.B#run");
+        assertThat(points(world, target)).isEqualTo(5);
+        assertThat(described(world, target)).isEqualTo("applied:0");
+        assertThat(world.has(target, Position.class)).isFalse();
+        assertThat(world.entityCount()).isEqualTo(count);
+        assertThat(world.ticking()).isFalse();
+        for (var member : members) {
+            assertThat(buffer(member).size()).isZero();
+            assertThat(record(member, target))
+                    .allSatisfy(refused -> assertThat(refused).isInstanceOf(IllegalStateException.class));
+        }
+
+        world.flusher().reversed(false);
+        var seen = new ArrayList<Object>();
+        b.step(() -> seen.add(world.entityCount()));
+        c.step(() -> seen.add(world.entityCount()));
+        group.tick(1f);
+
+        assertThat(log).endsWith("a.A#run", "b.B#run", "c.C#run");
+        assertThat(seen).containsExactly(count, count + 1);
+        assertThat(x(world, positionTable().entities()[0])).isEqualTo(1f);
+        assertThat(world.entityCount()).isEqualTo(count + 1);
+    }
+
+    @Test
     void aProvisionalHandleKeptFromAnEarlierTickIsStale() {
         var group = engine(simulation("a.A")).systems(Simulation.class);
         var a = members.getFirst();
@@ -526,6 +578,23 @@ class TickTest {
         assertThatThrownBy(() -> context.commands(info))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("built");
+    }
+
+    @Test
+    void aStoreOfAComponentWithoutDescriptorFailsEngineBuild() {
+        var info = new SystemInfo("a.A", "run", 0, SIMULATION);
+        var contribution = new Contribution(context -> {
+            context.commands(info);
+            // As the generated contribution looks up a store parameter's component, before creating the store.
+            context.storeComponentId(info, "a.Missing");
+            return new GeneratedSystem[] {new ScriptedSystem(info, log)};
+        });
+
+        assertThatThrownBy(() ->
+                        new EngineImpl(world, new LinkedHashSet<>(List.of(contribution)), EngineConfig.defaults()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("System a.A#run uses component a.Missing, which has no descriptor: compile it with"
+                        + " ecs-processor");
     }
 
     @Test

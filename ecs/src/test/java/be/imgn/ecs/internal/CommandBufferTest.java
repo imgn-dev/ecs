@@ -141,6 +141,17 @@ class CommandBufferTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("exhausted");
         assertThat(world.entityCount()).isEqualTo(1);
+
+        // A discard that keeps the last sequences' id leaves no sequence for the next create.
+        buffer.nextSequence((1L << 32) - 1);
+        buffer.commands().create();
+        buffer.discard();
+
+        assertThatThrownBy(() -> buffer.commands().create())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("The world's command buffer ids are exhausted, and this buffer has no sequence left under"
+                        + " its id");
+        assertThat(buffer.size()).isZero();
     }
 
     @Test

@@ -101,14 +101,16 @@ public final class EngineImpl implements Engine {
         for (var component : system.info().components()) {
             var id = world.componentId(component);
             if (id < 0) {
-                throw new IllegalStateException(
-                        "System " + system.info().host() + "#" + system.info().method()
-                                + " uses component " + component
-                                + ", which has no descriptor: compile it with ecs-processor");
+                throw noDescriptor(system.info(), component);
             }
             mask[id / Long.SIZE] |= 1L << id;
         }
         return mask;
+    }
+
+    private static IllegalStateException noDescriptor(MemberInfo member, String component) {
+        return new IllegalStateException("System " + member.host() + "#" + member.method() + " uses component "
+                + component + ", which has no descriptor: compile it with ecs-processor");
     }
 
     private void match(Table table) {
@@ -144,6 +146,16 @@ public final class EngineImpl implements Engine {
         @Override
         public StoreSupport stores() {
             return world.support();
+        }
+
+        @Override
+        public int storeComponentId(MemberInfo member, String binaryName) {
+            requireNonNull(member, "member");
+            var id = world.componentId(requireNonNull(binaryName, "binaryName"));
+            if (id < 0) {
+                throw noDescriptor(member, binaryName);
+            }
+            return id;
         }
 
         @Override

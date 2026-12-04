@@ -111,7 +111,9 @@ class SeparateCompilationTest {
         assertThat(compilation)
                 .generatedSourceFile("app.$Host$$Systems")
                 .contains("import example.$Position$$Store;")
-                .contains("new $Position$$Store(context.stores(), id1, true, commands0)");
+                .contains(
+                        "new $Position$$Store(context.stores(), context.storeComponentId(info0, \"example.Position\"),"
+                                + " true, commands0)");
         assertThat(compilation.generatedSourceFile("example.$Position$$Store")).isEmpty();
     }
 

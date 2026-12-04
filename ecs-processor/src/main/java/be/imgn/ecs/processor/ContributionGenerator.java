@@ -1,7 +1,5 @@
 package be.imgn.ecs.processor;
 
-import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
-import be.imgn.ecs.processor.SystemParameter.StoreParameter;
 import be.imgn.gaia.processing.source.Annotation;
 import be.imgn.gaia.processing.source.ArrayTypeName;
 import be.imgn.gaia.processing.source.ClassName;
@@ -62,18 +60,11 @@ final class ContributionGenerator {
         if (systems.stream().anyMatch(SystemModel::takesWorld)) {
             create.addStatement("var world = context.world()");
         }
+        // A store's component id is looked up per store, so that a missing descriptor names the system.
         var ids = new LinkedHashMap<String, String>();
         for (var system : systems) {
-            for (var parameter : system.parameters()) {
-                TypeElement component;
-                if (parameter instanceof ComponentParameter taken) {
-                    component = taken.component();
-                } else if (parameter instanceof StoreParameter store) {
-                    component = store.component();
-                } else {
-                    continue;
-                }
-                var binaryName = binaryName(elements, component);
+            for (var parameter : system.components()) {
+                var binaryName = binaryName(elements, parameter.component());
                 if (!ids.containsKey(binaryName)) {
                     var id = "id" + ids.size();
                     ids.put(binaryName, id);
@@ -127,9 +118,10 @@ final class ContributionGenerator {
         }
         for (var parameter : system.stores()) {
             arguments.add(CodeBlock.of(
-                    "new $T(context.stores(), $L, $L, commands$L)",
+                    "new $T(context.stores(), context.storeComponentId(info$L, $S), $L, commands$L)",
                     SystemGenerator.storeName(parameter),
-                    ids.get(binaryName(elements, parameter.component())),
+                    index,
+                    binaryName(elements, parameter.component()),
                     parameter.read(),
                     index));
         }

@@ -176,6 +176,7 @@ public abstract class StoreSupport {                 // one per world, shared by
 }
 public interface EngineContext {                     // Milestone 1 methods, plus:
     StoreSupport stores();
+    int storeComponentId(MemberInfo member, String binaryName);  // a store's component; ISE if no descriptor
     Commands commands(MemberInfo member);            // the member's buffer: a system's applied in system order
 }                                                    // (an observer's, Milestone 8, in observer order)
 public abstract class ComponentDescriptor {          // Milestone 1 methods, plus:
@@ -214,10 +215,12 @@ it cannot call directly through `MethodHandle`s, as in Milestone 1, so any insta
 value, `new` on a class, or the user's own implementation of an interface; `read` and `write` decode and validate the
 handle once, through `locate`). The generated contribution `$Host$$Systems` takes the system's buffer from
 `context.commands(info)`, creates one store per system parameter, `new $C$$Store(context.stores(), id, readOnly,
-commands)` (the buffer as the store's owner), and passes both to the generated system's constructor, which passes them
-straight to the host call. The contribution records `@Flush` as the `flush` flag of the system's `SystemInfo`; the
-engine applies the buffers after a system whose flag is set (Milestone 4 makes it a barrier node from the same flag).
-`world.store(...)` creates one world-owned store per component through `ComponentDescriptor.newStore`.
+commands)` (the buffer as the store's owner; `id` from `context.storeComponentId(info, C)`, which fails engine build
+naming the system and `C` if `C` has no descriptor, as a component parameter does), and passes both to the generated
+system's constructor, which passes them straight to the host call. The contribution records `@Flush` as the `flush`
+flag of the system's `SystemInfo`; the engine applies the buffers after a system whose flag is set (Milestone 4 makes
+it a barrier node from the same flag). `world.store(...)` creates one world-owned store per component through
+`ComponentDescriptor.newStore`.
 
 ## Usage examples
 
@@ -432,7 +435,8 @@ reported; a mixed-shape one has `library` / `shapeBaseline`; both report the rat
   and the `Enemy` tag (`Velocity` keeps respawned entities in `move`'s tables). `shapeBaseline` runs the same loops
   (accessors over attached columns for `Position` and `Velocity`, `Health`'s field loaded and written back), then
   applies the same changes to hand-written arrays of the same layout as the engine's coalesced flush does: a
-  swap-remove destroy, the final table reached through a walk of the four cached transitions, one append into it,
+  swap-remove destroy, the final table reached through a walk of the four cached transitions (looked up once per
+  flush, then reused by each identical respawn, as the flush reuses an identical run's lookups), one append into it,
   then the values copied with typed stores, column by column. `idiomaticBaseline` appends each recreated entity
   straight into its final table, with no transition. Threshold `library` / `shapeBaseline` ≥ 0.45 at 1 %, ≥ 0.35 at
   10 % ([benchmark-criteria](../decisions/benchmark-criteria.md)).

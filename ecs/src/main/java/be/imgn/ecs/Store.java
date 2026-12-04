@@ -15,8 +15,9 @@ import org.jspecify.annotations.Nullable;
 /// [#write(long, Object)] copy nothing after checking that the entity has the tag.
 ///
 /// A system receives a store as a parameter: `Store<C>` writes, `@Read Store<C>` only reads. Such a store belongs
-/// to its system: its writes and recordings are legal only while that system runs, its reads at any time. Code
-/// outside systems obtains one store per component from [World#store(Class)], usable only between ticks.
+/// to its system: its writes are legal only while that system runs, its reads at any time. Its recordings, like every
+/// recording, are legal only while the system of the [Commands] they record into runs. Code outside systems obtains
+/// one store per component from [World#store(Class)], usable only between ticks.
 ///
 /// The immediate structural calls ([#add(long, Object)], [#add(long)], [#remove(long)]) behave like the world's:
 /// legal between ticks only, on every store. During a tick, structural changes go through [Commands].

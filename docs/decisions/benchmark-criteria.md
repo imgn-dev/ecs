@@ -1,6 +1,7 @@
 # Benchmark acceptance criteria: a baseline per component shape, zero allocation
 
-**Status:** accepted (Phase 1, vision). Amended by [component-shapes](component-shapes.md).
+**Status:** accepted (Phase 1, vision). Amended by [component-shapes](component-shapes.md). `CommandsBenchmark`
+thresholds decided by the owner (below).
 
 ## Context
 
@@ -39,3 +40,18 @@ Per-thread counts are exact where the profiler mixes in threads outside the engi
 ## Consequences
 
 Each milestone document states its benchmarks and ratios.
+
+## `CommandsBenchmark` thresholds
+
+**Status:** decided by the owner on 2026-12-04; revisited in a later milestone.
+
+`library` / `shapeBaseline` is gated at ≥ 0.45 at 1 % churn and ≥ 0.35 at 10 %, against a `shapeBaseline` that
+mirrors the engine's coalesced flush by hand. Measured: 0.53 ± 0.03 and 0.41 ± 0.02. The remaining gap has two
+parts:
+
+- **The respawn system's loop.** C2 leaves the nine or so non-inlined runtime calls of the rare respawn branch in
+  the row loop, which costs register spills and field reloads on every scanned row (about 1.2 ns per row at 1 %).
+  Hoisting the fields into locals in the generated `run()` closes it, but breaks the `EntityIdBenchmark` and
+  `EmptyCommandsBenchmark` gates.
+- **Recording**, about 34 ns per respawn over the baseline: the checks, the operation-array stores, the buffer
+  append and the value copy.

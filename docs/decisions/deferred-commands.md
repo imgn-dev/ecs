@@ -24,8 +24,12 @@ outside `tick` (query cursors). Applying buffers happens inside `tick`, so it mu
 - During a tick, `World` structural calls throw; systems record into preallocated `Commands` buffers (per system and per
   chunk for `@Parallel` systems) laid out like tables: per component, one typed
   array per stored member, plus operation arrays. Values are copied in through typed stores.
-- Applying an add or spawn is a row move plus one `System.arraycopy` per column from the buffer: no per-type
-  code.
+- Applying an add or spawn is a row move plus one typed cell copy per column from the buffer, a switch on the
+  column's kind: no per-component-type code. A creation with the adds and removes recorded right after it on the same
+  entity, or a run of adds and removes on one entity, moves the entity once, straight into the table the run ends in;
+  that table is found through the cached transitions one by one, so the same tables are created in the same order,
+  and the values are then copied in record order. A run that ends in the entity's own table applies operation by
+  operation. A run has one operand, resolved once, so it throws before changing anything or not at all.
 - `commands.create()` returns a provisional handle (bit 63 set, buffer id, sequence), unique across the flush's
   buffers. At the flush, provisional handles in `@EntityRef` columns of recorded values are remapped to the real
   handles, created in buffer order. A provisional handle is accepted at the flush only in a buffer applied after the
@@ -42,7 +46,8 @@ outside `tick` (query cursors). Applying buffers happens inside `tick`, so it mu
 ## Reasons
 
 Iteration stays a plain array scan; parallel systems and chunks need no locks; applying needs no dispatch; outcomes,
-handles included, are deterministic.
+handles included, are deterministic. Coalescing a run skips the row moves through the tables in between (a respawn
+records a creation and several adds) without changing the result.
 
 ## Consequences
 

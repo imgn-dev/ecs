@@ -25,11 +25,14 @@ components through generated typed stores, and use tags. The world's structure i
    creates (the length limit of its resolution array; ISE beyond); exhausting the ids throws ISE. `Store` and `World`
    reject provisional handles.
 3. **Applying** (§7.3): at the end of the group tick, buffers in system order (the defined order of Milestone 1), then
-   record order; adds are a row move plus one `System.arraycopy` per column from the buffer, with no per-type
-   code; provisional handles resolved to real handles created in buffer order: each buffer resolves through a `long[]`
-   indexed by sequence minus the start of its flush range. **Resolution rule**, for every kind of buffer (systems',
-   Milestone 3's `world.commands()`, observers' in 8, chunks' in 11) and every provisional operand (a target of
-   `destroy` or of a store operation; from Milestone 9 an `@EntityRef` value; Milestone 10's spawns count as creates):
+   record order; adds are a row move plus one typed cell copy per column from the buffer (a switch on the column's
+   kind), with no per-component-type code; a creation with the adds and removes recorded right after it on the same
+   entity, or a run of adds and removes on one entity, moves the entity once, straight into the table the run ends
+   in, through the same cached transitions; provisional handles resolved to real handles created in buffer order:
+   each buffer resolves through a `long[]` indexed by sequence minus the start of its flush range. **Resolution rule**,
+   for every kind of buffer (systems', Milestone 3's `world.commands()`, observers' in 8, chunks' in 11) and every
+   provisional operand (a target of `destroy` or of a store operation; from Milestone 9 an `@EntityRef` value;
+   Milestone 10's spawns count as creates):
    at a flush, a provisional handle is accepted only if the buffer that created it has already been applied in this
    flush, or is the buffer being applied and created it earlier in record order. Each buffer keeps its apply position,
    the number of its creates applied in the current flush (zero until the flush reaches it, kept across Milestone 8's
@@ -138,7 +141,7 @@ public abstract class Store<C> {                     // one generated final subc
     public abstract void remove(long entity);        // absent: no effect
 }
 
-@Target(METHOD) public @interface Flush {}
+@Retention(CLASS) @Target(METHOD) public @interface Flush {}
 
 public interface World {
     // Milestone 1 methods; add(long, Object) now overwrites a present component and accepts a tag instance
@@ -150,17 +153,25 @@ public interface World {
 }
 
 // be.imgn.ecs.spi (generated code only)
-public final class StoreSupport {                    // one per world, shared by its stores
-    public long locate(long entity);                 // one decode and check: table id << 32 | row;
+public abstract class StoreSupport {                 // one per world, shared by its stores; one implementation, the
+    protected StoreSupport();                        // engine's (internal.StoreSupportImpl)
+    public abstract long locate(long entity);        // one decode and check: table id << 32 | row;
                                                      // IAE: provisional, dead or stale
-    public Table table(int tableId);                 // unchecked: the id comes from locate
-    public int add(long entity, int componentId);    // immediate: moves, or keeps a present row; returns the row
-    public void remove(long entity, int componentId);
+    public abstract Table table(int tableId);        // unchecked: the id comes from locate
+    public abstract IllegalArgumentException missing(long entity, int componentId);  // "lacks C", for the caller
+    public abstract boolean has(long entity, int componentId);  // false: dead or stale; IAE: provisional
     // recording (ISE unless the buffer's owner is running):
-    public int record(Commands commands, long entity, int componentId);      // an add; returns its buffer slot
-    public Table buffer(Commands commands, int componentId);                 // the buffer's columns for C
-    public void recordRemove(Commands commands, long entity, int componentId);
-    public Object defaults(int componentId);         // the component's default instance (Milestone 1); read only
+    public abstract Table record(Commands commands, long entity, int componentId);  // an add; returns the buffer's
+                                                     // columns for C, the add in their last row
+    public abstract void unrecord(Commands commands);  // drops the add just recorded, when its value copy threw
+    public abstract void recordRemove(Commands commands, long entity, int componentId);
+    public abstract Object defaults(int componentId);  // the component's default instance (Milestone 1); read only
+    // immediate (IAE: not alive or provisional):
+    public abstract void addValue(long entity, int componentId, Object value);  // present: overwritten in place;
+                                                     // a throwing value copy leaves the entity as it was
+    public abstract void addDefault(long entity, int componentId);
+    public abstract void remove(long entity, int componentId);  // absent: no effect
+    public abstract boolean ticking();               // a tick of the world's engine is running
     // Milestone 7 adds counter() and advance(); Milestone 9 checkReference, addRelation, firstSource, nextSource
 }
 public interface EngineContext {                     // Milestone 1 methods, plus:
@@ -169,6 +180,7 @@ public interface EngineContext {                     // Milestone 1 methods, plu
 }                                                    // (an observer's, Milestone 8, in observer order)
 public abstract class ComponentDescriptor {          // Milestone 1 methods, plus:
     public abstract Store<?> newStore(StoreSupport support, int componentId);  // world-owned, for world.store
+    public abstract void copyOut(Table table, int column, int row, Object into);  // the reverse of copyIn
 }
 public final class SystemInfo {                      // Milestone 1 constructor kept; plus:
     public SystemInfo(String host, String method, int declarationIndex, String group, boolean flush,
@@ -184,8 +196,9 @@ descriptor when it is built (Milestone 1), so a value-less add allocates nothing
 descriptor's `copyIn`. The default instance is never handed out, so nothing writes to it. On a tag store, `read` and
 `write` copy nothing after the presence check, so tags follow the same rules as components with no stored member. A
 buffer's columns for a component are laid out like a one-component `Table`, so generated stores copy recorded values in
-with the value copy and the flush copies them with `System.arraycopy`. Operations applied at a flush skip an entity that
-is no longer alive (destroyed earlier in the same flush); removing an absent component is a no-op everywhere.
+with the value copy and the flush copies them cell by cell, one typed copy per column. Operations applied at a flush
+skip an entity that is no longer alive (destroyed earlier in the same flush); removing an absent component is a no-op
+everywhere.
 
 **`world.store(Class<C>)`** maps a `Class<C>` to the `Store<?>` the descriptor creates and returns it as `Store<C>`:
 the one unchecked conversion in the runtime, through a single private helper annotated
@@ -415,12 +428,14 @@ reported; a mixed-shape one has `library` / `shapeBaseline`; both report the rat
 
 - **`CommandsBenchmark`** (mixed-shape: accessor `Position` and `Velocity`, field `Health`): `move`, `decay` and
   `respawn` over 100k entities, points spread over 1–100 (1 %) or 1–10 (10 %) and reset to the top of the range, so
-  1 % or 10 % of the entities are destroyed and recreated per tick with two adds (`Position`, `Health`) and a tag.
-  `shapeBaseline` runs the same loops (accessors over attached columns for `Position` and `Velocity`, `Health`'s field
-  loaded and written back), then applies the same changes to hand-written arrays of the same layout (entity records,
-  swap-remove, column append) with the library's transition sequence: create into the empty table, then one move per
-  add and per tag, each with its column lookups. `idiomaticBaseline` appends each recreated entity straight into its
-  final table. Threshold `library` / `shapeBaseline` ≥ 0.80 at 1 %, ≥ 0.60 at 10 %.
+  1 % or 10 % of the entities are destroyed and recreated per tick with three adds (`Position`, `Velocity`, `Health`)
+  and the `Enemy` tag (`Velocity` keeps respawned entities in `move`'s tables). `shapeBaseline` runs the same loops
+  (accessors over attached columns for `Position` and `Velocity`, `Health`'s field loaded and written back), then
+  applies the same changes to hand-written arrays of the same layout as the engine's coalesced flush does: a
+  swap-remove destroy, the final table reached through a walk of the four cached transitions, one append into it,
+  then the values copied with typed stores, column by column. `idiomaticBaseline` appends each recreated entity
+  straight into its final table, with no transition. Threshold `library` / `shapeBaseline` ≥ 0.45 at 1 %, ≥ 0.35 at
+  10 % ([benchmark-criteria](../decisions/benchmark-criteria.md)).
 - **`StoreAccessBenchmark`** (single-shape, both shapes): 100k / 1M entities, each reading a random other entity's
   position component through `@Read Store` and writing its own position component, the same type: `Position` (accessor
   pairs) or a field class with the same `float` members, so the store copy of both shapes is measured.
@@ -429,8 +444,8 @@ reported; a mixed-shape one has `library` / `shapeBaseline`; both report the rat
   hand-written; `idiomaticBaseline`: direct row indexes into a single table's arrays. Threshold ≥ 0.90.
 - **`EmptyCommandsBenchmark`** (single-shape, accessor only: like `GroupOverheadBenchmark`, it measures dispatch and
   the recording flags, not the shape): one engine with two groups of the 64 systems of `GroupOverheadBenchmark`;
-  `@Param` `commands`: `with` ticks the group whose systems each also take a `Commands` and a `Store<Position>` they do
-  not use, with one `@Flush` in the middle; `without` ticks the group of the same systems without them. Methods
+  `@Param` `commands`: `with` ticks the group whose systems each also take a `Commands` and a `@Read Store<Position>`
+  they do not use, with one `@Flush` in the middle; `without` ticks the group of the same systems without them. Methods
   `accessor`, `accessorBaseline` and `idiomaticBaseline`, as in `GroupOverheadBenchmark`. The ratio includes setting
   and clearing each buffer's recording flag around its system. Threshold `accessor` (`with`) / `accessor` (`without`)
   ≥ 0.95; `accessor` / `accessorBaseline` reported for both.

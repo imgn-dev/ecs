@@ -24,14 +24,16 @@ Entities with the same component set share a table. A table holds one column per
 pair) of each data component: a primitive array for primitive members, a typed reference array for reference members.
 Tags have no column. Rows are dense (swap-remove). Entity records (generation, table, row) are parallel `int[]` arrays
 indexed by entity index.
-Moves between tables copy one element per shared column with `System.arraycopy`. Transitions are cached per table.
+Moves between tables copy one cell per shared column, through a switch on the column's kind (a byte per column) to a
+typed load and store; growth uses `Arrays.copyOf`. Transitions are cached per table.
 Each generated system keeps the list of tables matching its aspect, updated only when a table is created.
 
 ## Reasons
 
 - Linear scans over primitive arrays use every fetched byte and stream well through the prefetcher.
 - Column lookups happen once per table, so the inner loop is pure array indexing the JIT can optimize.
-- `System.arraycopy` on `Object`-typed array references moves rows without per-type dispatch.
+- The typed cell copy moves rows with no per-component-type code; `System.arraycopy` through an `Object`-typed
+  column reference would avoid the switch but takes the generic stub, several times slower for a single cell.
 - One level of looping (table, row) is simpler to generate and to split for parallelism than chunks.
 
 ## Consequences

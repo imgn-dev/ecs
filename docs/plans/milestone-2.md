@@ -51,9 +51,9 @@ public abstract class StoreSupport {
     public abstract Table table(int tableId);
     public abstract IllegalArgumentException missing(long entity, int componentId);  // "entity lacks C", to throw
     public abstract boolean has(long entity, int componentId);   // IAE: provisional
-    public abstract int record(Commands commands, long entity, int componentId);  // checks, appends the add; slot
+    public abstract Table record(Commands commands, long entity, int componentId);  // checks, appends the add;
+                                                                 // the buffer's table of C, the add in its last row
     public abstract void unrecord(Commands commands);            // drops the add just recorded (its copy threw)
-    public abstract Table buffer(Commands commands, int componentId);
     public abstract void recordRemove(Commands commands, long entity, int componentId);
     public abstract Object defaults(int componentId);
     public abstract void addValue(long entity, int componentId, Object value);  // immediate, atomic
@@ -79,7 +79,7 @@ public void read(long entity, C into) {
     requireNonNull(into, "into");
     checkAccess();
     long location = support().locate(entity);
-    Table table = support().table((int) (location >>> 32));
+    var table = support().table((int) (location >>> 32));
     int column = table.column(componentId());
     if (column < 0) throw support().missing(entity, componentId());
     $C$$Impl.$copyOut(table, column, (int) location, into);
@@ -89,17 +89,17 @@ public void write(long entity, C from) {           // as read, after:
     // ... then $C$$Impl.$copyIn(from, table, column, (int) location)
 }
 public boolean has(long entity) { checkAccess(); return support().has(entity, componentId()); }
-public void add(Commands commands, long entity, C value) {
+public void add(Commands commands, long entity, C value) {  // data component; a tag only records
     requireNonNull(commands, "commands"); requireNonNull(value, "value"); checkWritable(); checkAccess();
-    int slot = support().record(commands, entity, componentId());
+    var buffer = support().record(commands, entity, componentId());
     var copied = false;
-    try { $C$$Impl.$copyIn(value, support().buffer(commands, componentId()), 0, slot); copied = true; }
+    try { $C$$Impl.$copyIn(value, buffer, 0, buffer.size() - 1); copied = true; }
     finally { if (!copied) support().unrecord(commands); }
 }
 public void add(Commands commands, long entity) {  // data component; a tag only records
     requireNonNull(commands, "commands"); checkWritable(); checkAccess();
-    int slot = support().record(commands, entity, componentId());
-    $C$$Impl.$copyIn((C) support().defaults(componentId()), support().buffer(commands, componentId()), 0, slot);
+    var buffer = support().record(commands, entity, componentId());
+    $C$$Impl.$copyIn(($C$$Impl) support().defaults(componentId()), buffer, 0, buffer.size() - 1);
 }
 public void remove(Commands commands, long entity) {
     requireNonNull(commands, "commands"); checkWritable(); checkAccess();
@@ -155,19 +155,25 @@ The cast of the default instance is to `$C$$Impl`, which needs no unchecked conv
 - **`SystemInfo`**: the constructor with `boolean flush` and `flush()`. Milestone 1's constructor stays, with
   `flush` false.
 - **`Table`**, engine-only additions:
-  - `copyComponent(int componentId, int row, Table from, int fromRow)`: one `System.arraycopy` per column of the
-    component, between two tables holding it;
+  - `copyComponent(int componentId, int row, Table from, int fromRow)`: the component's cells, one per column,
+    between two tables holding it;
+  - `copyCell(int row, int column, Table from, int fromRow, int fromColumn)`: one cell, for the flush's planned
+    copies;
   - `clear()`: size 0, reference cells nulled;
   - `trim()`: capacity down to `max(size, 1)`.
 
-  A buffer's columns for a component are a `Table` holding that component alone, created on the buffer's first add
-  of it and kept.
+  Single-cell copies (`moveRow`, `swapRemove`, `copyComponent`, `copyCell`) switch on a per-column byte kind to a
+  typed load and store; `System.arraycopy` through an `Object`-typed column takes the generic stub, several times
+  slower for one cell, and an enum switch is measurably slower on the flush's path. Growth and `trim` use
+  `Arrays.copyOf`. There is no per-component-type code. A buffer's columns for a component are a `Table`
+  holding that component alone, created on the buffer's first add of it and kept.
 
 ### Internal (`be.imgn.ecs.internal`)
 
 - **`CommandBuffer`**, final.
-  - **Operation arrays:** `byte[] ops` (create, destroy, add, remove), `long[] operands`, `int[] components` and
-    `int[] slots` (the row in the component's buffer table); they grow by doubling and keep their capacity.
+  - **Operation arrays:** `int[] codes` (the operation, create, destroy, add or remove, in the low two bits, the
+    component of an add or a remove above them), `long[] operands` and `int[] slots` (the row in the component's
+    buffer table); they grow by doubling and keep their capacity. The buffer tables are indexed by component id.
   - **Range state:** `boolean recording`, `int id`, `long nextSequence`, `long rangeStart`, `long[] resolved`, and
     `int applied` (the apply position).
   - **Ranges:** `reset()` closes the range and opens the next (scope item 2), takes a fresh id when fewer than
@@ -175,14 +181,20 @@ The cast of the default instance is to `$C$$Impl`, which needs no unchecked conv
   - **Test hooks:** package-private `nextSequence(long)` and `BufferIds.next(int)`.
 - **`BufferIds`**: issues and retires buffer ids (0 to 2^31 − 1); `CommandBuffer[] byId` maps a provisional
   handle's id to its buffer, with retired ids mapping to `null`. Exhaustion throws ISE.
-- **`Flusher`**: applies a sequence of buffers in order.
+- **`Flusher`**: applies a sequence of buffers in order (`CommandBuffer.apply()`), then resets them.
   - **Resolution:** every provisional operand goes through the rule of scope item 3 (one unsigned compare against
     its buffer's `applied`); a real operand is used as is.
   - **Dead entities:** an operation on a dead entity is skipped.
-  - **Adds:**
-    - if the component is present: `copyComponent` in place;
-    - otherwise: the cached transition, a row move, then `copyComponent` from the buffer table;
-    - tags: the move only.
+  - **Runs:** a creation plus the adds and removes recorded right after it on the same entity, or a run of adds and
+    removes on one operand, applies as one creation or one move straight into the run's final table. That table is
+    found by walking the cached transitions one by one, as applying the operations one by one would, so the same
+    tables are created in the same order; then the added values the final table holds are copied there in record
+    order, so the last add of a component gives its value. A run that ends in the entity's own table (overwrites
+    only, or a run that leaves the table and comes back) applies operation by operation. A run has one operand,
+    resolved once, so it throws before changing anything or not at all.
+  - **Reuse:** the buffer keeps the last run it looked up (source table, operations, target table and the planned
+    cell copies); a run of the same operations from the same table skips the transition walk and the column
+    lookups.
   - **Throws:** a throwing operation stops the flush; the caller then discards the remaining buffers.
 - **`WorldImpl`**:
   - the `ticking` flag moves here from `EngineImpl`;
@@ -200,11 +212,17 @@ The cast of the default instance is to `$C$$Impl`, which needs no unchecked conv
   - **The tick loop** keeps its do-while shape. Per system: set the buffer's `recording` flag when the system has a
     buffer, run it, clear the flag, and flush everything recorded so far if the system is `@Flush`. The group's
     buffers are applied at the end of the tick.
-  - **One catch around the loop**, not a `try` per system (which would change what C2 does with the loop): on any
-    throwable it clears every flag of the group, discards its buffers (`reset()`, reference cells nulled) and
-    rethrows. A throwing flush goes through the same path.
+  - **One `try`/`finally` around the loop**, not a `try` per system (which would change what C2 does with the
+    loop), with a `completed` flag set after the last flush: when it is clear, the `finally` clears every flag of
+    the group and discards its buffers (`discard()`, reference cells nulled); the throwable propagates. Checkstyle's
+    `IllegalCatch` forbids catching `Throwable`. A throwing flush goes through the same path.
 
   `GroupOverheadBenchmark` and `EmptyCommandsBenchmark` check that this loop costs nothing measurable.
+
+### Module
+
+`module-info` declares `requires static transitive org.jspecify`: generated stores annotate their constructor's
+`owner` with `@Nullable`, so modules compiling them read JSpecify through `be.imgn.ecs`.
 
 ### Unit tests
 
@@ -280,13 +298,31 @@ hand-written `GeneratedSystem`s for the in-tick tests.
    class-hierarchy analysis.
 3. **Every parameter store has an owner.** A system with only a `@Read Store<C>` still gets a buffer, so `owner ==
    null` alone marks a world-owned store.
-4. **Buffer tables are `Table`s** holding one component, so applying an add is the same `System.arraycopy` per column
+4. **Buffer tables are `Table`s** holding one component, so applying an add is the same typed per-column cell copy
    as a row move.
 5. **Overwrites go through a scratch row**, so `World.add` and store adds stay atomic when a getter throws, as
    Milestone 1's `World.add` is.
-6. **One catch around the tick loop** clears the flags and discards the buffers. There is no `try` per system, which
-   keeps the loop shape Milestone 1 tuned for C2.
+6. **One `try`/`finally` around the tick loop**, with a completed flag, clears the flags and discards the buffers of
+   a failed tick. There is no `try` per system, which keeps the loop shape Milestone 1 tuned for C2.
 7. **`ComponentDescriptor.copyOut`** is added beside `copyIn`, so runtime code can read a value without a store.
+
+### Decisions taken during implementation
+
+8. **`record` returns the buffer table**, the addition in its last row; there is no `buffer(...)`. A recording add
+   is one support call, and the generated store copies into `buffer.size() - 1`.
+9. **Recording through a world store is refused during a tick**: the three recording calls call `checkAccess()`, as
+   `read`, `write` and `has` do.
+10. **The flush coalesces runs** (step 1, `Flusher`): one creation or one move per entity into the final table,
+    reached through the same transitions as one by one, then the values in record order; a run's lookups and copies
+    are reused by the next identical run.
+11. **Single-cell copies are typed**, by a switch on a per-column byte kind; growth uses `Arrays.copyOf`.
+12. **`requires static transitive org.jspecify`**, for the `@Nullable` of generated stores.
+13. **`CommandsBenchmark` respawns with three adds and the tag** (`Position`, `Velocity`, `Health`, `Enemy`):
+    without `Velocity`, respawned entities would leave `move`'s tables. `shapeBaseline` mirrors the coalesced flush by
+    hand: a swap-remove destroy, a walk of the four cached transitions, one append into the final table, then typed
+    stores per column. Its thresholds are 0.45 at 1 % and 0.35 at 10 % (the owner's decision of 2026-12-04,
+    [benchmark-criteria](../decisions/benchmark-criteria.md)).
+14. **`EmptyCommandsBenchmark`'s systems take a `@Read Store<Position>`** beside their `Commands`.
 
 ## Exit
 

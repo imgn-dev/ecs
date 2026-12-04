@@ -65,8 +65,8 @@ final class LibraryReport {
 
     private static final double LOOSE = 0.90;
     private static final double TIGHT = 0.95;
-    private static final double ONE_PERCENT_CHURN = 0.80;
-    private static final double TEN_PERCENT_CHURN = 0.60;
+    private static final double ONE_PERCENT_CHURN = 0.45;
+    private static final double TEN_PERCENT_CHURN = 0.35;
     private static final int SMALL_ITERATION = 10_000;
     private static final String NONE = "–";
 

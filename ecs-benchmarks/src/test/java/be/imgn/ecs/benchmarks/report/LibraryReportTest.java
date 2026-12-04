@@ -99,8 +99,8 @@ class LibraryReportTest {
 
     @Test
     void milestoneTwoThresholdsFollowTheMilestone() {
-        assertThat(LibraryReport.threshold(COMMANDS_1)).isEqualTo(0.80);
-        assertThat(LibraryReport.threshold(COMMANDS_10)).isEqualTo(0.60);
+        assertThat(LibraryReport.threshold(COMMANDS_1)).isEqualTo(0.45);
+        assertThat(LibraryReport.threshold(COMMANDS_10)).isEqualTo(0.35);
         assertThat(LibraryReport.threshold(new Cell(StoreAccessBenchmark.class.getName(), "", 1_000_000)))
                 .isEqualTo(0.90);
         assertThat(LibraryReport.threshold(EMPTY_COMMANDS)).isEqualTo(0.95);
@@ -110,13 +110,13 @@ class LibraryReportTest {
     @Test
     void milestoneTwoGatesItsOwnRatios() {
         var commands1 = Map.of(
-                "library", measurement(79), "shapeBaseline", measurement(100), "idiomaticBaseline", measurement(200));
+                "library", measurement(44.5), "shapeBaseline", measurement(100), "idiomaticBaseline", measurement(200));
         var first = Map.of(
                 COMMANDS_1,
                 commands1,
                 COMMANDS_10,
                 Map.of(
-                        "library", measurement(61),
+                        "library", measurement(36),
                         "shapeBaseline", measurement(100),
                         "idiomaticBaseline", measurement(200)),
                 EMPTY_COMMANDS,
@@ -137,15 +137,15 @@ class LibraryReportTest {
         assertThat(report)
                 .startsWith("# Milestone 2: library benchmarks")
                 .contains("- Gated ratios met: 2 of 4.")
-                .contains("| CommandsBenchmark | ONE_PERCENT | 100,000 | library / shapeBaseline | 0.7900 ± 0.0112 "
-                        + "| ≥ 0.80 | 0.7900 ± 0.0112 | **missed on rerun** |")
-                .contains("| CommandsBenchmark | TEN_PERCENT | 100,000 | library / shapeBaseline | 0.6100 ± 0.0086 "
-                        + "| ≥ 0.60 | – | met |")
+                .contains("| CommandsBenchmark | ONE_PERCENT | 100,000 | library / shapeBaseline | 0.4450 ± 0.0063 "
+                        + "| ≥ 0.45 | 0.4450 ± 0.0063 | **missed on rerun** |")
+                .contains("| CommandsBenchmark | TEN_PERCENT | 100,000 | library / shapeBaseline | 0.3600 ± 0.0051 "
+                        + "| ≥ 0.35 | – | met |")
                 .contains("| EmptyCommandsBenchmark | – | 100 | accessor (with) / accessor (without) | "
                         + "0.9600 ± 0.0136 | ≥ 0.95 | – | met |")
                 .contains("| WorldChurnBenchmark | – | 100,000 | typed / generic | 0.9000 ± 0.0127 | ≥ 0.95 | – "
                         + "| **missed** |")
-                .contains("| TEN_PERCENT | 100,000 | 61.0 ± 0.6 | 100.0 ± 1.0 | 200.0 ± 2.0 | 0.3050 ± 0.0043 |")
+                .contains("| TEN_PERCENT | 100,000 | 36.0 ± 0.4 | 100.0 ± 1.0 | 200.0 ± 2.0 | 0.1800 ± 0.0025 |")
                 .contains("| with | 100 | 96.0 ± 1.0 | 100.0 ± 1.0 | 120.0 ± 1.2 | 0.9600 ± 0.0136 "
                         + "| 0.8000 ± 0.0113 |")
                 .contains("| without | 100 | 100.0 ± 1.0 | 100.0 ± 1.0 | 120.0 ± 1.2 | 1.0000 ± 0.0141 "

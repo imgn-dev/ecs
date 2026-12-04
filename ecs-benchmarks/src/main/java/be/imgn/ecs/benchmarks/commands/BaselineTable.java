@@ -7,11 +7,15 @@ import java.util.Arrays;
 final class BaselineTable {
     private static final int INITIAL_CAPACITY = 16;
     private static final int NONE = -1;
+    // Column kinds as byte codes for copyCell, as the engine's tables keep theirs.
+    private static final byte INT_KIND = 0;
+    private static final byte FLOAT_KIND = 1;
 
     private final int id;
     private final int components;
     private final int[] firstColumn = new int[BaselineWorld.COMPONENTS];
     private final int[] columnComponent;
+    private final byte[] columnKinds;
     private final Object[] columns;
     private final int[] addTargets = new int[BaselineWorld.COMPONENTS];
     private long[] entities = new long[INITIAL_CAPACITY];
@@ -34,13 +38,19 @@ final class BaselineTable {
             }
         }
         columnComponent = new int[count];
+        columnKinds = new byte[count];
         columns = new Object[count];
         for (var component = 0; component < BaselineWorld.COMPONENTS; component++) {
             for (var c = 0; holds(component) && c < BaselineWorld.columnCount(component); c++) {
                 var column = firstColumn[component] + c;
                 columnComponent[column] = component;
-                columns[column] =
-                        component == BaselineWorld.HEALTH ? new int[INITIAL_CAPACITY] : new float[INITIAL_CAPACITY];
+                if (component == BaselineWorld.HEALTH) {
+                    columnKinds[column] = INT_KIND;
+                    columns[column] = new int[INITIAL_CAPACITY];
+                } else {
+                    columnKinds[column] = FLOAT_KIND;
+                    columns[column] = new float[INITIAL_CAPACITY];
+                }
             }
         }
     }
@@ -105,7 +115,7 @@ final class BaselineTable {
             var targetFirst = target.firstColumn[component];
             if (targetFirst >= 0) {
                 var targetColumn = targetFirst + column - firstColumn[component];
-                System.arraycopy(columns[column], row, target.columns[targetColumn], targetRow, 1);
+                copyCell(columnKinds[column], columns[column], row, target.columns[targetColumn], targetRow);
             }
         }
     }
@@ -115,14 +125,24 @@ final class BaselineTable {
         var last = --size;
         var moved = 0L;
         if (row != last) {
-            for (var column : columns) {
-                System.arraycopy(column, last, column, row, 1);
+            for (var column = 0; column < columns.length; column++) {
+                copyCell(columnKinds[column], columns[column], last, columns[column], row);
             }
             moved = entities[last];
             entities[row] = moved;
         }
         entities[last] = 0L;
         return moved;
+    }
+
+    // A typed store per kind: System.arraycopy on an Object-typed array takes the generic stub, several times slower
+    // for a single cell.
+    private static void copyCell(byte kind, Object from, int fromRow, Object to, int toRow) {
+        if (kind == INT_KIND) {
+            ((int[]) to)[toRow] = ((int[]) from)[fromRow];
+        } else {
+            ((float[]) to)[toRow] = ((float[]) from)[fromRow];
+        }
     }
 
     private void grow() {

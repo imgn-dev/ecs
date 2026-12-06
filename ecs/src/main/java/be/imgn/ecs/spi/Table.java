@@ -7,6 +7,7 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.ecs.internal.IntIntMap;
 import java.util.Arrays;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 
 /// An archetype table: the entities that have exactly one set of components, stored by column, one row per entity.
 ///
@@ -36,7 +37,7 @@ public final class Table {
     private final int[] columnComponent;
     private final byte[] columnKinds;
     private final int[] referenceColumns;
-    private final Object[] columns;
+    private Columns columns;
     private final IntIntMap addTargets = new IntIntMap();
     private final IntIntMap removeTargets = new IntIntMap();
     private long[] entities;
@@ -76,19 +77,19 @@ public final class Table {
         }
         columnComponent = new int[columnCount];
         columnKinds = new byte[columnCount];
-        columns = new Object[columnCount];
+        var arrays = new Object[columnCount];
         for (var component : components) {
             var descriptor = descriptors[component];
             for (var c = 0; c < descriptor.columnCount(); c++) {
                 var column = firstColumn[component] + c;
                 columnComponent[column] = component;
                 columnKinds[column] = kindCode(descriptor.kind(c));
-                columns[column] = newColumn(descriptor, c, capacity);
+                arrays[column] = newColumn(descriptor, c, capacity);
             }
         }
-        var created = columns;
+        columns = new Columns(arrays);
         referenceColumns = IntStream.range(0, columnCount)
-                .filter(column -> created[column] instanceof Object[])
+                .filter(column -> arrays[column] instanceof Object[])
                 .toArray();
         entities = new long[capacity];
     }
@@ -137,21 +138,32 @@ public final class Table {
         return firstColumn[componentId] >= 0;
     }
 
-    /// Tells whether the table holds every component of a set; engine-only.
+    /// Tells whether the table matches an aspect; engine-only.
     ///
-    /// @param components the set, as a bit mask over component ids of the world's mask length
-    /// @return `true` if the table holds every component of the set
-    /// @throws NullPointerException if `components` is `null`
-    /// @throws IllegalArgumentException if the mask's length differs from the world's
+    /// The sets are bit masks over component ids, of the world's mask length.
+    ///
+    /// @param all the components the table must all hold
+    /// @param none the components the table must not hold
+    /// @param any the components of which the table must hold one, or `null` if there is no such requirement
+    /// @return `true` if the table holds every component of `all`, none of `none`, and one of `any` if not `null`
+    /// @throws NullPointerException if `all` or `none` is `null`
+    /// @throws IllegalArgumentException if a mask's length differs from the world's
     /// @since 0.1.0
-    public boolean containsAll(long[] components) {
-        checkArgument(components.length == mask.length, "mask length differs from the world's");
+    public boolean matches(long[] all, long[] none, long @Nullable [] any) {
+        checkArgument(
+                all.length == mask.length && none.length == mask.length && (any == null || any.length == mask.length),
+                "mask length differs from the world's");
+        var anyHeld = any == null;
         for (var i = 0; i < mask.length; i++) {
-            if ((mask[i] & components[i]) != components[i]) {
+            var held = mask[i];
+            if ((held & all[i]) != all[i] || (held & none[i]) != 0) {
                 return false;
             }
+            if (any != null && (held & any[i]) != 0) {
+                anyHeld = true;
+            }
         }
-        return true;
+        return anyHeld;
     }
 
     /// Returns a component's first column in this table.
@@ -171,7 +183,7 @@ public final class Table {
     /// @throws ClassCastException if the column is not a `boolean` column
     /// @since 0.1.0
     public boolean[] booleans(int column) {
-        return (boolean[]) columns[column];
+        return (boolean[]) columns.arrays()[column];
     }
 
     /// Returns a `byte` column.
@@ -181,7 +193,7 @@ public final class Table {
     /// @throws ClassCastException if the column is not a `byte` column
     /// @since 0.1.0
     public byte[] bytes(int column) {
-        return (byte[]) columns[column];
+        return (byte[]) columns.arrays()[column];
     }
 
     /// Returns a `short` column.
@@ -191,7 +203,7 @@ public final class Table {
     /// @throws ClassCastException if the column is not a `short` column
     /// @since 0.1.0
     public short[] shorts(int column) {
-        return (short[]) columns[column];
+        return (short[]) columns.arrays()[column];
     }
 
     /// Returns a `char` column.
@@ -201,7 +213,7 @@ public final class Table {
     /// @throws ClassCastException if the column is not a `char` column
     /// @since 0.1.0
     public char[] chars(int column) {
-        return (char[]) columns[column];
+        return (char[]) columns.arrays()[column];
     }
 
     /// Returns an `int` column.
@@ -211,7 +223,7 @@ public final class Table {
     /// @throws ClassCastException if the column is not an `int` column
     /// @since 0.1.0
     public int[] ints(int column) {
-        return (int[]) columns[column];
+        return (int[]) columns.arrays()[column];
     }
 
     /// Returns a `long` column.
@@ -221,7 +233,7 @@ public final class Table {
     /// @throws ClassCastException if the column is not a `long` column
     /// @since 0.1.0
     public long[] longs(int column) {
-        return (long[]) columns[column];
+        return (long[]) columns.arrays()[column];
     }
 
     /// Returns a `float` column.
@@ -231,7 +243,7 @@ public final class Table {
     /// @throws ClassCastException if the column is not a `float` column
     /// @since 0.1.0
     public float[] floats(int column) {
-        return (float[]) columns[column];
+        return (float[]) columns.arrays()[column];
     }
 
     /// Returns a `double` column.
@@ -241,7 +253,7 @@ public final class Table {
     /// @throws ClassCastException if the column is not a `double` column
     /// @since 0.1.0
     public double[] doubles(int column) {
-        return (double[]) columns[column];
+        return (double[]) columns.arrays()[column];
     }
 
     /// Returns a reference column, whose runtime type is the member's array type (`String[]`, `List<?>[]`), so
@@ -252,7 +264,7 @@ public final class Table {
     /// @throws ClassCastException if the column is a primitive column
     /// @since 0.1.0
     public Object[] references(int column) {
-        return (Object[]) columns[column];
+        return (Object[]) columns.arrays()[column];
     }
 
     /// Appends a row for an entity, growing the arrays when full; engine-only. The row's cells are left for the
@@ -269,6 +281,15 @@ public final class Table {
         return size++;
     }
 
+    /// Returns the holder of the column arrays as they are now; a new holder replaces it whenever the arrays are
+    /// replaced (growth, trimming).
+    ///
+    /// @return the current holder
+    /// @since 0.1.0
+    public Columns columns() {
+        return columns;
+    }
+
     /// Copies a row's cells to a row of another table, for every component both tables hold; engine-only.
     ///
     /// @param row the row in this table
@@ -280,12 +301,14 @@ public final class Table {
     public void moveRow(int row, Table target, int targetRow) {
         checkIndex(row, size);
         checkIndex(targetRow, target.size);
-        for (var column = 0; column < columns.length; column++) {
+        var arrays = columns.arrays();
+        var targetArrays = target.columns.arrays();
+        for (var column = 0; column < arrays.length; column++) {
             var component = columnComponent[column];
             var targetFirst = target.firstColumn[component];
             if (targetFirst >= 0) {
                 var targetColumn = targetFirst + column - firstColumn[component];
-                copyValue(columnKinds[column], columns[column], row, target.columns[targetColumn], targetRow);
+                copyValue(columnKinds[column], arrays[column], row, targetArrays[targetColumn], targetRow);
             }
         }
     }
@@ -300,32 +323,29 @@ public final class Table {
     /// @since 0.1.0
     public long swapRemove(int row) {
         checkIndex(row, size);
+        var arrays = columns.arrays();
         var last = --size;
         var moved = 0L;
         if (row != last) {
-            for (var column = 0; column < columns.length; column++) {
-                copyValue(columnKinds[column], columns[column], last, columns[column], row);
+            for (var column = 0; column < arrays.length; column++) {
+                copyValue(columnKinds[column], arrays[column], last, arrays[column], row);
             }
             moved = entities[last];
             entities[row] = moved;
         }
         for (var column : referenceColumns) {
-            ((Object[]) columns[column])[last] = null;
+            ((Object[]) arrays[column])[last] = null;
         }
         entities[last] = 0L;
         return moved;
     }
 
     /// Doubles the capacity of every array, keeping the rows; engine-only. Reference columns keep their runtime
-    /// type.
+    /// type, and the arrays get a new [Columns] holder.
     ///
     /// @since 0.1.0
     public void grow() {
-        var capacity = entities.length * 2;
-        entities = Arrays.copyOf(entities, capacity);
-        for (var column = 0; column < columns.length; column++) {
-            columns[column] = copyOf(columns[column], capacity);
-        }
+        resize(entities.length * 2);
     }
 
     /// Copies one component's cells from a row of another table holding it into a row of this one; engine-only.
@@ -345,8 +365,10 @@ public final class Table {
         var first = firstColumn[componentId];
         var fromFirst = from.firstColumn[componentId];
         checkArgument(first >= 0 && fromFirst >= 0, "both tables must hold the component");
-        for (var column = first; column < columns.length && columnComponent[column] == componentId; column++) {
-            copyValue(columnKinds[column], from.columns[fromFirst + column - first], fromRow, columns[column], row);
+        var arrays = columns.arrays();
+        var fromArrays = from.columns.arrays();
+        for (var column = first; column < arrays.length && columnComponent[column] == componentId; column++) {
+            copyValue(columnKinds[column], fromArrays[fromFirst + column - first], fromRow, arrays[column], row);
         }
     }
 
@@ -366,7 +388,12 @@ public final class Table {
     public void copyCell(int row, int column, Table from, int fromRow, int fromColumn) {
         checkIndex(row, size);
         checkIndex(fromRow, from.size);
-        copyValue(from.columnKinds[fromColumn], from.columns[fromColumn], fromRow, columns[column], row);
+        copyValue(
+                from.columnKinds[fromColumn],
+                from.columns.arrays()[fromColumn],
+                fromRow,
+                columns.arrays()[column],
+                row);
     }
 
     /// Removes every row, keeping the capacity; engine-only. The reference cells are cleared, so the table keeps no
@@ -374,25 +401,22 @@ public final class Table {
     ///
     /// @since 0.1.0
     public void clear() {
+        var arrays = columns.arrays();
         for (var column : referenceColumns) {
-            Arrays.fill((Object[]) columns[column], 0, size, null);
+            Arrays.fill((Object[]) arrays[column], 0, size, null);
         }
         Arrays.fill(entities, 0, size, 0L);
         size = 0;
     }
 
     /// Shrinks the capacity of every array to the number of rows, or to one row if the table is empty; engine-only.
-    /// Reference columns keep their runtime type.
+    /// Reference columns keep their runtime type; when the capacity changes, the arrays get a new [Columns] holder.
     ///
     /// @since 0.1.0
     public void trim() {
         var capacity = Math.max(size, 1);
-        if (capacity == entities.length) {
-            return;
-        }
-        entities = Arrays.copyOf(entities, capacity);
-        for (var column = 0; column < columns.length; column++) {
-            columns[column] = copyOf(columns[column], capacity);
+        if (capacity != entities.length) {
+            resize(capacity);
         }
     }
 
@@ -475,6 +499,17 @@ public final class Table {
             // REFERENCE_KIND: the member array type is unknown here, and the value comes from an array of that type.
             default -> ((Object[]) to)[toRow] = ((Object[]) from)[fromRow];
         }
+    }
+
+    // Copies every array to a new capacity under a new holder, so that cached holders no longer match.
+    private void resize(int capacity) {
+        entities = Arrays.copyOf(entities, capacity);
+        var arrays = columns.arrays();
+        var resized = new Object[arrays.length];
+        for (var column = 0; column < arrays.length; column++) {
+            resized[column] = copyOf(arrays[column], capacity);
+        }
+        columns = new Columns(resized);
     }
 
     private static Object copyOf(Object column, int capacity) {

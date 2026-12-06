@@ -44,7 +44,7 @@ public abstract class GeneratedSystem {
 
     /// Appends a matching table; engine-only.
     ///
-    /// @param table a table holding every component of the system
+    /// @param table a table matching the system's aspect
     /// @throws NullPointerException if `table` is `null`
     /// @since 0.1.0
     public final void addTable(Table table) {

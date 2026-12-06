@@ -114,4 +114,10 @@ public abstract class StoreSupport {
     /// @return `true` during a tick
     /// @since 0.1.0
     public abstract boolean ticking();
+
+    /// Tells whether the world's structure is frozen: during a tick, or while a cursor opened between ticks is open.
+    ///
+    /// @return `true` while structural changes are refused
+    /// @since 0.1.0
+    public abstract boolean frozen();
 }

@@ -1,6 +1,7 @@
 package be.imgn.ecs.spi;
 
 import be.imgn.ecs.Commands;
+import be.imgn.ecs.Query;
 import be.imgn.ecs.World;
 
 /// What the engine hands to [SystemContribution#create(EngineContext)] for building systems.
@@ -50,4 +51,21 @@ public interface EngineContext {
     /// @throws IllegalStateException if the engine is already built
     /// @since 0.1.0
     Commands commands(MemberInfo member);
+
+    /// Builds the query of a member's `Query` parameter, matched against every table of the world from now on.
+    ///
+    /// The query is usable only while [Queries#begin(Query)] and [Queries#end(Query)] bracket its system's run.
+    ///
+    /// @param member the member's metadata, the one its generated system reports
+    /// @param all the binary names of the required components
+    /// @param none the binary names of the excluded components
+    /// @param any the binary names of the alternatives, of which an entity needs one; empty if there are none
+    /// @return the query
+    /// @throws NullPointerException if an argument, or an element of an array, is `null`
+    /// @throws IllegalStateException if the engine is already built, or if the world has no descriptor for a
+    /// component (naming the component and the member)
+    /// @throws IllegalArgumentException if the aspect has no requirement (`all` and `any` empty), or can
+    /// never match
+    /// @since 0.1.0
+    Query query(MemberInfo member, String[] all, String[] none, String[] any);
 }

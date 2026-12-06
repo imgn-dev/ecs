@@ -6,6 +6,7 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.ecs.Commands;
 import be.imgn.ecs.Engine;
 import be.imgn.ecs.EngineConfig;
+import be.imgn.ecs.Query;
 import be.imgn.ecs.SystemGroup;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.EngineContext;
@@ -41,7 +42,7 @@ public final class EngineImpl implements Engine {
 
     private final WorldImpl world;
     private final GeneratedSystem[] systems;
-    private final long[][] masks;
+    private final AspectMasks[] masks;
     private final Map<String, SystemGroupImpl> groups = new HashMap<>();
     private final Context context;
 
@@ -63,7 +64,7 @@ public final class EngineImpl implements Engine {
         context.built();
         created.sort(ORDER);
         systems = created.toArray(GeneratedSystem[]::new);
-        masks = new long[systems.length][];
+        masks = new AspectMasks[systems.length];
         var byGroup = new LinkedHashMap<String, List<GeneratedSystem>>();
         for (var i = 0; i < systems.length; i++) {
             masks[i] = mask(systems[i]);
@@ -71,7 +72,7 @@ public final class EngineImpl implements Engine {
                     .add(systems[i]);
         }
         byGroup.forEach((group, members) -> groups.put(group, group(members)));
-        world.tableListener(this::match);
+        world.listen(this::match);
     }
 
     @Override
@@ -96,16 +97,9 @@ public final class EngineImpl implements Engine {
         return new SystemGroupImpl(world, systems, buffers, flush);
     }
 
-    private long[] mask(GeneratedSystem system) {
-        var mask = new long[(world.componentCount() + Long.SIZE - 1) / Long.SIZE];
-        for (var component : system.info().components()) {
-            var id = world.componentId(component);
-            if (id < 0) {
-                throw noDescriptor(system.info(), component);
-            }
-            mask[id / Long.SIZE] |= 1L << id;
-        }
-        return mask;
+    private AspectMasks mask(GeneratedSystem system) {
+        var info = system.info();
+        return world.masks(info.host() + "#" + info.method(), info.all(), info.none(), info.any(), false);
     }
 
     private static IllegalStateException noDescriptor(MemberInfo member, String component) {
@@ -115,7 +109,7 @@ public final class EngineImpl implements Engine {
 
     private void match(Table table) {
         for (var i = 0; i < systems.length; i++) {
-            if (table.containsAll(masks[i])) {
+            if (masks[i].matches(table)) {
                 systems[i].addTable(table);
             }
         }
@@ -156,6 +150,17 @@ public final class EngineImpl implements Engine {
                 throw noDescriptor(member, binaryName);
             }
             return id;
+        }
+
+        @Override
+        public Query query(MemberInfo member, String[] all, String[] none, String[] any) {
+            requireNonNull(member, "member");
+            checkState(!built, "Queries are created only while the engine is built");
+            var masks =
+                    world.masks(member.host() + "#" + member.method(), List.of(all), List.of(none), List.of(any), true);
+            var state = new QueryState(world, masks, true, world.cursorPoolDepth());
+            world.listen(state);
+            return state.query();
         }
 
         @Override

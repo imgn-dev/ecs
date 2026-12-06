@@ -7,8 +7,10 @@ package be.imgn.ecs;
 /// [Commands#create()] (bit 63 set) is not an entity yet: every call taking a handle rejects it.
 ///
 /// Calls between ticks take effect immediately. During a tick the world's structure is frozen: the structural calls
-/// (`create`, `destroy`, both `add`s, `remove`, `store` and `trim`) throw [IllegalStateException], and systems
-/// record their structural changes on [Commands] instead.
+/// (`create`, `destroy`, both `add`s, `remove`, `store` and `trim`) throw [IllegalStateException], as do `query`
+/// and `commands`, and systems record their structural changes on [Commands] instead. Between ticks, an open
+/// [Cursor] freezes the structure too: `create`, `destroy`, both `add`s, `remove` and `trim` throw, and changes are
+/// recorded in [#commands()], applied when the last open cursor returns.
 ///
 /// @since 0.1.0
 public interface World {
@@ -16,7 +18,7 @@ public interface World {
     /// Creates an entity without components.
     ///
     /// @return the new entity's handle
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
     /// @since 0.1.0
     long create();
 
@@ -24,7 +26,7 @@ public interface World {
     ///
     /// @param entity the entity's handle
     /// @throws IllegalArgumentException if the handle is provisional, or if the entity is not alive
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
     /// @since 0.1.0
     void destroy(long entity);
 
@@ -43,7 +45,7 @@ public interface World {
     /// @throws NullPointerException if `component` is `null`
     /// @throws IllegalArgumentException if the value's class is not a component, or is two components at once, if
     /// the handle is provisional, or if the entity is not alive
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
     /// @since 0.1.0
     void add(long entity, Object component);
 
@@ -58,7 +60,7 @@ public interface World {
     /// @throws NullPointerException if `component` is `null`
     /// @throws IllegalArgumentException if `component` is not a component type, if the handle is provisional, or if
     /// the entity is not alive
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
     /// @since 0.1.0
     void add(long entity, Class<?> component);
 
@@ -69,7 +71,7 @@ public interface World {
     /// @throws NullPointerException if `component` is `null`
     /// @throws IllegalArgumentException if `component` is not a component type, if the handle is provisional, or if
     /// the entity is not alive
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
     /// @since 0.1.0
     void remove(long entity, Class<?> component);
 
@@ -132,7 +134,35 @@ public interface World {
     /// Tables are kept, even empty ones, so the systems' matches and the cached transitions stay. The arrays grow
     /// again by doubling when needed; the call allocates the shrunk arrays, so keep it off the hot path.
     ///
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
     /// @since 0.1.0
     void trim();
+
+    /// Builds a query of the entities matching an aspect, for code between ticks.
+    ///
+    /// Each call builds and registers a new query, kept for the world's lifetime: every table created later is
+    /// tested against it once. Building a query is setup: build it once and reuse it. The query is usable between
+    /// ticks only; systems take queries as parameters instead.
+    ///
+    /// @param aspect the aspect
+    /// @return a new query
+    /// @throws NullPointerException if `aspect` is `null`
+    /// @throws IllegalArgumentException if a class of the aspect is not a component type itself, if the aspect
+    /// has no requirement (no required component and no alternatives: it would match every entity), or if it can
+    /// never match (a component both required and excluded, or every alternative excluded)
+    /// @throws IllegalStateException if a tick is running
+    /// @since 0.1.0
+    Query query(Aspect aspect);
+
+    /// Returns the world's buffer of structural changes, for code iterating a cursor between ticks.
+    ///
+    /// While a cursor opened between ticks is open, the structure is frozen, and changes are recorded here instead,
+    /// through [Commands] and the recording calls of the world's stores: `frozen.remove(world.commands(), entity)`.
+    /// They are applied in record order when the last open cursor returns. Recording while no cursor is open throws
+    /// [IllegalStateException]. Every call returns the same instance.
+    ///
+    /// @return the world's buffer
+    /// @throws IllegalStateException if a tick is running
+    /// @since 0.1.0
+    Commands commands();
 }

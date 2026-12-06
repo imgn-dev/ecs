@@ -11,16 +11,18 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Values are copied in and out through the component's own members, so `into`, `from` and `value` may be any
 /// instance of `C`: a [World#newValue(Class)] value, a `new` instance of a component class, or the user's own
-/// implementation of a component interface. On a tag (a component storing nothing), [#read(long, Object)] and
-/// [#write(long, Object)] copy nothing after checking that the entity has the tag.
+/// implementation of a component interface. On a tag (a component storing nothing), [#read(long, Object)],
+/// [#read(Cursor, Object)] and [#write(long, Object)] copy nothing after checking that the entity has the tag.
 ///
 /// A system receives a store as a parameter: `Store<C>` writes, `@Read Store<C>` only reads. Such a store belongs
 /// to its system: its writes are legal only while that system runs, its reads at any time. Its recordings, like every
-/// recording, are legal only while the system of the [Commands] they record into runs. Code outside systems obtains
-/// one store per component from [World#store(Class)], usable only between ticks.
+/// recording, are legal only while the [Commands] they record into records: its system runs, or, for
+/// [World#commands()], a cursor opened between ticks is open. Code outside systems obtains one store per
+/// component from [World#store(Class)], usable only between ticks.
 ///
 /// The immediate structural calls ([#add(long, Object)], [#add(long)], [#remove(long)]) behave like the world's:
-/// legal between ticks only, on every store. During a tick, structural changes go through [Commands].
+/// legal between ticks only, while no cursor is open, on every store. During a tick, structural changes go through
+/// [Commands]; while a cursor is open, through [World#commands()].
 ///
 /// @param <C> the component type
 /// @since 0.1.0
@@ -97,14 +99,18 @@ public abstract class Store<C> {
         }
     }
 
-    /// Checks that a structural change may be applied now: never during a tick.
+    /// Checks that a structural change may be applied now: never during a tick, nor while a cursor opened between
+    /// ticks is open.
     ///
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
     /// @since 0.1.0
     protected final void checkStructural() {
-        if (support.ticking()) {
+        if (support.frozen()) {
             throw new IllegalStateException(
-                    "Structural changes are frozen during a tick; record them through Commands");
+                    support.ticking()
+                            ? "Structural changes are frozen during a tick; record them through Commands"
+                            : "Structural changes are frozen while a cursor is open; record them through"
+                                    + " World.commands()");
         }
     }
 
@@ -118,6 +124,21 @@ public abstract class Store<C> {
     /// @throws IllegalStateException if this is a store of [World#store(Class)] and a tick is running
     /// @since 0.1.0
     public abstract void read(long entity, C into);
+
+    /// Copies the component of the entity a cursor is on into a value, without looking the entity up.
+    ///
+    /// The store keeps the columns of the table it last read through a cursor, and fetches them again only when the
+    /// cursor is in another table, or the table's arrays were replaced since: consecutive reads in one table
+    /// cost no column lookup.
+    ///
+    /// @param cursor a cursor on an entity
+    /// @param into the value receiving the component's stored members
+    /// @throws NullPointerException if `cursor` or `into` is `null`
+    /// @throws IllegalStateException if the cursor is not on an entity, or if this is a store of
+    /// [World#store(Class)] and a tick is running
+    /// @throws IllegalArgumentException if the entity lacks the component
+    /// @since 0.1.0
+    public abstract void read(Cursor cursor, C into);
 
     /// Copies a value into an entity's component, immediately; not a structural change.
     ///
@@ -169,7 +190,8 @@ public abstract class Store<C> {
     /// @param value the value whose stored members are copied
     /// @throws NullPointerException if `value` is `null`
     /// @throws IllegalArgumentException if the handle is provisional or not alive
-    /// @throws IllegalStateException if the store is read-only, or if a tick is running
+    /// @throws IllegalStateException if the store is read-only, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     public abstract void add(long entity, C value);
 
@@ -178,7 +200,8 @@ public abstract class Store<C> {
     ///
     /// @param entity the entity's handle
     /// @throws IllegalArgumentException if the handle is provisional or not alive
-    /// @throws IllegalStateException if the store is read-only, or if a tick is running
+    /// @throws IllegalStateException if the store is read-only, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     public abstract void add(long entity);
 
@@ -196,7 +219,8 @@ public abstract class Store<C> {
     ///
     /// @param entity the entity's handle
     /// @throws IllegalArgumentException if the handle is provisional or not alive
-    /// @throws IllegalStateException if the store is read-only, or if a tick is running
+    /// @throws IllegalStateException if the store is read-only, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     public abstract void remove(long entity);
 }

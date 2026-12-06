@@ -78,4 +78,9 @@ final class StoreSupportImpl extends StoreSupport {
     public boolean ticking() {
         return world.ticking();
     }
+
+    @Override
+    public boolean frozen() {
+        return world.frozen();
+    }
 }

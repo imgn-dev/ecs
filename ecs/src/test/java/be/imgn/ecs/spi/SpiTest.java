@@ -36,6 +36,44 @@ class SpiTest {
     }
 
     @Test
+    void systemInfoAspectDefaultsToTheComponentParameters() {
+        var info = new SystemInfo("a.Host", "m", 3, "a.G", true, "a.C", "a.D");
+
+        assertThat(info.all()).containsExactly("a.C", "a.D");
+        assertThat(info.none()).isEmpty();
+        assertThat(info.any()).isEmpty();
+    }
+
+    @Test
+    void systemInfoTakesAnAspect() {
+        var base = new SystemInfo("a.Host", "m", 3, "a.G", true, "a.C", "a.N");
+        var info = base.withAspect(new String[] {"a.C", "a.W"}, new String[] {"a.X"}, new String[] {"a.Y", "a.Z"});
+
+        assertThat(info).isNotSameAs(base);
+        assertThat(info.host()).isEqualTo("a.Host");
+        assertThat(info.method()).isEqualTo("m");
+        assertThat(info.declarationIndex()).isEqualTo(3);
+        assertThat(info.group()).isEqualTo("a.G");
+        assertThat(info.flush()).isTrue();
+        assertThat(info.components()).containsExactly("a.C", "a.N");
+        assertThat(info.all()).containsExactly("a.C", "a.W");
+        assertThat(info.none()).containsExactly("a.X");
+        assertThat(info.any()).containsExactly("a.Y", "a.Z");
+        assertThat(base.all()).containsExactly("a.C", "a.N");
+    }
+
+    @Test
+    @SuppressWarnings("NullAway")
+    void systemInfoAspectRejectsNull() {
+        var info = new SystemInfo("a.Host", "m", 0, "a.G", "a.C");
+
+        assertThatThrownBy(() -> info.withAspect(new String[] {null}, new String[0], new String[0]))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> info.withAspect(new String[0], null, new String[0]))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void systemInfoChecksItsArguments() {
         assertThatThrownBy(() -> new SystemInfo("a.Host", "move", -1, "a.G", "a.C"))
                 .isInstanceOf(IllegalArgumentException.class);

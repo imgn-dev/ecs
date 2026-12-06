@@ -31,6 +31,7 @@ final class SystemGroupImpl implements SystemGroup {
             throw new IllegalArgumentException("delta must be finite and not negative: " + delta);
         }
         checkState(!world.ticking(), "A tick of this engine is running");
+        checkState(world.openCursors() == 0, "A cursor opened between ticks is open: close it before ticking");
         world.ticking(true);
         // One try around the whole loop, not one per system, which would change what C2 makes of the loop.
         var completed = false;

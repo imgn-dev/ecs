@@ -32,6 +32,7 @@ public final class CommandBuffer {
     private final WorldImpl world;
     private final BufferIds ids;
     private final Commands commands;
+    private final String notRecording;
 
     private int[] codes = new int[INITIAL_CAPACITY];
     private long[] operands = new long[INITIAL_CAPACITY];
@@ -66,7 +67,13 @@ public final class CommandBuffer {
     private int[] copyColumns = new int[INITIAL_CAPACITY];
 
     CommandBuffer(WorldImpl world) {
+        this(world, "Commands record only while their system runs");
+    }
+
+    /// Creates a buffer whose recording calls throw with a message of its own while it does not record.
+    CommandBuffer(WorldImpl world, String notRecording) {
         this.world = world;
+        this.notRecording = notRecording;
         ids = world.bufferIds();
         tables = new Table[world.componentCount()];
         id = ids.issue(this);
@@ -389,7 +396,7 @@ public final class CommandBuffer {
 
     private void checkRecording() {
         if (!recording) {
-            throw new IllegalStateException("Commands record only while their system runs");
+            throw new IllegalStateException(notRecording);
         }
     }
 

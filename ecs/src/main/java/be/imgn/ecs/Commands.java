@@ -14,6 +14,9 @@ import be.imgn.ecs.internal.CommandBuffer;
 /// buffer, throws [IllegalStateException] otherwise, before recording anything: a buffer kept by its host and used
 /// by another system, of the same group or another, or between ticks, is refused.
 ///
+/// The world has a buffer of its own, [World#commands()], for code between ticks: it records while a [Cursor] opened
+/// between ticks is open, and is applied when the last one returns.
+///
 /// @since 0.1.0
 public final class Commands {
 

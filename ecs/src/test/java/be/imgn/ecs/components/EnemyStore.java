@@ -3,13 +3,18 @@ package be.imgn.ecs.components;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.ecs.Commands;
+import be.imgn.ecs.Cursor;
 import be.imgn.ecs.Store;
+import be.imgn.ecs.spi.Columns;
+import be.imgn.ecs.spi.Cursors;
 import be.imgn.ecs.spi.StoreSupport;
 import org.jspecify.annotations.Nullable;
 
 /// `Enemy`'s store, hand-written in the generated shape of a tag: `read` and `write` stop after the column check,
 /// adds only record.
 public final class EnemyStore extends Store<Enemy> {
+    private @Nullable Columns cursorColumns;
+
     public EnemyStore(StoreSupport support, int componentId, boolean readOnly, @Nullable Commands owner) {
         super(support, componentId, readOnly, owner);
     }
@@ -22,6 +27,19 @@ public final class EnemyStore extends Store<Enemy> {
         var table = support().table((int) (location >>> 32));
         if (table.column(componentId()) < 0) {
             throw support().missing(entity, componentId());
+        }
+    }
+
+    @Override
+    public void read(Cursor cursor, Enemy into) {
+        requireNonNull(into, "into");
+        checkAccess();
+        var columns = Cursors.columns(cursor);
+        if (columns != cursorColumns) {
+            if (Cursors.table(cursor).column(componentId()) < 0) {
+                throw support().missing(cursor.entity(), componentId());
+            }
+            cursorColumns = columns;
         }
     }
 

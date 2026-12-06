@@ -1,10 +1,13 @@
 package be.imgn.ecs.components;
 
+import be.imgn.ecs.spi.Columns;
 import be.imgn.ecs.spi.Table;
 
 /// `Enemy`'s implementation, hand-written in the generated shape of a tag: no columns, nothing to copy.
 public final class EnemyImpl implements Enemy {
     public void $attach(Table table, int first) {}
+
+    public void $attach(Columns columns, int first) {}
 
     public void $row(int row) {}
 

@@ -3,7 +3,10 @@ package be.imgn.ecs.internal;
 import static be.imgn.gaia.core.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.ecs.Aspect;
+import be.imgn.ecs.Commands;
 import be.imgn.ecs.EngineConfig;
+import be.imgn.ecs.Query;
 import be.imgn.ecs.Store;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.ComponentDescriptor;
@@ -11,6 +14,8 @@ import be.imgn.ecs.spi.Table;
 import be.imgn.inject.ExposeAs;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
+import java.util.BitSet;
+import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -33,7 +38,12 @@ public final class WorldImpl implements World {
     // Indexed by component id, each created on first use.
     private final @Nullable Store<?>[] stores;
     private final @Nullable Table[] scratch;
+    private final int cursorPoolDepth;
+    // World.commands(), created on its first call: it records while a cursor opened between ticks is open, and is
+    // applied when the last one returns.
+    private final @Nullable CommandBuffer[] commands = new CommandBuffer[1];
     private boolean ticking;
+    private int openCursors;
 
     /// Creates a world over a set of components.
     ///
@@ -42,7 +52,7 @@ public final class WorldImpl implements World {
     /// @throws IllegalArgumentException if two descriptors describe the same component
     @Inject
     public WorldImpl(Set<ComponentDescriptor> components, EngineConfig config) {
-        requireNonNull(config, "config");
+        cursorPoolDepth = config.cursorPoolDepth();
         registry = new ComponentRegistry(components);
         tables = new Tables(registry.descriptors());
         stores = new Store<?>[registry.size()];
@@ -52,20 +62,20 @@ public final class WorldImpl implements World {
 
     @Override
     public long create() {
-        checkNotTicking();
+        checkNotFrozen();
         return createEntity();
     }
 
     @Override
     public void destroy(long entity) {
-        checkNotTicking();
+        checkNotFrozen();
         checkAlive(entity);
         destroyEntity(entity);
     }
 
     @Override
     public void add(long entity, Object component) {
-        checkNotTicking();
+        checkNotFrozen();
         requireNonNull(component, "component");
         var type = switch (registry.resolve(component.getClass())) {
             case ComponentType resolved -> resolved;
@@ -80,7 +90,7 @@ public final class WorldImpl implements World {
 
     @Override
     public void add(long entity, Class<?> component) {
-        checkNotTicking();
+        checkNotFrozen();
         requireNonNull(component, "component");
         var type = componentType(component);
         checkAlive(entity);
@@ -89,7 +99,7 @@ public final class WorldImpl implements World {
 
     @Override
     public void remove(long entity, Class<?> component) {
-        checkNotTicking();
+        checkNotFrozen();
         requireNonNull(component, "component");
         var type = componentType(component);
         checkAlive(entity);
@@ -127,8 +137,37 @@ public final class WorldImpl implements World {
     }
 
     @Override
+    public Query query(Aspect aspect) {
+        checkState(!ticking, "World.query cannot be called during a tick; take the query as a system parameter");
+        requireNonNull(aspect, "aspect");
+        var masks = AspectMasks.of(
+                ids(aspect.required()),
+                ids(aspect.excluded()),
+                ids(aspect.alternatives()),
+                this::componentName,
+                registry.size(),
+                true);
+        var state = new QueryState(this, masks, false, cursorPoolDepth);
+        tables.listen(state);
+        return state.query();
+    }
+
+    @Override
+    public Commands commands() {
+        checkState(!ticking, "World.commands() cannot be called during a tick; take Commands as a system parameter");
+        var buffer = commands[0];
+        if (buffer == null) {
+            buffer = new CommandBuffer(
+                    this, "World.commands() records only while a cursor opened between ticks is open");
+            buffer.recording(openCursors != 0);
+            commands[0] = buffer;
+        }
+        return buffer.commands();
+    }
+
+    @Override
     public void trim() {
-        checkNotTicking();
+        checkNotFrozen();
         for (var id = 0; id < tables.count(); id++) {
             tables.get(id).trim();
         }
@@ -149,9 +188,60 @@ public final class WorldImpl implements World {
         return registry.size();
     }
 
-    /// Registers the engine, the only table listener, and tells it about every existing table.
-    void tableListener(TableListener listener) {
-        tables.listener(listener);
+    /// Registers a table listener, a system matcher or a query, and tells it about every existing table.
+    void listen(TableListener listener) {
+        tables.listen(listener);
+    }
+
+    /// Returns the depth of each query's cursor pool.
+    int cursorPoolDepth() {
+        return cursorPoolDepth;
+    }
+
+    /// Resolves an aspect given by binary names, for a system or a `Query` parameter.
+    ///
+    /// @throws IllegalStateException naming the member and the component if a component has no descriptor
+    /// @throws IllegalArgumentException if a query's aspect has no requirement, or if the aspect can never match
+    AspectMasks masks(String member, List<String> all, List<String> none, List<String> any, boolean query) {
+        return AspectMasks.of(
+                ids(member, all), ids(member, none), ids(member, any), this::componentName, registry.size(), query);
+    }
+
+    /// Counts a cursor opened between ticks: the first one freezes the structure and opens `World.commands()`.
+    void cursorOpened() {
+        var buffer = commands[0];
+        if (openCursors++ == 0 && buffer != null) {
+            buffer.recording(true);
+        }
+    }
+
+    /// Counts a cursor returned between ticks: the last one closes `World.commands()` and applies it. If applying
+    /// throws, the buffer is discarded, as a failed tick discards its buffers, and the throwable propagates.
+    void cursorReturned() {
+        var buffer = commands[0];
+        if (--openCursors != 0 || buffer == null) {
+            return;
+        }
+        buffer.recording(false);
+        var applied = false;
+        try {
+            flusher.flush(commands, 0, 1);
+            applied = true;
+        } finally {
+            if (!applied) {
+                buffer.discard();
+            }
+        }
+    }
+
+    /// Returns the number of cursors opened between ticks and not returned yet.
+    int openCursors() {
+        return openCursors;
+    }
+
+    /// Tells whether structural changes are refused: during a tick, or while a cursor is open.
+    boolean frozen() {
+        return ticking || openCursors != 0;
     }
 
     Tables tables() {
@@ -357,8 +447,32 @@ public final class WorldImpl implements World {
         return type;
     }
 
-    private void checkNotTicking() {
+    private void checkNotFrozen() {
         checkState(!ticking, "Structural changes are frozen during a tick; record them through Commands");
+        checkState(
+                openCursors == 0,
+                "Structural changes are frozen while a cursor is open; record them through World.commands()");
+    }
+
+    private BitSet ids(Set<Class<?>> components) {
+        var ids = new BitSet(registry.size());
+        for (var component : components) {
+            ids.set(componentType(component).id());
+        }
+        return ids;
+    }
+
+    private BitSet ids(String member, List<String> components) {
+        var ids = new BitSet(registry.size());
+        for (var component : components) {
+            var id = registry.id(component);
+            if (id < 0) {
+                throw new IllegalStateException("System " + member + " uses component " + component
+                        + ", which has no descriptor: compile it with ecs-processor");
+            }
+            ids.set(id);
+        }
+        return ids;
     }
 
     private static void checkNotProvisional(long entity) {

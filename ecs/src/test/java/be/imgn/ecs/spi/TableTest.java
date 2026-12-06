@@ -208,13 +208,49 @@ class TableTest {
     }
 
     @Test
-    void matchesComponentMasks() {
+    void matchesAspectMasks() {
         var table = table(0, 2);
+        var none = new long[1];
 
-        assertThat(table.containsAll(new long[] {0b101})).isTrue();
-        assertThat(table.containsAll(new long[] {0b001})).isTrue();
-        assertThat(table.containsAll(new long[] {0b011})).isFalse();
-        assertThatThrownBy(() -> table.containsAll(new long[2])).isInstanceOf(IllegalArgumentException.class);
+        assertThat(table.matches(new long[] {0b101}, none, null)).isTrue();
+        assertThat(table.matches(new long[] {0b001}, none, null)).isTrue();
+        assertThat(table.matches(new long[] {0b011}, none, null)).isFalse();
+        assertThat(table.matches(new long[] {0b001}, new long[] {0b010}, null)).isTrue();
+        assertThat(table.matches(new long[] {0b001}, new long[] {0b100}, null)).isFalse();
+        assertThat(table.matches(new long[1], none, new long[] {0b110})).isTrue();
+        assertThat(table.matches(new long[1], none, new long[] {0b010})).isFalse();
+        assertThat(table.matches(new long[1], none, new long[1])).isFalse();
+        assertThatThrownBy(() -> table.matches(new long[2], none, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> table.matches(new long[1], new long[2], null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> table.matches(new long[1], none, new long[2]))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void replacesTheColumnHolderWhenTheArraysChange() {
+        var table = table(0, 2);
+        var initial = table.columns();
+        assertThat(initial.floats(3)).isSameAs(table.floats(3));
+        assertThat(initial.ints(1)).isSameAs(table.ints(1));
+        assertThat(initial.references(2)).isSameAs(table.references(2));
+
+        for (var i = 0; i < 4; i++) {
+            table.append(i + 1);
+        }
+        assertThat(table.columns()).isSameAs(initial);
+        table.append(5);
+        var grown = table.columns();
+        assertThat(grown).isNotSameAs(initial);
+        assertThat(grown.floats(3)).isSameAs(table.floats(3)).hasSize(8);
+        assertThat(initial.floats(3)).hasSize(4);
+
+        table.trim();
+        var trimmed = table.columns();
+        assertThat(trimmed).isNotSameAs(grown);
+        assertThat(trimmed.floats(3)).hasSize(5);
+        table.trim();
+        assertThat(table.columns()).isSameAs(trimmed);
     }
 
     @Test

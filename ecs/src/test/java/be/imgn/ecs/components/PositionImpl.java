@@ -1,5 +1,6 @@
 package be.imgn.ecs.components;
 
+import be.imgn.ecs.spi.Columns;
 import be.imgn.ecs.spi.Table;
 
 /// `Position`'s implementation, hand-written in the generated shape: accessors on the columns, no fields to copy.
@@ -17,6 +18,16 @@ public final class PositionImpl implements Position {
     public void $attach(Table table, int first) {
         c0 = table.floats(first);
         c1 = table.floats(first + 1);
+    }
+
+    public void $attach(Columns columns, int first) {
+        c0 = columns.floats(first);
+        c1 = columns.floats(first + 1);
+    }
+
+    public void $copyTo(Position into) {
+        into.x(c0[row]);
+        into.y(c1[row]);
     }
 
     public void $row(int row) {

@@ -22,7 +22,10 @@
 /// engine.systems(Movement.class).tick(delta);
 /// ```
 ///
-/// A system takes at least one component parameter, and runs once per entity that has all of them.
+/// A system runs once per entity matching its aspect: every component parameter (except `@Nullable` ones), plus the
+/// components of [With], [Without], [WithAny] and [AspectAnnotation] annotations on the method. A system without
+/// component parameters needs a requirement in its aspect. [Query] parameters and [World#query(Aspect)] iterate
+/// other sets of entities.
 @NullMarked
 package be.imgn.ecs;
 

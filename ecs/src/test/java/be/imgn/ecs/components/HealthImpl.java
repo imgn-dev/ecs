@@ -1,5 +1,6 @@
 package be.imgn.ecs.components;
 
+import be.imgn.ecs.spi.Columns;
 import be.imgn.ecs.spi.Table;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
@@ -36,6 +37,18 @@ public final class HealthImpl extends Health {
         c0 = table.ints(first);
         c1 = table.ints(first + 1);
         c2 = (String[]) table.references(first + 2);
+    }
+
+    public void $attach(Columns columns, int first) {
+        c0 = columns.ints(first);
+        c1 = columns.ints(first + 1);
+        c2 = (String[]) columns.references(first + 2);
+    }
+
+    public void $copyTo(Health into) {
+        ARMOR.set(into, c0[row]);
+        into.points = c1[row];
+        TITLE.set(into, c2[row]);
     }
 
     public void $row(int row) {

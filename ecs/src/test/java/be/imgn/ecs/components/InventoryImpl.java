@@ -1,5 +1,6 @@
 package be.imgn.ecs.components;
 
+import be.imgn.ecs.spi.Columns;
 import be.imgn.ecs.spi.Table;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
@@ -29,6 +30,14 @@ public final class InventoryImpl extends Inventory {
 
     public void $attach(Table table, int first) {
         c0 = (List<?>[]) table.references(first);
+    }
+
+    public void $attach(Columns columns, int first) {
+        c0 = (List<?>[]) columns.references(first);
+    }
+
+    public void $copyTo(Inventory into) {
+        ITEMS.set(into, c0[row]);
     }
 
     public void $row(int row) {

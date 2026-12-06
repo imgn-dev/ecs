@@ -4,17 +4,23 @@ import static be.imgn.gaia.core.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.ecs.Commands;
+import be.imgn.ecs.Cursor;
+import be.imgn.ecs.Query;
+import be.imgn.ecs.spi.Columns;
+import be.imgn.ecs.spi.Table;
 import java.lang.invoke.MethodHandles;
 import org.jspecify.annotations.Nullable;
 
 /// The engine's access to members of API types that are not part of the API.
 ///
-/// [Commands] is final and has no public constructor, since a public one would expose this package's
-/// [CommandBuffer]; its static initializer installs its bridge here instead. Reading the bridge initializes
-/// `Commands` first, so the bridge is always installed.
+/// [Commands], [Query] and [Cursor] are final and have no public constructor, since a public one would expose this
+/// package's types; each one's static initializer installs its bridge here instead. Reading a bridge initializes its
+/// class first, so the bridge is always installed.
 public final class ApiAccess {
 
     private static @Nullable CommandsAccess commands;
+    private static @Nullable QueryAccess queries;
+    private static @Nullable CursorAccess cursors;
 
     private ApiAccess() {}
 
@@ -29,13 +35,53 @@ public final class ApiAccess {
     /// Returns the bridge to [Commands], initializing that class first if needed.
     static CommandsAccess commands() {
         if (commands == null) {
-            try {
-                MethodHandles.lookup().ensureInitialized(Commands.class);
-            } catch (IllegalAccessException e) {
-                throw new IllegalStateException("Cannot initialize " + Commands.class.getName(), e);
-            }
+            initialize(Commands.class);
         }
         return requireNonNull(commands, "Commands did not install its bridge");
+    }
+
+    /// Installs the bridge to [Query]; called once, by its static initializer.
+    ///
+    /// @param access the bridge
+    public static void queries(QueryAccess access) {
+        checkState(queries == null, "The Query bridge is already installed");
+        queries = requireNonNull(access, "access");
+    }
+
+    /// Returns the bridge to [Query], initializing that class first if needed.
+    ///
+    /// @return the bridge
+    public static QueryAccess queries() {
+        if (queries == null) {
+            initialize(Query.class);
+        }
+        return requireNonNull(queries, "Query did not install its bridge");
+    }
+
+    /// Installs the bridge to [Cursor]; called once, by its static initializer.
+    ///
+    /// @param access the bridge
+    public static void cursors(CursorAccess access) {
+        checkState(cursors == null, "The Cursor bridge is already installed");
+        cursors = requireNonNull(access, "access");
+    }
+
+    /// Returns the bridge to [Cursor], initializing that class first if needed.
+    ///
+    /// @return the bridge
+    public static CursorAccess cursors() {
+        if (cursors == null) {
+            initialize(Cursor.class);
+        }
+        return requireNonNull(cursors, "Cursor did not install its bridge");
+    }
+
+    private static void initialize(Class<?> type) {
+        try {
+            MethodHandles.lookup().ensureInitialized(type);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot initialize " + type.getName(), e);
+        }
     }
 
     /// The members of [Commands] the engine uses.
@@ -52,5 +98,57 @@ public final class ApiAccess {
         /// @param commands the view
         /// @return its buffer
         CommandBuffer buffer(Commands commands);
+    }
+
+    /// The members of [Query] the engine uses.
+    public interface QueryAccess {
+
+        /// Creates the API view of a query.
+        ///
+        /// @param state the query's state
+        /// @return its view
+        Query newQuery(QueryState state);
+
+        /// Returns the state behind an API view.
+        ///
+        /// @param query the view
+        /// @return its state
+        QueryState state(Query query);
+    }
+
+    /// The members of [Cursor] the engine and the generated code use.
+    public interface CursorAccess {
+
+        /// Creates a cursor over a query.
+        ///
+        /// @param query the query's state
+        /// @param slot the cursor's slot in the query's pool, or `-1` for a dedicated cursor
+        /// @return the cursor
+        Cursor newCursor(QueryState query, int slot);
+
+        /// Opens a pooled cursor the query just handed out, before its first row.
+        ///
+        /// @param cursor the cursor
+        void issue(Cursor cursor);
+
+        /// Returns the table of the row a cursor is positioned on.
+        ///
+        /// @param cursor the cursor
+        /// @return its table
+        /// @throws IllegalStateException if the cursor is not positioned on a row
+        Table table(Cursor cursor);
+
+        /// Returns the column holder of the table a cursor is positioned in.
+        ///
+        /// @param cursor the cursor
+        /// @return the holder, the table's current one
+        /// @throws IllegalStateException if the cursor is not positioned on a row
+        Columns columns(Cursor cursor);
+
+        /// Returns the row a cursor is positioned on, unchecked.
+        ///
+        /// @param cursor the cursor
+        /// @return its row
+        int row(Cursor cursor);
     }
 }

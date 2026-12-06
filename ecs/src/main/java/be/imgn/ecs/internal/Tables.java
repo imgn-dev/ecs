@@ -1,19 +1,20 @@
 package be.imgn.ecs.internal;
 
-import static be.imgn.gaia.core.base.Preconditions.checkState;
-
 import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.Table;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import org.jspecify.annotations.Nullable;
 
 /// The tables of a world, the id of each being its position, with the empty table (no component) as the root.
 ///
 /// Transitions are cached in the tables; the map of component sets is consulted only on a cache miss, that is when
 /// a combination is reached from a table for the first time.
+///
+/// Its listeners, the engine and every query, test each table once, when it is created or when they register.
 final class Tables {
 
     private static final int INITIAL_CAPACITY = 16;
@@ -22,7 +23,7 @@ final class Tables {
     private final Map<BitSet, Table> byComponents = new HashMap<>();
     private Table[] tables = new Table[INITIAL_CAPACITY];
     private int count;
-    private @Nullable TableListener listener;
+    private final List<TableListener> listeners = new ArrayList<>();
 
     Tables(ComponentDescriptor[] descriptors) {
         this.descriptors = descriptors;
@@ -67,10 +68,9 @@ final class Tables {
         return target;
     }
 
-    /// Registers the only listener and tells it about every existing table.
-    void listener(TableListener listener) {
-        checkState(this.listener == null, "The world already has a table listener");
-        this.listener = listener;
+    /// Registers a listener and tells it about every existing table; it is told about every later one on creation.
+    void listen(TableListener listener) {
+        listeners.add(listener);
         for (var id = 0; id < count; id++) {
             listener.tableCreated(tables[id]);
         }
@@ -97,8 +97,8 @@ final class Tables {
         }
         tables[count++] = table;
         byComponents.put(components, table);
-        if (listener != null) {
-            listener.tableCreated(table);
+        for (var i = 0; i < listeners.size(); i++) {
+            listeners.get(i).tableCreated(table);
         }
         return table;
     }

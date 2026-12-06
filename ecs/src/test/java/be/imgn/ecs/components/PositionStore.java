@@ -3,12 +3,18 @@ package be.imgn.ecs.components;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.ecs.Commands;
+import be.imgn.ecs.Cursor;
 import be.imgn.ecs.Store;
+import be.imgn.ecs.spi.Columns;
+import be.imgn.ecs.spi.Cursors;
 import be.imgn.ecs.spi.StoreSupport;
 import org.jspecify.annotations.Nullable;
 
 /// `Position`'s store, hand-written in the generated shape.
 public final class PositionStore extends Store<Position> {
+    private @Nullable Columns cursorColumns;
+    private final PositionImpl cursorView = new PositionImpl();
+
     public PositionStore(StoreSupport support, int componentId, boolean readOnly, @Nullable Commands owner) {
         super(support, componentId, readOnly, owner);
     }
@@ -24,6 +30,27 @@ public final class PositionStore extends Store<Position> {
             throw support().missing(entity, componentId());
         }
         PositionImpl.$copyOut(table, column, (int) location, into);
+    }
+
+    @Override
+    public void read(Cursor cursor, Position into) {
+        requireNonNull(into, "into");
+        checkAccess();
+        var columns = Cursors.columns(cursor);
+        if (columns != cursorColumns) {
+            attachCursor(cursor, columns);
+        }
+        cursorView.$row(Cursors.row(cursor));
+        cursorView.$copyTo(into);
+    }
+
+    private void attachCursor(Cursor cursor, Columns columns) {
+        int column = Cursors.table(cursor).column(componentId());
+        if (column < 0) {
+            throw support().missing(cursor.entity(), componentId());
+        }
+        cursorView.$attach(columns, column);
+        cursorColumns = columns;
     }
 
     @Override

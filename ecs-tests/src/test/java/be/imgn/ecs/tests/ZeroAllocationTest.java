@@ -5,21 +5,30 @@ import static java.util.stream.Collectors.groupingBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import be.imgn.ecs.Aspect;
 import be.imgn.ecs.Engine;
+import be.imgn.ecs.Query;
 import be.imgn.ecs.Store;
 import be.imgn.ecs.World;
 import be.imgn.ecs.tests.Readings.HealthReading;
 import be.imgn.ecs.tests.Readings.PositionReading;
 import be.imgn.ecs.tests.Readings.ShieldReading;
 import be.imgn.ecs.tests.Readings.StaminaReading;
+import be.imgn.ecs.tests.components.Brain;
+import be.imgn.ecs.tests.components.Burning;
+import be.imgn.ecs.tests.components.Dead;
 import be.imgn.ecs.tests.components.Enemy;
+import be.imgn.ecs.tests.components.Frozen;
 import be.imgn.ecs.tests.components.Health;
+import be.imgn.ecs.tests.components.Hitbox;
+import be.imgn.ecs.tests.components.Poisoned;
 import be.imgn.ecs.tests.components.Position;
 import be.imgn.ecs.tests.components.Shield;
 import be.imgn.ecs.tests.components.Simulation;
 import be.imgn.ecs.tests.components.Sprite;
 import be.imgn.ecs.tests.components.Stamina;
 import be.imgn.ecs.tests.components.Target;
+import be.imgn.ecs.tests.components.Temperature;
 import be.imgn.ecs.tests.components.Velocity;
 import be.imgn.inject.Injector;
 import com.sun.management.ThreadMXBean;
@@ -149,6 +158,36 @@ class ZeroAllocationTest {
             assertThat(allocated).isZero();
             assertThat(world.entityCount()).isEqualTo(DECAYING + BEACONS + CHASERS);
             population.assertWorked(engine, injector.getInstance(Readings.class));
+        }
+    }
+
+    // The aspect and query systems in their groups (hurt, think, bury and collide in the simulation, drift in its own),
+    // and between ticks a scan of a query built at setup, with a nested pooled cursor on each row, store reads at
+    // the cursors, and Frozen toggled on 1 % of the scanned entities through world.commands() while it is open.
+    @Test
+    void aspectsAndQueriesAllocateNothing() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var world = engine.world();
+            var simulation = engine.systems(Simulation.class);
+            var drifting = engine.systems(Drifting.class);
+            var afflicted = new Afflicted(world);
+            var scan = new Scan(world);
+            var steps = new int[1];
+            var entities = world.entityCount();
+
+            var allocated = allocatedBytes(() -> {
+                simulation.tick(DELTA);
+                drifting.tick(DELTA);
+                afflicted.bury();
+                scan.run();
+                steps[0]++;
+            });
+
+            assertThat(allocated).isZero();
+            assertThat(world.entityCount()).isEqualTo(entities + Afflicted.DEAD);
+            afflicted.assertWorked(steps[0]);
+            scan.assertWorked();
         }
     }
 
@@ -322,6 +361,182 @@ class ZeroAllocationTest {
             position.x(BEACON_X);
             position.y(beacon);
             return position;
+        }
+    }
+
+    /// The entities of the aspect systems, none of which dies: enemies burning or poisoned (hurt), thinkers (think),
+    /// enemies within the reach of ten hitboxes (collide), drifters with and without a velocity (drift), and the
+    /// dead created between ticks (bury).
+    private static final class Afflicted {
+
+        static final int DEAD = 10;
+
+        private static final int EACH = 100;
+        private static final int HITBOXES = 10;
+        private static final int START = 1_000_000;
+        private static final float ARENA = 1_000;
+
+        private final World world;
+        private final Store<Health> healths;
+        private final Store<Brain> brains;
+        private final Store<Position> positions;
+        private final long[] hurt = new long[2 * EACH];
+        private final long[] thinkers = new long[EACH];
+        private final long[] targets = new long[EACH];
+        private final long[] still = new long[EACH];
+        private final long[] drifters = new long[EACH];
+
+        Afflicted(World world) {
+            this.world = world;
+            healths = world.store(Health.class);
+            brains = world.store(Brain.class);
+            positions = world.store(Position.class);
+            var health = new Health();
+            health.points = START;
+            var position = world.newValue(Position.class);
+            var velocity = world.newValue(Velocity.class);
+            velocity.dx(1);
+            var hitbox = world.newValue(Hitbox.class);
+            hitbox.radius(1);
+            for (var i = 0; i < 2 * EACH; i++) {
+                hurt[i] = world.create();
+                healths.add(hurt[i], health);
+                world.add(hurt[i], Enemy.class);
+                world.add(hurt[i], i < EACH ? Burning.class : Poisoned.class);
+            }
+            position.x(1);
+            for (var i = 0; i < EACH; i++) {
+                thinkers[i] = world.create();
+                world.add(thinkers[i], new Brain());
+                positions.add(thinkers[i], position);
+                world.add(thinkers[i], Enemy.class);
+            }
+            position.x(ARENA);
+            position.y(ARENA);
+            for (var i = 0; i < EACH; i++) {
+                targets[i] = world.create();
+                healths.add(targets[i], health);
+                positions.add(targets[i], position);
+                world.add(targets[i], Enemy.class);
+            }
+            for (var i = 0; i < HITBOXES; i++) {
+                var hitter = world.create();
+                positions.add(hitter, position);
+                world.add(hitter, hitbox);
+            }
+            position.x(0);
+            position.y(0);
+            for (var i = 0; i < EACH; i++) {
+                still[i] = world.create();
+                positions.add(still[i], position);
+                drifters[i] = world.create();
+                positions.add(drifters[i], position);
+                world.add(drifters[i], velocity);
+            }
+        }
+
+        // Creates the dead that the next tick buries.
+        void bury() {
+            for (var i = 0; i < DEAD; i++) {
+                world.add(world.create(), Dead.class);
+            }
+        }
+
+        // Not vacuous: decay and hurt cost two points per tick, decay and the ten hitboxes eleven, every thinker
+        // thought once per tick, and the drifters moved while the still entities did not.
+        void assertWorked(int ticks) {
+            var health = new Health();
+            for (var entity : hurt) {
+                healths.read(entity, health);
+                assertThat(health.points).isEqualTo(START - 2 * ticks);
+            }
+            for (var entity : targets) {
+                healths.read(entity, health);
+                assertThat(health.points).isEqualTo(START - (1 + HITBOXES) * ticks);
+            }
+            var brain = new Brain();
+            for (var entity : thinkers) {
+                brains.read(entity, brain);
+                assertThat(brain.state).isEqualTo(ticks);
+            }
+            var position = world.newValue(Position.class);
+            for (var i = 0; i < EACH; i++) {
+                positions.read(still[i], position);
+                assertThat(position.x()).isZero();
+                positions.read(drifters[i], position);
+                assertThat(position.x()).isPositive();
+            }
+        }
+    }
+
+    /// Entities with a temperature, their index in degrees, scanned between ticks through a query built at setup:
+    /// each row reads its temperature at the cursor and runs a nested pooled cursor over the hitboxes, and the
+    /// scan toggles Frozen on a rotating 1 % of the entities through `world.commands()`, applied as it returns.
+    private static final class Scan {
+
+        private static final int SCANNED = 1_000;
+        private static final int SHARE = 100;
+
+        private final World world;
+        private final Query bodies;
+        private final Query hitboxes;
+        private final Store<Temperature> temperatures;
+        private final Store<Frozen> frozen;
+        private final Temperature temperature;
+        private final long[] entities = new long[SCANNED];
+        private final boolean[] expected = new boolean[SCANNED];
+        private long sum;
+        private int inner;
+        private int offset;
+
+        Scan(World world) {
+            this.world = world;
+            bodies = world.query(Aspect.with(Temperature.class));
+            hitboxes = world.query(Aspect.with(Hitbox.class));
+            temperatures = world.store(Temperature.class);
+            frozen = world.store(Frozen.class);
+            temperature = world.newValue(Temperature.class);
+            for (var i = 0; i < SCANNED; i++) {
+                entities[i] = world.create();
+                temperature.celsius(i);
+                temperatures.add(entities[i], temperature);
+            }
+        }
+
+        void run() {
+            var commands = world.commands();
+            sum = 0;
+            inner = 0;
+            for (var cursor = bodies.cursor(); cursor.next(); ) {
+                temperatures.read(cursor, temperature);
+                var index = (int) temperature.celsius();
+                sum += index;
+                for (var hitbox = hitboxes.cursor(); hitbox.next(); ) {
+                    inner++;
+                }
+                if ((index + offset) % SHARE == 0) {
+                    if (expected[index]) {
+                        frozen.remove(commands, cursor.entity());
+                    } else {
+                        frozen.add(commands, cursor.entity());
+                    }
+                    expected[index] = !expected[index];
+                }
+            }
+            offset++;
+        }
+
+        // Not vacuous: one more scan read every temperature and ran the inner cursor on each row, and the frozen
+        // entities are those the scans toggled an odd number of times: after a whole number of rotations and one
+        // more scan, 1 %.
+        void assertWorked() {
+            run();
+            assertThat(sum).isEqualTo((long) SCANNED * (SCANNED - 1) / 2);
+            assertThat(inner).isEqualTo(SCANNED * Afflicted.HITBOXES);
+            for (var i = 0; i < SCANNED; i++) {
+                assertThat(frozen.has(entities[i])).isEqualTo(expected[i]);
+            }
+            assertThat(world.query(Aspect.with(Frozen.class)).count()).isEqualTo(SCANNED / SHARE);
         }
     }
 }

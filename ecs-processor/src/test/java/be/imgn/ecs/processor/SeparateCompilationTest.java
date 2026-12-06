@@ -60,6 +60,77 @@ class SeparateCompilationTest {
             """);
 
     @Test
+    void reusableAspectFromAClassFile(@TempDir Path classes) {
+        var library = compile(
+                SystemFixtures.POSITION,
+                SystemFixtures.ENEMY,
+                AspectFixtures.FROZEN,
+                AspectFixtures.DEAD,
+                AspectFixtures.ACTIVE_ENEMY);
+        assertThat(library).succeeded();
+
+        var compilation = compile(classPathOf(library, classes), SIMULATION, source("app.Host", """
+                package app;
+
+                import be.imgn.ecs.Query;
+                import be.imgn.ecs.With;
+                import example.ActiveEnemy;
+                import example.Position;
+
+                public final class Host {
+                    @Simulation
+                    @ActiveEnemy
+                    void think(Position position,
+                            @ActiveEnemy @With(Position.class) Query enemies) {}
+                }
+                """));
+
+        assertThat(compilation).succeeded().hadNoWarnings();
+        assertThat(compilation)
+                .generatedSourceFile("app.$Host$$Systems")
+                .contains("new String[] {\"example.Position\"}, new String[] {\"example.Position\","
+                        + " \"example.Enemy\"}, new String[] {\"example.Frozen\", \"example.Dead\"}, new String[] {})")
+                .contains("context.query(info0, new String[] {\"example.Position\", \"example.Enemy\"},"
+                        + " new String[] {\"example.Frozen\", \"example.Dead\"}, new String[] {})");
+    }
+
+    @Test
+    void reusableAspectFromAClassFileNamingNothing(@TempDir Path classes) {
+        var library = compile(source("example.Nothing", """
+                package example;
+
+                import be.imgn.ecs.AspectAnnotation;
+                import java.lang.annotation.ElementType;
+                import java.lang.annotation.Target;
+
+                @AspectAnnotation
+                @Target(ElementType.METHOD)
+                public @interface Nothing {}
+                """));
+        assertThat(library).succeeded();
+        var text = """
+                package app;
+
+                import example.Nothing;
+                import example.Position;
+
+                public final class Host {
+                    @Simulation
+                    @Nothing
+                    void think(Position position) {}
+                }
+                """;
+
+        var compilation =
+                compile(classPathOf(library, classes), SIMULATION, SystemFixtures.POSITION, source("app.Host", text));
+
+        assertThat(compilation)
+                .hadErrorContaining("The aspect annotation @Nothing names no component")
+                .onLine(lineOf(text, "@Nothing"));
+        assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
     void layoutReadFromTheDescriptor(@TempDir Path classes) {
         var components = compile(SystemFixtures.POSITION, SystemFixtures.HEALTH);
         assertThat(components).succeeded();

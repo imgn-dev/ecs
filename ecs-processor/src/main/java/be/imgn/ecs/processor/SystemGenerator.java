@@ -5,6 +5,7 @@ import be.imgn.ecs.processor.SystemParameter.CommandsParameter;
 import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
 import be.imgn.ecs.processor.SystemParameter.DeltaParameter;
 import be.imgn.ecs.processor.SystemParameter.EntityIdParameter;
+import be.imgn.ecs.processor.SystemParameter.QueryParameter;
 import be.imgn.ecs.processor.SystemParameter.StoreParameter;
 import be.imgn.ecs.processor.SystemParameter.WorldParameter;
 import be.imgn.gaia.processing.source.ArrayTypeName;
@@ -22,8 +23,10 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 
 /// Generates `$Host$$method$$System`, the loop of one system method over its matching tables: one `$C$$Impl` per
-/// component parameter, attached once per table and placed once per row. The system's `Commands` and stores,
-/// created by the contribution, are passed to every call as they are.
+/// component parameter, attached once per table and placed once per row; a `@Nullable` one only on the tables that
+/// have its component, through a presence local per table, and `null` elsewhere. The system's `Commands`, stores and
+/// queries, created by the contribution, are passed to every call as they are; each query is usable during the run
+/// only, and its pool of cursors is reset after every call.
 final class SystemGenerator {
 
     private SystemGenerator() {}
@@ -75,16 +78,39 @@ final class SystemGenerator {
             type.addField(store, "s" + index, Modifier.PRIVATE, Modifier.FINAL);
             constructor.addParameter(store, "s" + index).addStatement("this.s$L = s$L", index, index);
         }
+        var queries = system.queries().size();
+        for (int index = 0; index < queries; index++) {
+            type.addField(Names.QUERY_TYPE, "q" + index, Modifier.PRIVATE, Modifier.FINAL);
+            constructor.addParameter(Names.QUERY_TYPE, "q" + index).addStatement("this.q$L = q$L", index, index);
+        }
         type.addMethod(constructor.build()).addMethod(run(system, components));
         return JavaFile.newBuilder(name.packageName(), type.build()).build();
     }
 
+    // The queries become usable before the loop, are reset after each call, and become unusable after the loop, in a
+    // finally, so that a system that throws leaves them unusable.
     private static Method run(SystemModel system, Map<TypeElement, Generated> components) {
-        var parameters = system.components();
         var run = Method.newBuilder("run")
                 .addAnnotation(Override.class)
                 .addModifiers(Modifier.PUBLIC)
-                .addParameter(PrimitiveTypeName.FLOAT, "delta")
+                .addParameter(PrimitiveTypeName.FLOAT, "delta");
+        var queries = system.queries().size();
+        if (queries == 0) {
+            return run.addCode(loop(system, components)).build();
+        }
+        for (int index = 0; index < queries; index++) {
+            run.addStatement("$T.begin(q$L)", Names.QUERIES, index);
+        }
+        run.beginControlFlow("try").addCode(loop(system, components)).nextControlFlow("finally");
+        for (int index = 0; index < queries; index++) {
+            run.addStatement("$T.end(q$L)", Names.QUERIES, index);
+        }
+        return run.endControlFlow().build();
+    }
+
+    private static CodeBlock loop(SystemModel system, Map<TypeElement, Generated> components) {
+        var parameters = system.components();
+        var loop = CodeBlock.newBuilder()
                 .beginControlFlow("for (int t = 0, count = tableCount; t < count; t++)")
                 .addStatement("var table = tables[t]")
                 .addStatement("int n = table.size()")
@@ -92,28 +118,48 @@ final class SystemGenerator {
                 .addStatement("continue")
                 .endControlFlow();
         for (int index = 0; index < parameters.size(); index++) {
-            run.addStatement("c$L.$$attach(table, table.column(id$L))", index, index);
+            if (parameters.get(index).nullable()) {
+                loop.addStatement("int f$L = table.column(id$L)", index, index)
+                        .addStatement("boolean p$L = f$L >= 0", index, index)
+                        .beginControlFlow("if (p$L)", index)
+                        .addStatement("c$L.$$attach(table, f$L)", index, index)
+                        .endControlFlow();
+            } else {
+                loop.addStatement("c$L.$$attach(table, table.column(id$L))", index, index);
+            }
         }
         if (system.parameters().stream().anyMatch(EntityIdParameter.class::isInstance)) {
-            run.addStatement("$T entities = table.entities()", ArrayTypeName.of(PrimitiveTypeName.LONG));
+            loop.addStatement("$T entities = table.entities()", ArrayTypeName.of(PrimitiveTypeName.LONG));
         }
-        run.beginControlFlow("for (int row = 0; row < n; row++)");
+        loop.beginControlFlow("for (int row = 0; row < n; row++)");
         for (int index = 0; index < parameters.size(); index++) {
-            run.addStatement("c$L.$$row(row)", index);
+            optional(loop, parameters.get(index), index, CodeBlock.of("c$L.$$row(row)", index));
         }
         for (int index = 0; index < parameters.size(); index++) {
             if (generated(components, parameters.get(index)).hasFields()) {
-                run.addStatement("c$L.$$load()", index);
+                optional(loop, parameters.get(index), index, CodeBlock.of("c$L.$$load()", index));
             }
         }
-        run.addStatement("host.$L($L)", system.method().getSimpleName().toString(), arguments(system));
+        loop.addStatement("host.$L($L)", system.method().getSimpleName().toString(), arguments(system));
+        for (int index = 0; index < system.queries().size(); index++) {
+            loop.addStatement("$T.reset(q$L)", Names.QUERIES, index);
+        }
         for (int index = 0; index < parameters.size(); index++) {
             var parameter = parameters.get(index);
             if (generated(components, parameter).hasFields() && !parameter.read()) {
-                run.addStatement("c$L.$$store()", index);
+                optional(loop, parameter, index, CodeBlock.of("c$L.$$store()", index));
             }
         }
-        return run.endControlFlow().endControlFlow().build();
+        return loop.endControlFlow().endControlFlow().build();
+    }
+
+    // A statement on a component, guarded by its presence local when the parameter is @Nullable.
+    private static void optional(CodeBlock.Builder loop, ComponentParameter parameter, int index, CodeBlock statement) {
+        if (parameter.nullable()) {
+            loop.beginControlFlow("if (p$L)", index).addStatement(statement).endControlFlow();
+        } else {
+            loop.addStatement(statement);
+        }
     }
 
     private static Generated generated(Map<TypeElement, Generated> components, ComponentParameter parameter) {
@@ -129,15 +175,22 @@ final class SystemGenerator {
         var arguments = new ArrayList<CodeBlock>();
         int component = 0;
         int store = 0;
+        int query = 0;
         for (var parameter : system.parameters()) {
             arguments.add(
                     switch (parameter) {
+                        case ComponentParameter optional
+                        when optional.nullable() -> {
+                            var index = component++;
+                            yield CodeBlock.of("p$L ? c$L : null", index, index);
+                        }
                         case ComponentParameter _ -> CodeBlock.of("c$L", component++);
                         case DeltaParameter _ -> CodeBlock.of("delta");
                         case EntityIdParameter _ -> CodeBlock.of("entities[row]");
                         case WorldParameter _ -> CodeBlock.of("world");
                         case CommandsParameter _ -> CodeBlock.of("commands");
                         case StoreParameter _ -> CodeBlock.of("s$L", store++);
+                        case QueryParameter _ -> CodeBlock.of("q$L", query++);
                     });
         }
         return CodeBlock.join(arguments, ", ");

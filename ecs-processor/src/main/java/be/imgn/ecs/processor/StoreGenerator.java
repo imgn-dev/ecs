@@ -1,6 +1,7 @@
 package be.imgn.ecs.processor;
 
 import be.imgn.gaia.processing.source.CodeBlock;
+import be.imgn.gaia.processing.source.Field;
 import be.imgn.gaia.processing.source.JavaFile;
 import be.imgn.gaia.processing.source.Method;
 import be.imgn.gaia.processing.source.Parameter;
@@ -13,7 +14,8 @@ import javax.lang.model.element.Modifier;
 /// Generates `$C$$Store`, the final store of a component: random access to any entity's component, values copied in
 /// and out by `$C$$Impl`'s value copies, and its adds and removes, recorded into `Commands` or immediate. Final, so
 /// that every call site of a user's `Store<C>` stays monomorphic. A tag's store checks presence only, and records
-/// or applies its adds without copying anything.
+/// or applies its adds without copying anything. A read through a cursor copies the cursor's row through a `$C$$Impl`
+/// view, attached again only when the cursor's columns differ from the last ones read.
 final class StoreGenerator {
 
     private StoreGenerator() {}
@@ -23,17 +25,18 @@ final class StoreGenerator {
         var type = Type.newClassBuilder(model.store())
                 .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
                 .superclass(ParameterizedTypeName.of(Names.STORE_TYPE, model.type()))
-                .addMethod(Method.newConstructorBuilder()
-                        .addModifiers(Modifier.PUBLIC)
-                        .addParameter(Names.STORE_SUPPORT, "support")
-                        .addParameter(PrimitiveTypeName.INT, "componentId")
-                        .addParameter(PrimitiveTypeName.BOOLEAN, "readOnly")
-                        .addParameter(Parameter.newBuilder(Names.COMMANDS_TYPE, "owner")
-                                .addAnnotation(Names.NULLABLE_TYPE)
-                                .build())
-                        .addStatement("super(support, componentId, readOnly, owner)")
-                        .build())
+                .addField(Field.newBuilder(Names.COLUMNS, "cursorColumns", Modifier.PRIVATE)
+                        .addAnnotation(Names.NULLABLE_TYPE)
+                        .build());
+        if (!model.isTag()) {
+            type.addField(Field.newBuilder(model.impl(), "cursorView", Modifier.PRIVATE, Modifier.FINAL)
+                    .initializer("new $T()", model.impl())
+                    .build());
+        }
+        type.addMethod(constructor())
                 .addMethod(read(model))
+                .addMethod(readCursor(model))
+                .addMethod(attachCursor(model))
                 .addMethod(write(model))
                 .addMethod(method("has")
                         .returns(PrimitiveTypeName.BOOLEAN)
@@ -70,10 +73,22 @@ final class StoreGenerator {
                         .addStatement("checkWritable()")
                         .addStatement("checkStructural()")
                         .addStatement("support().remove(entity, componentId())")
-                        .build())
-                .build();
-        return JavaFile.newBuilder(model.store().packageName(), type)
+                        .build());
+        return JavaFile.newBuilder(model.store().packageName(), type.build())
                 .addStaticImport(Objects.class, "requireNonNull")
+                .build();
+    }
+
+    private static Method constructor() {
+        return Method.newConstructorBuilder()
+                .addModifiers(Modifier.PUBLIC)
+                .addParameter(Names.STORE_SUPPORT, "support")
+                .addParameter(PrimitiveTypeName.INT, "componentId")
+                .addParameter(PrimitiveTypeName.BOOLEAN, "readOnly")
+                .addParameter(Parameter.newBuilder(Names.COMMANDS_TYPE, "owner")
+                        .addAnnotation(Names.NULLABLE_TYPE)
+                        .build())
+                .addStatement("super(support, componentId, readOnly, owner)")
                 .build();
     }
 
@@ -88,6 +103,40 @@ final class StoreGenerator {
             read.addStatement("$T.$$copyOut(table, column, (int) location, into)", model.impl());
         }
         return read.build();
+    }
+
+    // The cursor's columns are the holder of its table's arrays, replaced whenever they change, so one reference
+    // compare tells whether the view still reads the right arrays.
+    private static Method readCursor(ComponentModel model) {
+        var read = method("read")
+                .addParameter(Names.CURSOR_TYPE, "cursor")
+                .addParameter(model.type(), "into")
+                .addStatement("requireNonNull(into, $S)", "into")
+                .addStatement("checkAccess()")
+                .addStatement("var columns = $T.columns(cursor)", Names.CURSORS)
+                .beginControlFlow("if (columns != cursorColumns)")
+                .addStatement("attachCursor(cursor, columns)")
+                .endControlFlow();
+        if (!model.isTag()) {
+            read.addStatement("cursorView.$$row($T.row(cursor))", Names.CURSORS)
+                    .addStatement("cursorView.$$copyTo(into)");
+        }
+        return read.build();
+    }
+
+    private static Method attachCursor(ComponentModel model) {
+        var attach = Method.newBuilder("attachCursor")
+                .addModifiers(Modifier.PRIVATE)
+                .addParameter(Names.CURSOR_TYPE, "cursor")
+                .addParameter(Names.COLUMNS, "columns")
+                .addStatement("int column = $T.table(cursor).column(componentId())", Names.CURSORS)
+                .beginControlFlow("if (column < 0)")
+                .addStatement("throw support().missing(cursor.entity(), componentId())")
+                .endControlFlow();
+        if (!model.isTag()) {
+            attach.addStatement("cursorView.$$attach(columns, column)");
+        }
+        return attach.addStatement("cursorColumns = columns").build();
     }
 
     private static Method write(ComponentModel model) {

@@ -15,6 +15,11 @@ final class Names {
     static final String COMMANDS = "be.imgn.ecs.Commands";
     static final String STORE = "be.imgn.ecs.Store";
     static final String FLUSH = "be.imgn.ecs.Flush";
+    static final String QUERY = "be.imgn.ecs.Query";
+    static final String WITH = "be.imgn.ecs.With";
+    static final String WITHOUT = "be.imgn.ecs.Without";
+    static final String WITH_ANY = "be.imgn.ecs.WithAny";
+    static final String ASPECT_ANNOTATION = "be.imgn.ecs.AspectAnnotation";
     static final String INTERCEPTING_ANNOTATION = "be.imgn.inject.InterceptingAnnotation";
     static final String NULLABLE = "org.jspecify.annotations.Nullable";
 
@@ -22,6 +27,11 @@ final class Names {
     static final ClassName COMMANDS_TYPE = ClassName.bestGuess(COMMANDS);
     static final ClassName STORE_TYPE = ClassName.bestGuess(STORE);
     static final ClassName NULLABLE_TYPE = ClassName.bestGuess(NULLABLE);
+    static final ClassName QUERY_TYPE = ClassName.bestGuess(QUERY);
+    static final ClassName CURSOR_TYPE = ClassName.of("be.imgn.ecs", "Cursor");
+    static final ClassName COLUMNS = ClassName.of("be.imgn.ecs.spi", "Columns");
+    static final ClassName CURSORS = ClassName.of("be.imgn.ecs.spi", "Cursors");
+    static final ClassName QUERIES = ClassName.of("be.imgn.ecs.spi", "Queries");
     static final ClassName COLUMN_KIND = ClassName.of("be.imgn.ecs.spi", "ColumnKind");
     static final ClassName COMPONENT_DESCRIPTOR = ClassName.of("be.imgn.ecs.spi", "ComponentDescriptor");
     static final ClassName ENGINE_CONTEXT = ClassName.of("be.imgn.ecs.spi", "EngineContext");

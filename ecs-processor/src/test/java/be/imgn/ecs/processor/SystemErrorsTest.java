@@ -38,8 +38,8 @@ class SystemErrorsTest {
     @Test
     void parameterOfAnotherType() {
         assertSystemError(
-                "A system parameter is a component, World, Commands, Store<C>, @Delta float or @EntityId long, and name"
-                        + " is a java.lang.String",
+                "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float or @EntityId long,"
+                        + " and name is a java.lang.String",
                 "String name",
                 "@Simulation void a(Position position, String name) {}");
     }
@@ -125,14 +125,6 @@ class SystemErrorsTest {
     }
 
     @Test
-    void nullableComponent() {
-        assertSystemError(
-                "Optional (@Nullable) component parameters are not supported yet",
-                "Velocity velocity",
-                "@Simulation void a(Position position, @Nullable Velocity velocity) {}");
-    }
-
-    @Test
     void componentTwice() {
         assertSystemError(
                 "example.Position appears twice",
@@ -151,14 +143,17 @@ class SystemErrorsTest {
     @Test
     void noComponentParameter() {
         assertSystemError(
-                "A system needs at least one component parameter", "void a", "@Simulation void a(World world) {}");
+                "A system without component parameters runs on the entities its aspect requires, and the aspect of a"
+                        + " requires nothing: add a component parameter, or require a component with @With, @WithAny or"
+                        + " an aspect annotation",
+                "void a",
+                "@Simulation void a(World world) {}");
     }
 
     @Test
     void onlyCommandsAndStores() {
         assertSystemError(
-                "A system needs at least one component parameter, which gives it the entities to run on: Commands and"
-                        + " stores alone are not supported yet",
+                "A system without component parameters runs on the entities its aspect requires",
                 "void a",
                 "@Simulation void a(Commands commands, Store<Position> positions) {}");
     }

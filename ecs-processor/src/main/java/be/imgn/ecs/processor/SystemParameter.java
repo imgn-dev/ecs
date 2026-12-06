@@ -6,12 +6,14 @@ import javax.lang.model.element.VariableElement;
 /// A parameter of a system method, by what the generated loop passes to it.
 sealed interface SystemParameter {
 
-    /// A component, the entity's, as a `$C$$Impl` placed on its row.
+    /// A component, the entity's, as a `$C$$Impl` placed on its row; for a `@Nullable` one, `null` on the tables
+    /// without the component.
     ///
     /// @param component the component type
     /// @param parameter the parameter
     /// @param read whether the parameter is `@Read`, so that the loop does not store its fields back
-    record ComponentParameter(TypeElement component, VariableElement parameter, boolean read)
+    /// @param nullable whether the parameter is `@Nullable`, so that the component is optional
+    record ComponentParameter(TypeElement component, VariableElement parameter, boolean read, boolean nullable)
             implements SystemParameter {}
 
     /// The delta given to the tick, `@Delta float`.
@@ -32,4 +34,10 @@ sealed interface SystemParameter {
     /// @param parameter the parameter
     /// @param read whether the parameter is `@Read`, so that the store is read-only
     record StoreParameter(TypeElement component, VariableElement parameter, boolean read) implements SystemParameter {}
+
+    /// A query, `Query`, over the entities matching the aspect of its annotations.
+    ///
+    /// @param parameter the parameter
+    /// @param aspect its aspect
+    record QueryParameter(VariableElement parameter, AspectModel aspect) implements SystemParameter {}
 }

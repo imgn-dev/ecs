@@ -6,6 +6,10 @@ public final class Table {
     private final int[] firstColumn = new int[0];
     private int size;
 
+    public Columns columns() {
+        return new Columns();
+    }
+
     public int size() {
         return size;
     }

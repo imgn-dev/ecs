@@ -25,7 +25,8 @@ import org.jspecify.annotations.Nullable;
 
 /// Generates `$C$$Impl`: the component's implementation over the columns of a table, which systems place on a row,
 /// and whose detached instances, on their own one-row columns, are the component's values; with the value copies
-/// between any instance of the component and a row, `$copyIn` and `$copyOut`.
+/// between any instance of the component and a row, `$copyIn` and `$copyOut`, and `$copyTo`, the copy of the
+/// attached row into any instance, through which a store reads the row of a cursor.
 final class ImplGenerator {
 
     private static final String ROW = "$row";
@@ -58,7 +59,10 @@ final class ImplGenerator {
             type.addField(PrimitiveTypeName.INT, ROW, Modifier.PRIVATE);
             row.addStatement("$L = row", ROW);
         }
-        type.addMethod(constructor(model)).addMethod(attach(model)).addMethod(row.build());
+        type.addMethod(constructor(model))
+                .addMethod(attach(model, Names.TABLE, "table"))
+                .addMethod(attach(model, Names.COLUMNS, "columns"))
+                .addMethod(row.build());
         for (var member : model.members()) {
             if (member instanceof AccessorMember accessor) {
                 addAccessors(type, component, accessor);
@@ -67,7 +71,8 @@ final class ImplGenerator {
         type.addMethod(load(model))
                 .addMethod(store(model))
                 .addMethod(copyIn(model))
-                .addMethod(copyOut(model));
+                .addMethod(copyOut(model))
+                .addMethod(copyTo(model));
         for (var member : model.members()) {
             if (member.column().view()) {
                 type.addMethod(view(member));
@@ -151,14 +156,15 @@ final class ImplGenerator {
                 .build();
     }
 
-    private static Method attach(ComponentModel model) {
+    // The columns of a table, or of a holder of its arrays (TABLE or COLUMNS, named source), from its first column.
+    private static Method attach(ComponentModel model, ClassName sourceType, String source) {
         var attach = Method.newBuilder("$attach")
                 .addModifiers(Modifier.PUBLIC)
-                .addParameter(Names.TABLE, "table")
+                .addParameter(sourceType, source)
                 .addParameter(PrimitiveTypeName.INT, "first");
         for (var member : model.members()) {
             var column = member.column();
-            var fetched = CodeBlock.of("table.$L($L)", column.kind().accessor(), index(member));
+            var fetched = CodeBlock.of("$L.$L($L)", source, column.kind().accessor(), index(member));
             if (column.view()) {
                 fetched = viewed(member, fetched);
             } else if (column.kind() == ColumnKind.REFERENCE
@@ -298,6 +304,41 @@ final class ImplGenerator {
                 .addParameter(PrimitiveTypeName.INT, "row")
                 .addParameter(ClassName.of(model.element()), "into");
         return withBody(copyOut, body.build(), throwing);
+    }
+
+    // $copyOut from the attached columns' current row, for a store reading through a cursor: the columns are already
+    // typed, so a cell needs a cast only where the exact type of a handle call differs from the column's.
+    private Method copyTo(ComponentModel model) {
+        var body = CodeBlock.newBuilder();
+        boolean throwing = false;
+        for (var member : model.members()) {
+            var cell = CodeBlock.of("$L[$L]", column(member), ROW);
+            var element = member.column().element();
+            if (member instanceof FieldMember field && field.handle()) {
+                var erased = erased(field);
+                var value = erased.equals(element) ? cell : CodeBlock.of("($T) $L", erased, cell);
+                body.addStatement(
+                        "$L.set($L, $L)", handle(field), receiver(field.declaring(), "into", model.element()), value);
+            } else if (member instanceof FieldMember field) {
+                body.addStatement("into.$L = $L", field.name(), cell);
+            } else if (member instanceof AccessorMember accessor && accessor.handles()) {
+                throwing = true;
+                var erased = TypeNames.wildcardForm(
+                        accessor.setter().getParameters().getFirst().asType(), types);
+                var value = erased.equals(element) ? cell : CodeBlock.of("($T) $L", erased, cell);
+                body.addStatement(
+                        "$L.invokeExact($L, $L)",
+                        setter(member),
+                        receiver(MoreElements.enclosingType(accessor.setter()).orElseThrow(), "into", model.element()),
+                        value);
+            } else {
+                body.addStatement("into.$L($L)", member.name(), cell);
+            }
+        }
+        var copyTo = Method.newBuilder("$copyTo")
+                .addModifiers(Modifier.PUBLIC)
+                .addParameter(ClassName.of(model.element()), "into");
+        return withBody(copyTo, body.build(), throwing);
     }
 
     // The cell of a member in a table's row, as $copyIn and $copyOut name it.

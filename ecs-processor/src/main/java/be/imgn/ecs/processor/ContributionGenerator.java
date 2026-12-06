@@ -1,5 +1,6 @@
 package be.imgn.ecs.processor;
 
+import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
 import be.imgn.gaia.processing.source.Annotation;
 import be.imgn.gaia.processing.source.ArrayTypeName;
 import be.imgn.gaia.processing.source.ClassName;
@@ -18,7 +19,8 @@ import javax.lang.model.util.Elements;
 
 /// Generates `$Host$$Systems`, the contribution inject adds to the runtime's set: it creates the host's systems
 /// with the engine's component ids, sharing one host instance. A system taking `Commands` or a store gets its
-/// buffer from the engine, and one store per store parameter, owned by that buffer.
+/// buffer from the engine, and one store per store parameter, owned by that buffer; a system taking `Query`
+/// parameters gets one query per parameter, built by the engine from the parameter's aspect.
 final class ContributionGenerator {
 
     private ContributionGenerator() {}
@@ -72,12 +74,14 @@ final class ContributionGenerator {
                 }
             }
         }
-        // The engine creates a buffer per system on its first call with the system's info.
+        // The engine creates a buffer per system on its first call with the system's info; queries name it too.
         for (int index = 0; index < systems.size(); index++) {
             var system = systems.get(index);
+            if (namesInfo(system)) {
+                create.addStatement("var info$L = $L", index, info(elements, host, system, index));
+            }
             if (system.buffered()) {
-                create.addStatement("var info$L = $L", index, info(elements, host, system, index))
-                        .addStatement("var commands$L = context.commands(info$L)", index, index);
+                create.addStatement("var commands$L = context.commands(info$L)", index, index);
             }
         }
         var created = CodeBlock.newBuilder()
@@ -89,6 +93,12 @@ final class ContributionGenerator {
         return create.addCode(created.unindent().add("};\n").build()).build();
     }
 
+    // A system names its info in a local when its buffer or its queries are created with it.
+    private static boolean namesInfo(SystemModel system) {
+        return system.buffered() || !system.queries().isEmpty();
+    }
+
+    // The compact constructor when the aspect is the component parameters alone, else the one with the aspect.
     private static CodeBlock info(Elements elements, TypeElement host, SystemModel system, int index) {
         var info = new ArrayList<CodeBlock>();
         info.add(CodeBlock.of("$S", binaryName(elements, host)));
@@ -96,16 +106,36 @@ final class ContributionGenerator {
         info.add(CodeBlock.of("$L", index));
         info.add(CodeBlock.of("$S", binaryName(elements, system.group())));
         info.add(CodeBlock.of("$L", system.flush()));
-        for (var parameter : system.components()) {
-            info.add(CodeBlock.of("$S", binaryName(elements, parameter.component())));
+        var components =
+                system.components().stream().map(ComponentParameter::component).toList();
+        if (system.plainAspect()) {
+            for (var component : components) {
+                info.add(CodeBlock.of("$S", binaryName(elements, component)));
+            }
+        } else {
+            var aspect = system.aspect();
+            info.add(names(elements, components));
+            info.add(names(elements, aspect.all()));
+            info.add(names(elements, aspect.none()));
+            info.add(names(elements, aspect.any()));
         }
         return CodeBlock.of("new $T($L)", Names.SYSTEM_INFO, CodeBlock.join(info, ", "));
+    }
+
+    // A String[] of binary names.
+    private static CodeBlock names(Elements elements, List<TypeElement> types) {
+        var names = types.stream()
+                .map(type -> CodeBlock.of("$S", binaryName(elements, type)))
+                .toList();
+        return names.isEmpty()
+                ? CodeBlock.of("new $T[] {}", String.class)
+                : CodeBlock.of("new $T[] {$L}", String.class, CodeBlock.join(names, ", "));
     }
 
     private static CodeBlock newSystem(
             Elements elements, TypeElement host, SystemModel system, int index, Map<String, String> ids) {
         var arguments = new ArrayList<CodeBlock>();
-        arguments.add(system.buffered() ? CodeBlock.of("info$L", index) : info(elements, host, system, index));
+        arguments.add(namesInfo(system) ? CodeBlock.of("info$L", index) : info(elements, host, system, index));
         arguments.add(CodeBlock.of("host"));
         if (system.takesWorld()) {
             arguments.add(CodeBlock.of("world"));
@@ -124,6 +154,15 @@ final class ContributionGenerator {
                     binaryName(elements, parameter.component()),
                     parameter.read(),
                     index));
+        }
+        for (var parameter : system.queries()) {
+            var aspect = parameter.aspect();
+            arguments.add(CodeBlock.of(
+                    "context.query(info$L, $L, $L, $L)",
+                    index,
+                    names(elements, aspect.all()),
+                    names(elements, aspect.none()),
+                    names(elements, aspect.any())));
         }
         return CodeBlock.of("new $T($L)", SystemGenerator.name(system), CodeBlock.join(arguments, ", "));
     }

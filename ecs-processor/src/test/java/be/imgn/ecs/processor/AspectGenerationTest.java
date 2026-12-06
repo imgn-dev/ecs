@@ -1,0 +1,372 @@
+package be.imgn.ecs.processor;
+
+import static be.imgn.ecs.processor.AspectFixtures.with;
+import static be.imgn.ecs.processor.Fixtures.compile;
+import static be.imgn.ecs.processor.Fixtures.source;
+import static be.imgn.gaia.processing.testing.CompilationAssert.assertThat;
+
+import be.imgn.gaia.processing.testing.Compilation;
+import org.junit.jupiter.api.Test;
+
+class AspectGenerationTest {
+
+    private static Compilation compileHost(String members) {
+        var text = """
+            package example;
+
+            import be.imgn.ecs.Commands;
+            import be.imgn.ecs.Delta;
+            import be.imgn.ecs.EntityId;
+            import be.imgn.ecs.Query;
+            import be.imgn.ecs.Read;
+            import be.imgn.ecs.Store;
+            import be.imgn.ecs.With;
+            import be.imgn.ecs.WithAny;
+            import be.imgn.ecs.Without;
+            import org.jspecify.annotations.Nullable;
+
+            public final class Hazards {
+                %s
+            }
+            """.formatted(members);
+        var compilation = compile(with(source("example.Hazards", text)));
+        assertThat(compilation).succeeded().hadNoWarnings();
+        return compilation;
+    }
+
+    @Test
+    void methodAnnotationsMakeTheAspect() {
+        var compilation = compileHost("""
+                @Simulation
+                    @With(Enemy.class)
+                    @Without(Frozen.class)
+                    @WithAny({Burning.class, Poisoned.class})
+                    void hurt(Health health) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("new $Hazards$$hurt$$System(new SystemInfo(\"example.Hazards\", \"hurt\", 0,"
+                        + " \"example.Simulation\", false, new String[] {\"example.Health\"}, new String[]"
+                        + " {\"example.Health\", \"example.Enemy\"}, new String[] {\"example.Frozen\"}, new String[]"
+                        + " {\"example.Burning\", \"example.Poisoned\"}), host, id0),");
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$hurt$$System")
+                .contains("""
+                                    c0.$attach(table, table.column(id0));
+                                    for (int row = 0; row < n; row++) {
+                                        c0.$row(row);
+                                        c0.$load();
+                                        host.hurt(c0);
+                                        c0.$store();
+                                    }
+                        """)
+                .doesNotContain("Queries");
+    }
+
+    @Test
+    void reusableAspectFromSource() {
+        var compilation = compileHost("""
+                @Simulation
+                    @ActiveEnemy
+                    void think(Health health, @Read Position position) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("new String[] {\"example.Health\", \"example.Position\"}, new String[]"
+                        + " {\"example.Health\", \"example.Position\", \"example.Enemy\"}, new String[]"
+                        + " {\"example.Frozen\", \"example.Dead\"}, new String[] {})");
+    }
+
+    @Test
+    void severalSourcesOfOneKindAreUnited() {
+        var compilation = compileHost("""
+                @Simulation
+                    @ActiveEnemy
+                    @With({Burning.class, Enemy.class})
+                    @Without(Poisoned.class)
+                    void think(Health health) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("new String[] {\"example.Health\", \"example.Burning\", \"example.Enemy\"}, new String[]"
+                        + " {\"example.Poisoned\", \"example.Frozen\", \"example.Dead\"}, new String[] {})");
+    }
+
+    @Test
+    void aWithOfAComponentParameterKeepsThePlainInfo() {
+        var compilation = compileHost("""
+                @Simulation
+                    @With(Health.class)
+                    void heal(Health health) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("new SystemInfo(\"example.Hazards\", \"heal\", 0, \"example.Simulation\", false,"
+                        + " \"example.Health\")");
+    }
+
+    @Test
+    void anAspectMakesASystemWithoutComponentParametersPerEntity() {
+        var compilation = compileHost("""
+                @Simulation
+                    @With(Dead.class)
+                    void bury(@EntityId long entity, Commands commands) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$bury$$System")
+                .contains("""
+                            @Override
+                            public void run(float delta) {
+                                for (int t = 0, count = tableCount; t < count; t++) {
+                                    var table = tables[t];
+                                    int n = table.size();
+                                    if (n == 0) {
+                                        continue;
+                                    }
+                                    long[] entities = table.entities();
+                                    for (int row = 0; row < n; row++) {
+                                        host.bury(entities[row], commands);
+                                    }
+                                }
+                            }
+                        """);
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("var info0 = new SystemInfo(\"example.Hazards\", \"bury\", 0, \"example.Simulation\", false,"
+                        + " new String[] {}, new String[] {\"example.Dead\"}, new String[] {}, new String[] {});");
+    }
+
+    @Test
+    void aWithAnyMakesASystemWithoutComponentParametersPerEntity() {
+        compileHost("""
+                @Simulation
+                    @WithAny({Burning.class, Poisoned.class})
+                    void smoke(@EntityId long entity) {}
+                """);
+    }
+
+    @Test
+    void nullableComponentsHavePresenceLocals() {
+        var compilation = compileHost("""
+                @Simulation
+                    void drift(Position position, @Nullable @Read Velocity velocity, @Nullable Health health,
+                            @Delta float delta) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$drift$$System")
+                .contains("""
+                            @Override
+                            public void run(float delta) {
+                                for (int t = 0, count = tableCount; t < count; t++) {
+                                    var table = tables[t];
+                                    int n = table.size();
+                                    if (n == 0) {
+                                        continue;
+                                    }
+                                    c0.$attach(table, table.column(id0));
+                                    int f1 = table.column(id1);
+                                    boolean p1 = f1 >= 0;
+                                    if (p1) {
+                                        c1.$attach(table, f1);
+                                    }
+                                    int f2 = table.column(id2);
+                                    boolean p2 = f2 >= 0;
+                                    if (p2) {
+                                        c2.$attach(table, f2);
+                                    }
+                                    for (int row = 0; row < n; row++) {
+                                        c0.$row(row);
+                                        if (p1) {
+                                            c1.$row(row);
+                                        }
+                                        if (p2) {
+                                            c2.$row(row);
+                                        }
+                                        if (p2) {
+                                            c2.$load();
+                                        }
+                                        host.drift(c0, p1 ? c1 : null, p2 ? c2 : null, delta);
+                                        if (p2) {
+                                            c2.$store();
+                                        }
+                                    }
+                                }
+                            }
+                        """);
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("new SystemInfo(\"example.Hazards\", \"drift\", 0, \"example.Simulation\", false,"
+                        + " new String[] {\"example.Position\", \"example.Velocity\", \"example.Health\"},"
+                        + " new String[] {\"example.Position\"}, new String[] {}, new String[] {})");
+    }
+
+    @Test
+    void aNullableComponentMayBeAnAlternative() {
+        var compilation = compileHost("""
+                @Simulation
+                    @WithAny({Velocity.class, Burning.class})
+                    void a(@Nullable Velocity velocity) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("new String[] {\"example.Velocity\"}, new String[] {}, new String[] {},"
+                        + " new String[] {\"example.Velocity\", \"example.Burning\"})");
+    }
+
+    @Test
+    void queryParametersAreUsableDuringTheRunOnly() {
+        var compilation = compileHost("""
+                @Simulation
+                    void collide(@Read Position position,
+                            @ActiveEnemy @With({Position.class, Health.class}) Query enemies,
+                            @Read Store<Position> positions, Store<Health> healths,
+                            @WithAny({Burning.class, Poisoned.class}) Query hazards) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$collide$$System")
+                .isEqualTo("""
+                        package example;
+
+                        import be.imgn.ecs.Query;
+                        import be.imgn.ecs.spi.GeneratedSystem;
+                        import be.imgn.ecs.spi.Queries;
+                        import be.imgn.ecs.spi.SystemInfo;
+                        import javax.annotation.processing.Generated;
+
+                        @Generated("be.imgn.ecs.processor.EcsProcessor")
+                        final class $Hazards$$collide$$System extends GeneratedSystem {
+                            private final Hazards host;
+                            private final int id0;
+                            private final $Position$$Impl c0 = new $Position$$Impl();
+                            private final $Position$$Store s0;
+                            private final $Health$$Store s1;
+                            private final Query q0;
+                            private final Query q1;
+
+                            $Hazards$$collide$$System(SystemInfo info, Hazards host, int id0, $Position$$Store s0, \
+                        $Health$$Store s1, Query q0, Query q1) {
+                                super(info);
+                                this.host = host;
+                                this.id0 = id0;
+                                this.s0 = s0;
+                                this.s1 = s1;
+                                this.q0 = q0;
+                                this.q1 = q1;
+                            }
+
+                            @Override
+                            public void run(float delta) {
+                                Queries.begin(q0);
+                                Queries.begin(q1);
+                                try {
+                                    for (int t = 0, count = tableCount; t < count; t++) {
+                                        var table = tables[t];
+                                        int n = table.size();
+                                        if (n == 0) {
+                                            continue;
+                                        }
+                                        c0.$attach(table, table.column(id0));
+                                        for (int row = 0; row < n; row++) {
+                                            c0.$row(row);
+                                            host.collide(c0, q0, s0, s1, q1);
+                                            Queries.reset(q0);
+                                            Queries.reset(q1);
+                                        }
+                                    }
+                                } finally {
+                                    Queries.end(q0);
+                                    Queries.end(q1);
+                                }
+                            }
+                        }
+                        """);
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("var info0 = new SystemInfo(\"example.Hazards\", \"collide\", 0, \"example.Simulation\","
+                        + " false, \"example.Position\");")
+                .contains("var commands0 = context.commands(info0);")
+                .contains("context.query(info0, new String[] {\"example.Position\", \"example.Health\","
+                        + " \"example.Enemy\"}, new String[] {\"example.Frozen\", \"example.Dead\"}, new String[] {}),"
+                        + " context.query(info0, new String[] {}, new String[] {}, new String[] {\"example.Burning\","
+                        + " \"example.Poisoned\"})),");
+    }
+
+    @Test
+    void aQueryAloneNamesTheInfo() {
+        var compilation = compileHost("""
+                @Simulation
+                    void count(Position position, @With(Enemy.class) Query enemies) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("var info0 = new SystemInfo(")
+                .contains("new $Hazards$$count$$System(info0, host, id0, context.query(info0, new String[]"
+                        + " {\"example.Enemy\"}, new String[] {}, new String[] {})),")
+                .doesNotContain("context.commands");
+    }
+
+    @Test
+    void tagStoreReadsThroughACursorWithoutCopying() {
+        var compilation = compileHost("""
+                @Simulation
+                    void a(Position position) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Enemy$$Store")
+                .contains("""
+                            @Override
+                            public void read(Cursor cursor, Enemy into) {
+                                requireNonNull(into, "into");
+                                checkAccess();
+                                var columns = Cursors.columns(cursor);
+                                if (columns != cursorColumns) {
+                                    attachCursor(cursor, columns);
+                                }
+                            }
+
+                            private void attachCursor(Cursor cursor, Columns columns) {
+                                int column = Cursors.table(cursor).column(componentId());
+                                if (column < 0) {
+                                    throw support().missing(cursor.entity(), componentId());
+                                }
+                                cursorColumns = columns;
+                            }
+                        """)
+                .doesNotContain("cursorView");
+    }
+
+    @Test
+    void fieldStoreReadsThroughACursorView() {
+        var compilation = compileHost("""
+                @Simulation
+                    void a(Position position) {}
+                """);
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Health$$Store")
+                .contains("private final $Health$$Impl cursorView = new $Health$$Impl();")
+                .contains("cursorView.$row(Cursors.row(cursor));\n        cursorView.$copyTo(into);");
+        assertThat(compilation)
+                .generatedSourceFile("example.$Health$$Impl")
+                .contains("""
+                            public void $attach(Columns columns, int first) {
+                                $c0 = columns.ints(first);
+                            }
+                        """)
+                .contains("""
+                            public void $copyTo(Health into) {
+                                into.points = $c0[$row];
+                            }
+                        """);
+    }
+}

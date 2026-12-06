@@ -80,6 +80,7 @@ class ComponentGenerationTest {
         assertThat(compilation).generatedSourceFile("example.$Mob$$Impl").isEqualTo("""
                 package example;
 
+                import be.imgn.ecs.spi.Columns;
                 import be.imgn.ecs.spi.Table;
                 import java.lang.invoke.MethodHandles;
                 import java.lang.invoke.VarHandle;
@@ -113,6 +114,12 @@ class ComponentGenerationTest {
                         $c0 = table.ints(first);
                         $c1 = (String[]) table.references(first + 1);
                         $c2 = table.floats(first + 2);
+                    }
+
+                    public void $attach(Columns columns, int first) {
+                        $c0 = columns.ints(first);
+                        $c1 = (String[]) columns.references(first + 1);
+                        $c2 = columns.floats(first + 2);
                     }
 
                     public void $row(int row) {
@@ -152,6 +159,12 @@ class ComponentGenerationTest {
                         $h0.set((Body) into, table.ints(first)[row]);
                         into.name = (String) table.references(first + 1)[row];
                         into.x(table.floats(first + 2)[row]);
+                    }
+
+                    public void $copyTo(Mob into) {
+                        $h0.set((Body) into, $c0[$row]);
+                        into.name = $c1[$row];
+                        into.x($c2[$row]);
                     }
                 }
                 """);

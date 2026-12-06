@@ -49,6 +49,8 @@ public abstract class Store<C> {
 
     public abstract void read(long entity, C into);
 
+    public abstract void read(Cursor cursor, C into);
+
     public abstract void write(long entity, C from);
 
     public abstract boolean has(long entity);

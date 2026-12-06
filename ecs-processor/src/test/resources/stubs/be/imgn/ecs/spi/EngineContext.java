@@ -1,6 +1,7 @@
 package be.imgn.ecs.spi;
 
 import be.imgn.ecs.Commands;
+import be.imgn.ecs.Query;
 import be.imgn.ecs.World;
 
 public interface EngineContext {
@@ -13,4 +14,6 @@ public interface EngineContext {
     int storeComponentId(MemberInfo member, String binaryName);
 
     Commands commands(MemberInfo member);
+
+    Query query(MemberInfo member, String[] all, String[] none, String[] any);
 }

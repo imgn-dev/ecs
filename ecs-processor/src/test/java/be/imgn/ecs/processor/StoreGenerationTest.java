@@ -26,13 +26,20 @@ class StoreGenerationTest {
                 import static java.util.Objects.requireNonNull;
 
                 import be.imgn.ecs.Commands;
+                import be.imgn.ecs.Cursor;
                 import be.imgn.ecs.Store;
+                import be.imgn.ecs.spi.Columns;
+                import be.imgn.ecs.spi.Cursors;
                 import be.imgn.ecs.spi.StoreSupport;
                 import javax.annotation.processing.Generated;
                 import org.jspecify.annotations.Nullable;
 
                 @Generated("be.imgn.ecs.processor.EcsProcessor")
                 public final class $Position$$Store extends Store<Position> {
+                    @Nullable
+                    private Columns cursorColumns;
+                    private final $Position$$Impl cursorView = new $Position$$Impl();
+
                     public $Position$$Store(StoreSupport support, int componentId, boolean readOnly, \
                 @Nullable Commands owner) {
                         super(support, componentId, readOnly, owner);
@@ -49,6 +56,27 @@ class StoreGenerationTest {
                             throw support().missing(entity, componentId());
                         }
                         $Position$$Impl.$copyOut(table, column, (int) location, into);
+                    }
+
+                    @Override
+                    public void read(Cursor cursor, Position into) {
+                        requireNonNull(into, "into");
+                        checkAccess();
+                        var columns = Cursors.columns(cursor);
+                        if (columns != cursorColumns) {
+                            attachCursor(cursor, columns);
+                        }
+                        cursorView.$row(Cursors.row(cursor));
+                        cursorView.$copyTo(into);
+                    }
+
+                    private void attachCursor(Cursor cursor, Columns columns) {
+                        int column = Cursors.table(cursor).column(componentId());
+                        if (column < 0) {
+                            throw support().missing(cursor.entity(), componentId());
+                        }
+                        cursorView.$attach(columns, column);
+                        cursorColumns = columns;
                     }
 
                     @Override
@@ -254,6 +282,7 @@ class StoreGenerationTest {
         assertThat(compilation).generatedSourceFile("example.$Enemy$$Impl").isEqualTo("""
                 package example;
 
+                import be.imgn.ecs.spi.Columns;
                 import be.imgn.ecs.spi.Table;
                 import javax.annotation.processing.Generated;
 
@@ -264,6 +293,9 @@ class StoreGenerationTest {
                     }
 
                     public void $attach(Table table, int first) {
+                    }
+
+                    public void $attach(Columns columns, int first) {
                     }
 
                     public void $row(int row) {
@@ -279,6 +311,9 @@ class StoreGenerationTest {
                     }
 
                     static void $copyOut(Table table, int first, int row, Enemy into) {
+                    }
+
+                    public void $copyTo(Enemy into) {
                     }
                 }
                 """);

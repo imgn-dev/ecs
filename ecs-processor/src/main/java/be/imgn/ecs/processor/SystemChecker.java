@@ -4,6 +4,7 @@ import be.imgn.ecs.processor.SystemParameter.CommandsParameter;
 import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
 import be.imgn.ecs.processor.SystemParameter.DeltaParameter;
 import be.imgn.ecs.processor.SystemParameter.EntityIdParameter;
+import be.imgn.ecs.processor.SystemParameter.QueryParameter;
 import be.imgn.ecs.processor.SystemParameter.StoreParameter;
 import be.imgn.ecs.processor.SystemParameter.WorldParameter;
 import be.imgn.gaia.processing.Diagnostics;
@@ -13,9 +14,13 @@ import be.imgn.gaia.processing.ProcessingContext;
 import be.imgn.gaia.processing.Visibility;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -31,10 +36,27 @@ final class SystemChecker {
 
     private final ProcessingContext context;
     private final Diagnostics diagnostics;
+    private final AspectReader aspects;
 
     SystemChecker(ProcessingContext context) {
         this.context = context;
         this.diagnostics = context.diagnostics();
+        this.aspects = new AspectReader(context);
+    }
+
+    /// Returns the component a type names, or `null` if it is not a component.
+    static @Nullable TypeElement componentOf(TypeMirror type) {
+        if (type.getKind() != TypeKind.DECLARED) {
+            return null;
+        }
+        var element = MoreElements.asType(((DeclaredType) type).asElement());
+        return MoreElements.isAnnotatedWith(element, Names.COMPONENT) ? element : null;
+    }
+
+    /// Returns whether a parameter's type is annotated `@Nullable`.
+    static boolean isNullable(VariableElement parameter) {
+        return parameter.asType().getAnnotationMirrors().stream()
+                .anyMatch(annotation -> MoreTypes.isType(annotation.getAnnotationType(), Names.NULLABLE));
     }
 
     /// Checks a host class, and returns whether it is valid.
@@ -92,24 +114,129 @@ final class SystemChecker {
                 models.add(model);
             }
         }
-        if (valid && models.stream().noneMatch(ComponentParameter.class::isInstance)) {
-            boolean buffered = models.stream()
-                    .anyMatch(model -> model instanceof CommandsParameter || model instanceof StoreParameter);
-            diagnostics
-                    .on(method)
-                    .error(
-                            buffered
-                                    ? "A system needs at least one component parameter, which gives it the entities"
-                                            + " to run on: Commands and stores alone are not supported yet"
-                                    : "A system needs at least one component parameter");
+        var sources = aspects.read(method);
+        if (sources == null) {
             valid = false;
         }
-        if (!valid) {
+        if (!valid || sources == null) {
+            return Optional.empty();
+        }
+        var aspect = systemAspect(method, models, sources);
+        if (aspect == null) {
             return Optional.empty();
         }
         var group = MoreElements.asType(
                 groups.getFirst().mirror().getAnnotationType().asElement());
-        return Optional.of(new SystemModel(method, group, models, MoreElements.isAnnotatedWith(method, Names.FLUSH)));
+        return Optional.of(
+                new SystemModel(method, group, models, MoreElements.isAnnotatedWith(method, Names.FLUSH), aspect));
+    }
+
+    // The aspect of a system: its non-null component parameters and its aspect annotations; null after reporting a
+    // parameter the aspect excludes or makes required, an aspect that can never match, or one that matches every
+    // entity.
+    private @Nullable AspectModel systemAspect(
+            ExecutableElement method, List<SystemParameter> models, AspectReader.Sources sources) {
+        var components = models.stream()
+                .filter(ComponentParameter.class::isInstance)
+                .map(ComponentParameter.class::cast)
+                .toList();
+        var all = new LinkedHashMap<String, TypeElement>();
+        var taken = new HashSet<String>();
+        var valid = true;
+        for (var parameter : components) {
+            var name = parameter.component().getQualifiedName().toString();
+            var simpleName = parameter.component().getSimpleName();
+            taken.add(name);
+            if (!parameter.nullable()) {
+                all.putIfAbsent(name, parameter.component());
+            }
+            if (sources.without().containsKey(name)) {
+                diagnostics
+                        .on(parameter.parameter())
+                        .error(parameter.parameter().getSimpleName() + " takes " + simpleName
+                                + ", which the aspect excludes, so the system could never run: remove the parameter or"
+                                + " the exclusion");
+                valid = false;
+            } else if (parameter.nullable() && sources.with().containsKey(name)) {
+                diagnostics
+                        .on(parameter.parameter())
+                        .error(simpleName + " is required by the aspect, so "
+                                + parameter.parameter().getSimpleName() + " is never null: remove @Nullable");
+                valid = false;
+            }
+        }
+        sources.with().forEach(all::putIfAbsent);
+        var name = "the system " + method.getSimpleName();
+        valid &= checkPossible(method, name, all, sources, taken);
+        var aspect = aspect(all, sources);
+        if (components.stream().allMatch(ComponentParameter::nullable) && !aspect.hasRequirement()) {
+            diagnostics
+                    .on(method)
+                    .error(
+                            components.isEmpty()
+                                    ? "A system without component parameters runs on the entities its aspect requires,"
+                                            + " and the aspect of " + method.getSimpleName() + " requires nothing:"
+                                            + " add a component parameter, or require a component with @With, @WithAny"
+                                            + " or an aspect annotation"
+                                    : "Every component parameter of " + method.getSimpleName() + " is @Nullable, and"
+                                            + " its aspect requires nothing, so it would run on every entity: make one"
+                                            + " parameter non-null, or require a component with @With, @WithAny or an"
+                                            + " aspect annotation");
+            valid = false;
+        }
+        return valid ? aspect : null;
+    }
+
+    // Reports, on an element, the classes both required and excluded (but those of the names already reported) and an
+    // any whose alternatives are all excluded; returns whether the aspect can match.
+    private boolean checkPossible(
+            Element element,
+            String name,
+            Map<String, TypeElement> all,
+            AspectReader.Sources sources,
+            Set<String> reported) {
+        var valid = true;
+        for (var required : all.entrySet()) {
+            if (sources.without().containsKey(required.getKey()) && !reported.contains(required.getKey())) {
+                diagnostics
+                        .on(element)
+                        .error("The aspect of " + name + " both requires and excludes "
+                                + required.getValue().getSimpleName() + ", so it can never match: keep one");
+                valid = false;
+            }
+        }
+        if (!sources.withAny().isEmpty()
+                && sources.without().keySet().containsAll(sources.withAny().keySet())) {
+            diagnostics
+                    .on(element)
+                    .error("The aspect of " + name + " excludes every @WithAny alternative, so it can never match:"
+                            + " keep one alternative out of the exclusions");
+            valid = false;
+        }
+        return valid;
+    }
+
+    private static AspectModel aspect(Map<String, TypeElement> all, AspectReader.Sources sources) {
+        return new AspectModel(
+                List.copyOf(all.values()),
+                List.copyOf(sources.without().values()),
+                List.copyOf(sources.withAny().values()));
+    }
+
+    // The aspect of a Query parameter, or null after reporting one that can never match or that requires nothing.
+    private @Nullable AspectModel queryAspect(VariableElement parameter, AspectReader.Sources sources) {
+        var name = "the Query " + parameter.getSimpleName();
+        var valid = checkPossible(parameter, name, sources.with(), sources, Set.of());
+        var aspect = aspect(sources.with(), sources);
+        if (!aspect.hasRequirement()) {
+            diagnostics
+                    .on(parameter)
+                    .error("The Query " + parameter.getSimpleName() + " needs an aspect that requires a component,"
+                            + " with @With, @WithAny or an aspect annotation: without one, it would hold every"
+                            + " entity");
+            valid = false;
+        }
+        return valid ? aspect : null;
     }
 
     private boolean checkMethod(ExecutableElement method) {
@@ -158,16 +285,70 @@ final class SystemChecker {
         /// Returns the model of a parameter, or `null` after reporting its problem.
         @Nullable
         SystemParameter check(VariableElement parameter) {
+            var type = parameter.asType();
             boolean read = MoreElements.isAnnotatedWith(parameter, Names.READ);
-            boolean isDelta = MoreElements.isAnnotatedWith(parameter, Names.DELTA);
-            if (isDelta || MoreElements.isAnnotatedWith(parameter, Names.ENTITY_ID)) {
-                return annotated(parameter, read, isDelta);
+            boolean nullable = isNullable(parameter);
+            if (MoreTypes.isType(type, Names.QUERY)) {
+                return query(parameter, read, nullable);
             }
-            return typed(parameter, read);
+            boolean isDelta = MoreElements.isAnnotatedWith(parameter, Names.DELTA);
+            boolean isEntityId = MoreElements.isAnnotatedWith(parameter, Names.ENTITY_ID);
+            if (misplaced(parameter, nullable, isDelta || isEntityId)) {
+                return null;
+            }
+            return isDelta || isEntityId ? annotated(parameter, read, isDelta) : typed(parameter, read, nullable);
+        }
+
+        // Reports the aspect annotations of a parameter that is not a Query, and @Nullable on a parameter that is
+        // never null; returns whether there was one.
+        private boolean misplaced(VariableElement parameter, boolean nullable, boolean annotated) {
+            var type = parameter.asType();
+            var annotations = aspects.annotations(parameter);
+            for (var annotation : annotations) {
+                diagnostics
+                        .on(parameter)
+                        .annotation(annotation)
+                        .error("@" + annotation.getAnnotationType().asElement().getSimpleName()
+                                + " applies to system methods and Query parameters, and " + parameter.getSimpleName()
+                                + " is a " + type);
+            }
+            if (!annotations.isEmpty()) {
+                return true;
+            }
+            if (nullable
+                    && (annotated
+                            || MoreTypes.isType(type, Names.WORLD)
+                            || MoreTypes.isType(type, Names.COMMANDS)
+                            || MoreTypes.isType(type, Names.STORE))) {
+                report(
+                        parameter,
+                        "@Nullable applies to component parameters, null on the entities without the component, and "
+                                + parameter.getSimpleName() + " is never null: remove @Nullable");
+                return true;
+            }
+            return false;
+        }
+
+        // A Query, read-only and never null, with the aspect of its annotations.
+        private @Nullable SystemParameter query(VariableElement parameter, boolean read, boolean nullable) {
+            if (read) {
+                return report(parameter, "A Query only reads: remove @Read from " + parameter.getSimpleName());
+            }
+            if (nullable) {
+                return report(
+                        parameter,
+                        "A Query parameter is never null: remove @Nullable from " + parameter.getSimpleName());
+            }
+            var sources = aspects.read(parameter);
+            if (sources == null) {
+                return null;
+            }
+            var aspect = queryAspect(parameter, sources);
+            return aspect == null ? null : new QueryParameter(parameter, aspect);
         }
 
         // A parameter without @Delta or @EntityId, known by its type.
-        private @Nullable SystemParameter typed(VariableElement parameter, boolean read) {
+        private @Nullable SystemParameter typed(VariableElement parameter, boolean read, boolean nullable) {
             var type = parameter.asType();
             if (MoreTypes.isType(type, Names.WORLD)) {
                 return world(parameter, read);
@@ -181,16 +362,7 @@ final class SystemChecker {
             var component = componentOf(type);
             return component == null
                     ? report(parameter, notComponent(parameter, read))
-                    : component(parameter, component, read);
-        }
-
-        // The component a type names, or null if it is not a component.
-        private static @Nullable TypeElement componentOf(TypeMirror type) {
-            if (type.getKind() != TypeKind.DECLARED) {
-                return null;
-            }
-            var element = MoreElements.asType(((DeclaredType) type).asElement());
-            return MoreElements.isAnnotatedWith(element, Names.COMPONENT) ? element : null;
+                    : component(parameter, component, read, nullable);
         }
 
         private static String notComponent(VariableElement parameter, boolean read) {
@@ -201,8 +373,8 @@ final class SystemChecker {
             }
             return read
                     ? "@Read applies to component and Store parameters, and " + type + " is not a component"
-                    : "A system parameter is a component, World, Commands, Store<C>, @Delta float or @EntityId long,"
-                            + " and " + parameter.getSimpleName() + " is a " + type;
+                    : "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float or @EntityId"
+                            + " long, and " + parameter.getSimpleName() + " is a " + type;
         }
 
         private @Nullable SystemParameter world(VariableElement parameter, boolean read) {
@@ -254,13 +426,14 @@ final class SystemChecker {
                     : "A Store holds a component, and " + argument + " is not a component";
         }
 
-        private @Nullable SystemParameter component(VariableElement parameter, TypeElement component, boolean read) {
-            if (parameter.asType().getAnnotationMirrors().stream()
-                    .anyMatch(annotation -> MoreTypes.isType(annotation.getAnnotationType(), Names.NULLABLE))) {
-                return report(parameter, "Optional (@Nullable) component parameters are not supported yet");
-            }
+        private @Nullable SystemParameter component(
+                VariableElement parameter, TypeElement component, boolean read, boolean nullable) {
             var name = component.getQualifiedName().toString();
-            return once(parameter, components.add(name), name, new ComponentParameter(component, parameter, read));
+            return once(
+                    parameter,
+                    components.add(name),
+                    name,
+                    new ComponentParameter(component, parameter, read, nullable));
         }
 
         private @Nullable SystemParameter annotated(VariableElement parameter, boolean read, boolean isDelta) {

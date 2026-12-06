@@ -47,7 +47,7 @@ class AspectGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
                 .contains("new $Hazards$$hurt$$System(new SystemInfo(\"example.Hazards\", \"hurt\", 0,"
-                        + " \"example.Simulation\", false, new String[] {\"example.Health\"}, new String[]"
+                        + " \"example.Simulation\", false, \"example.Health\").withAspect(new String[]"
                         + " {\"example.Health\", \"example.Enemy\"}, new String[] {\"example.Frozen\"}, new String[]"
                         + " {\"example.Burning\", \"example.Poisoned\"}), host, id0),");
         assertThat(compilation)
@@ -74,7 +74,7 @@ class AspectGenerationTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("new String[] {\"example.Health\", \"example.Position\"}, new String[]"
+                .contains("\"example.Health\", \"example.Position\").withAspect(new String[]"
                         + " {\"example.Health\", \"example.Position\", \"example.Enemy\"}, new String[]"
                         + " {\"example.Frozen\", \"example.Dead\"}, new String[] {})");
     }
@@ -137,8 +137,8 @@ class AspectGenerationTest {
                         """);
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("var info0 = new SystemInfo(\"example.Hazards\", \"bury\", 0, \"example.Simulation\", false,"
-                        + " new String[] {}, new String[] {\"example.Dead\"}, new String[] {}, new String[] {});");
+                .contains("var info0 = new SystemInfo(\"example.Hazards\", \"bury\", 0, \"example.Simulation\", false)"
+                        + ".withAspect(new String[] {\"example.Dead\"}, new String[] {}, new String[] {});");
     }
 
     @Test
@@ -202,8 +202,8 @@ class AspectGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
                 .contains("new SystemInfo(\"example.Hazards\", \"drift\", 0, \"example.Simulation\", false,"
-                        + " new String[] {\"example.Position\", \"example.Velocity\", \"example.Health\"},"
-                        + " new String[] {\"example.Position\"}, new String[] {}, new String[] {})");
+                        + " \"example.Position\", \"example.Velocity\", \"example.Health\").withAspect(new String[]"
+                        + " {\"example.Position\"}, new String[] {}, new String[] {})");
     }
 
     @Test
@@ -216,7 +216,7 @@ class AspectGenerationTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("new String[] {\"example.Velocity\"}, new String[] {}, new String[] {},"
+                .contains("\"example.Velocity\").withAspect(new String[] {}, new String[] {},"
                         + " new String[] {\"example.Velocity\", \"example.Burning\"})");
     }
 

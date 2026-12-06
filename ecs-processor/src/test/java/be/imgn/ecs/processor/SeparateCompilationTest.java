@@ -88,7 +88,7 @@ class SeparateCompilationTest {
         assertThat(compilation).succeeded().hadNoWarnings();
         assertThat(compilation)
                 .generatedSourceFile("app.$Host$$Systems")
-                .contains("new String[] {\"example.Position\"}, new String[] {\"example.Position\","
+                .contains("\"example.Position\").withAspect(new String[] {\"example.Position\","
                         + " \"example.Enemy\"}, new String[] {\"example.Frozen\", \"example.Dead\"}, new String[] {})")
                 .contains("context.query(info0, new String[] {\"example.Position\", \"example.Enemy\"},"
                         + " new String[] {\"example.Frozen\", \"example.Dead\"}, new String[] {})");

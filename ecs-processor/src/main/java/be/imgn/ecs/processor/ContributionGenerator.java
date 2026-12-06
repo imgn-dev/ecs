@@ -1,6 +1,5 @@
 package be.imgn.ecs.processor;
 
-import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
 import be.imgn.gaia.processing.source.Annotation;
 import be.imgn.gaia.processing.source.ArrayTypeName;
 import be.imgn.gaia.processing.source.ClassName;
@@ -98,7 +97,7 @@ final class ContributionGenerator {
         return system.buffered() || !system.queries().isEmpty();
     }
 
-    // The compact constructor when the aspect is the component parameters alone, else the one with the aspect.
+    // The constructor alone when the aspect is the component parameters, else a copy with the aspect.
     private static CodeBlock info(Elements elements, TypeElement host, SystemModel system, int index) {
         var info = new ArrayList<CodeBlock>();
         info.add(CodeBlock.of("$S", binaryName(elements, host)));
@@ -106,20 +105,20 @@ final class ContributionGenerator {
         info.add(CodeBlock.of("$L", index));
         info.add(CodeBlock.of("$S", binaryName(elements, system.group())));
         info.add(CodeBlock.of("$L", system.flush()));
-        var components =
-                system.components().stream().map(ComponentParameter::component).toList();
-        if (system.plainAspect()) {
-            for (var component : components) {
-                info.add(CodeBlock.of("$S", binaryName(elements, component)));
-            }
-        } else {
-            var aspect = system.aspect();
-            info.add(names(elements, components));
-            info.add(names(elements, aspect.all()));
-            info.add(names(elements, aspect.none()));
-            info.add(names(elements, aspect.any()));
+        for (var parameter : system.components()) {
+            info.add(CodeBlock.of("$S", binaryName(elements, parameter.component())));
         }
-        return CodeBlock.of("new $T($L)", Names.SYSTEM_INFO, CodeBlock.join(info, ", "));
+        var created = CodeBlock.of("new $T($L)", Names.SYSTEM_INFO, CodeBlock.join(info, ", "));
+        if (system.plainAspect()) {
+            return created;
+        }
+        var aspect = system.aspect();
+        return CodeBlock.of(
+                "$L.withAspect($L, $L, $L)",
+                created,
+                names(elements, aspect.all()),
+                names(elements, aspect.none()),
+                names(elements, aspect.any()));
     }
 
     // A String[] of binary names.

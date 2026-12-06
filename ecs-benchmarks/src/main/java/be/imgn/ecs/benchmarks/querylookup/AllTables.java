@@ -1,0 +1,27 @@
+package be.imgn.ecs.benchmarks.querylookup;
+
+import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.SystemInfo;
+import be.imgn.ecs.spi.Table;
+
+/// Every table of the world, which a system without requirement is matched to, for building the hand-written query;
+/// never run.
+final class AllTables extends GeneratedSystem {
+
+    AllTables(SystemInfo info) {
+        super(info);
+    }
+
+    Table[] tables() {
+        return tables;
+    }
+
+    int count() {
+        return tableCount;
+    }
+
+    @Override
+    public void run(float delta) {
+        throw new UnsupportedOperationException("AllTables only collects tables");
+    }
+}

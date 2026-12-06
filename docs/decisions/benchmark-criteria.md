@@ -1,7 +1,7 @@
 # Benchmark acceptance criteria: a baseline per component shape, zero allocation
 
 **Status:** accepted (Phase 1, vision). Amended by [component-shapes](component-shapes.md). `CommandsBenchmark`
-thresholds decided by the owner (below).
+thresholds decided by the owner, Milestone 3's cursor thresholds set from the measurement (below).
 
 ## Context
 
@@ -57,3 +57,30 @@ the ratio did not fall: 0.45 at 1 %, 0.35 kept at 10 %. The remaining gap has tw
   `EmptyCommandsBenchmark` gates.
 - **Recording**, about 34 ns per respawn over the baseline: the checks, the operation-array stores, the buffer
   append and the value copy.
+
+## Cursor thresholds of Milestone 3
+
+**Status:** set from the fair measurement on 2026-12-06, under the owner's rule of 2026-12-04 (one honest perf pass
+on a missed gate, then a threshold just under the measured ratio); revisited in a later milestone.
+
+`QueryBenchmark` `SCAN` is gated at ≥ 0.10 and `CursorScanBenchmark` at ≥ 0.20, both shapes; the milestone stated
+0.70 for both. Measured ([results](../benchmarks/milestone-3.md)): `SCAN` 0.149 ± 0.002 (accessor) and 0.208 ± 0.002
+(field); `CursorScanBenchmark` 0.259 ± 0.008 and 0.298 ± 0.008. Each threshold is the lower shape's ratio minus about
+0.05, rounded to 0.05. `PAIRS`, reported without a threshold, measured 0.100 and 0.101, below its 0.50 flag.
+
+The gap has two parts, measured on `SCAN`'s accessor shape (per scanned row: library about 4.2 ns, baseline 0.6 ns):
+
+- **The cursor loop**, about 2.3 ns per row on its own (`next()` and `entity()`, no store read). The user's
+  `for (var cursor = query.cursor(); cursor.next(); )` keeps its position in the fields of a pooled cursor, which
+  escapes, so C2 cannot turn it into a counted loop as it does the baseline's `for (row < n)` over locals: no
+  unrolling, a range check and a field store and reload per row. Inlining `advance()` (the table switch) by a compile
+  command changed the score by less than 5 %.
+- **The store read**, about 1.9 ns per read on top: the null and access checks, the cursor's positioned check, the
+  holder compare, the view's row store and its array loads. Every call on the read path inlines (`-XX:+PrintInlining`);
+  moving the holder refresh into `read` so no call remains on it changed nothing measurable, and was not kept.
+
+`PAIRS` costs about 10.1 ns per inner row (one cursor step and two reads, three in four of them refreshing the
+store's single-entry cache), so a read costs about 3.9 ns there against 1.9 ns in `SCAN`. A per-cursor cache, the
+milestone's proposed fix, would save about 1.5 ns per read and lift `PAIRS` to about 0.14, `SCAN`'s level; the cursor
+loop stays the larger cost. Closing it needs an iteration the JIT can count, such as a per-table pass over row ranges
+or a generated query loop: an API decision for the owner, not a tuning of this one.

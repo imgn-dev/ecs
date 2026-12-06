@@ -2,17 +2,23 @@ package be.imgn.ecs.benchmarks.report;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.ecs.benchmarks.aspectfilter.AspectFilterBenchmark;
 import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
 import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
+import be.imgn.ecs.benchmarks.cursorscan.CursorScanBenchmark;
 import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
 import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.EmptyCommandsBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
+import be.imgn.ecs.benchmarks.optional.OptionalComponentBenchmark;
+import be.imgn.ecs.benchmarks.query.QueryBenchmark;
+import be.imgn.ecs.benchmarks.querylookup.QueryLookupBenchmark;
 import be.imgn.ecs.benchmarks.report.LibraryReport.Outcome;
 import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class LibraryReportTest {
@@ -27,6 +33,8 @@ class LibraryReportTest {
     private static final Cell COMMANDS_10 = new Cell(CommandsBenchmark.class.getName(), "TEN_PERCENT", 100_000);
     private static final Cell EMPTY_COMMANDS = new Cell(EmptyCommandsBenchmark.class.getName(), "", 100);
     private static final Cell CHURN = new Cell(WorldChurnBenchmark.class.getName(), "", 100_000);
+    private static final Cell QUERY_SCAN = new Cell(QueryBenchmark.class.getName(), "SCAN", 1_000);
+    private static final Cell QUERY_PAIRS = new Cell(QueryBenchmark.class.getName(), "PAIRS", 1_000);
 
     @Test
     void thresholdsFollowTheMilestone() {
@@ -152,6 +160,47 @@ class LibraryReportTest {
                         + "| 0.8333 ± 0.0118 |")
                 .contains("| 100,000 | 100.0 ± 1.0 | 90.0 ± 0.9 | 0.9000 ± 0.0127 |")
                 .doesNotContain("| EmptyCommandsBenchmark | – | 100 | accessor / accessorBaseline");
+    }
+
+    @Test
+    void milestoneThreeThresholdsFollowTheMilestone() {
+        assertThat(LibraryReport.threshold(new Cell(AspectFilterBenchmark.class.getName(), "", 10_000)))
+                .isEqualTo(0.90);
+        assertThat(LibraryReport.threshold(new Cell(AspectFilterBenchmark.class.getName(), "", 100_000)))
+                .isEqualTo(0.95);
+        assertThat(LibraryReport.threshold(new Cell(OptionalComponentBenchmark.class.getName(), "", 1_000_000)))
+                .isEqualTo(0.95);
+        assertThat(LibraryReport.threshold(QUERY_SCAN)).isEqualTo(0.10);
+        assertThat(LibraryReport.threshold(new Cell(QueryLookupBenchmark.class.getName(), "CONTAINS, WORLD", 100_000)))
+                .isEqualTo(0.90);
+        assertThat(LibraryReport.threshold(new Cell(CursorScanBenchmark.class.getName(), "", 100_000)))
+                .isEqualTo(0.20);
+    }
+
+    @Test
+    void pairsAreReportedWithoutAGateAndRaisedBelowTheFlag() {
+        var first = Map.of(QUERY_SCAN, cell(70, 100, 71, 100), QUERY_PAIRS, cell(45, 100, 60, 100));
+
+        assertThat(LibraryReport.gated(QUERY_PAIRS)).isEmpty();
+        assertThat(LibraryReport.toRerun(first)).isEmpty();
+        assertThat(LibraryReport.render(3, first, Map.of(), AARCH64))
+                .startsWith("# Milestone 3: library benchmarks")
+                .contains("- Gated ratios met: 2 of 2.")
+                .contains("- Raised at the code review: QueryBenchmark PAIRS, accessor / accessorBaseline is below "
+                        + "0.50; a per-cursor cache is the proposed fix.")
+                .doesNotContain("QueryBenchmark PAIRS, field / fieldBaseline is below")
+                .contains("| 1,000 | accessor / accessorBaseline | 0.4500 ± 0.0064 | **yes** |")
+                .contains("| 1,000 | field / fieldBaseline | 0.6000 ± 0.0085 | no |");
+    }
+
+    @Test
+    void aCellKeepsEachWorkloadParameterForItsRerun() {
+        assertThat(new Cell(QueryLookupBenchmark.class.getName(), "CONTAINS, WORLD", 100_000)
+                        .workloadParameters(Set.of("operation", "setting", "entities")))
+                .isEqualTo(Map.of("operation", "CONTAINS", "setting", "WORLD"));
+        assertThat(COMMANDS_1.workloadParameters(Set.of("workload", "entities")))
+                .isEqualTo(Map.of("workload", "ONE_PERCENT"));
+        assertThat(ITERATION_10K.workloadParameters(Set.of("entities"))).isEmpty();
     }
 
     /// A cell's measurements, each with a 1 % error.

@@ -1,14 +1,20 @@
 package be.imgn.ecs.benchmarks.report;
 
+import be.imgn.ecs.benchmarks.aspectfilter.AspectFilterBenchmark;
 import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
 import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
+import be.imgn.ecs.benchmarks.cursorscan.CursorScanBenchmark;
 import be.imgn.ecs.benchmarks.entityid.EntityIdBenchmark;
 import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
 import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.EmptyCommandsBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
+import be.imgn.ecs.benchmarks.optional.OptionalComponentBenchmark;
+import be.imgn.ecs.benchmarks.query.Pattern;
+import be.imgn.ecs.benchmarks.query.QueryBenchmark;
+import be.imgn.ecs.benchmarks.querylookup.QueryLookupBenchmark;
 import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -48,6 +54,24 @@ final class LibraryReport {
             WorldChurnBenchmark.class,
             EngineBuildBenchmark.class);
 
+    /// The benchmarks of milestone 3's report, milestones 1 and 2's rerun among them, in report order.
+    static final List<Class<?>> MILESTONE_3 = List.of(
+            IterationBenchmark.class,
+            FragmentationBenchmark.class,
+            FieldKindsBenchmark.class,
+            EntityIdBenchmark.class,
+            StoreAccessBenchmark.class,
+            AspectFilterBenchmark.class,
+            OptionalComponentBenchmark.class,
+            QueryBenchmark.class,
+            QueryLookupBenchmark.class,
+            CursorScanBenchmark.class,
+            GroupOverheadBenchmark.class,
+            EmptyCommandsBenchmark.class,
+            CommandsBenchmark.class,
+            WorldChurnBenchmark.class,
+            EngineBuildBenchmark.class);
+
     /// The gated ratios of a single-shape benchmark: each library method against the hand-written baseline of its
     /// shape.
     static final List<Pair> GATED =
@@ -59,6 +83,9 @@ final class LibraryReport {
             new Pair("field", "idiomaticBaseline"),
             new Pair("accessor", "field"));
 
+    /// Below this, a `QueryBenchmark` `PAIRS` ratio is raised at the code review, with a per-cursor cache proposed.
+    static final double PAIRS_FLAG = 0.50;
+
     private static final Pair COMMANDS_GATED = new Pair("library", "shapeBaseline");
     private static final Pair EMPTY_COMMANDS_GATED = new Pair("accessor (with)", "accessor (without)");
     private static final Pair CHURN_GATED = new Pair("typed", "generic");
@@ -67,6 +94,8 @@ final class LibraryReport {
     private static final double TIGHT = 0.95;
     private static final double ONE_PERCENT_CHURN = 0.45;
     private static final double TEN_PERCENT_CHURN = 0.35;
+    private static final double QUERY_SCAN = 0.10;
+    private static final double CURSOR_SCAN = 0.20;
     private static final int SMALL_ITERATION = 10_000;
     private static final String NONE = "–";
 
@@ -113,38 +142,53 @@ final class LibraryReport {
 
     /// The gated ratios of a cell: the shape ratios of a single-shape benchmark, `library` / `shapeBaseline` of
     /// `CommandsBenchmark`, and the ratios milestone 2 states for `EmptyCommandsBenchmark` and
-    /// `WorldChurnBenchmark`.
+    /// `WorldChurnBenchmark`; none for `QueryBenchmark`'s `PAIRS`, reported without a threshold.
     static List<Pair> gated(Cell cell) {
-        if (is(cell, CommandsBenchmark.class)) {
-            return List.of(COMMANDS_GATED);
+        List<Pair> gated;
+        if (isPairs(cell)) {
+            gated = List.of();
+        } else if (is(cell, CommandsBenchmark.class)) {
+            gated = List.of(COMMANDS_GATED);
+        } else if (is(cell, EmptyCommandsBenchmark.class)) {
+            gated = List.of(EMPTY_COMMANDS_GATED);
+        } else if (is(cell, WorldChurnBenchmark.class)) {
+            gated = List.of(CHURN_GATED);
+        } else {
+            gated = GATED;
         }
-        if (is(cell, EmptyCommandsBenchmark.class)) {
-            return List.of(EMPTY_COMMANDS_GATED);
-        }
-        if (is(cell, WorldChurnBenchmark.class)) {
-            return List.of(CHURN_GATED);
-        }
-        return GATED;
+        return gated;
     }
 
-    /// The threshold of a cell's gated ratios (milestone 1, *Library benchmarks*; milestone 2, *Performance*).
+    /// The threshold of a cell's gated ratios (milestone 1, *Library benchmarks*; milestones 2 and 3,
+    /// *Performance*), or, where a milestone's gate missed, the one set from the fair measurement (the decision
+    /// `benchmark-criteria`).
     static double threshold(Cell cell) {
-        if (is(cell, IterationBenchmark.class)) {
-            return cell.entities() <= SMALL_ITERATION ? LOOSE : TIGHT;
-        }
-        if (is(cell, FragmentationBenchmark.class)
+        double threshold;
+        if (is(cell, IterationBenchmark.class) || is(cell, AspectFilterBenchmark.class)) {
+            threshold = cell.entities() <= SMALL_ITERATION ? LOOSE : TIGHT;
+        } else if (is(cell, FragmentationBenchmark.class)
                 || is(cell, GroupOverheadBenchmark.class)
-                || is(cell, StoreAccessBenchmark.class)) {
-            return LOOSE;
+                || is(cell, StoreAccessBenchmark.class)
+                || is(cell, QueryLookupBenchmark.class)) {
+            threshold = LOOSE;
+        } else if (is(cell, QueryBenchmark.class)) {
+            threshold = QUERY_SCAN;
+        } else if (is(cell, CursorScanBenchmark.class)) {
+            threshold = CURSOR_SCAN;
+        } else if (is(cell, CommandsBenchmark.class)) {
+            threshold = cell.workload().equals("TEN_PERCENT") ? TEN_PERCENT_CHURN : ONE_PERCENT_CHURN;
+        } else {
+            threshold = TIGHT;
         }
-        if (is(cell, CommandsBenchmark.class)) {
-            return cell.workload().equals("TEN_PERCENT") ? TEN_PERCENT_CHURN : ONE_PERCENT_CHURN;
-        }
-        return TIGHT;
+        return threshold;
     }
 
     private static boolean is(Cell cell, Class<?> benchmark) {
         return cell.benchmark().equals(benchmark.getName());
+    }
+
+    private static boolean isPairs(Cell cell) {
+        return is(cell, QueryBenchmark.class) && cell.workload().equals(Pattern.PAIRS.name());
     }
 
     /// Where a ratio stands against its threshold.
@@ -167,6 +211,7 @@ final class LibraryReport {
         gatedTable(out, rows);
         scoreTable(out);
         reportedTable(out);
+        pairs(out);
         commands(out);
         emptyCommands(out);
         churn(out);
@@ -215,6 +260,11 @@ final class LibraryReport {
                                         ? " (within its error, not rerun)"
                                         : "")
                         .append(".\n"));
+        pairsBelowFlag()
+                .forEach(label -> out.append("- Raised at the code review: ")
+                        .append(label)
+                        .append(String.format(
+                                Locale.ROOT, " is below %.2f; a per-cursor cache is the proposed fix.%n", PAIRS_FLAG)));
         out.append(
                         machine.isAarch64()
                                 ? "- An aarch64 machine: the thresholds gate on the aarch64 development machine.\n"
@@ -285,6 +335,52 @@ final class LibraryReport {
             out.append('\n');
         }
         out.append('\n');
+    }
+
+    private void pairs(StringBuilder out) {
+        var cells =
+                sorted(first).stream().filter(cell -> isPairs(cell.getKey())).toList();
+        if (cells.isEmpty()) {
+            return;
+        }
+        out.append("## QueryBenchmark PAIRS (first run; reported, no threshold)\n\n")
+                .append("Three reads in four follow a read in another table, so a store's single-entry `Columns` ")
+                .append("cache refreshes on each of them. A ratio below ")
+                .append(String.format(Locale.ROOT, "%.2f", PAIRS_FLAG))
+                .append(" is raised at the code review, with a per-cursor cache as the proposed fix.\n\n")
+                .append("| Entities | Ratio | Value | Below the flag |\n|---:|---|---:|---|\n");
+        for (var cell : cells) {
+            for (var pair : GATED) {
+                var ratio = pair.ratio(cell.getValue());
+                if (ratio != null) {
+                    out.append(String.format(
+                            Locale.ROOT,
+                            "| %s | %s | %s | %s |%n",
+                            entities(cell.getKey()),
+                            pair,
+                            ratioText(ratio),
+                            ratio.value() < PAIRS_FLAG ? "**yes**" : "no"));
+                }
+            }
+        }
+        out.append('\n');
+    }
+
+    // The QueryBenchmark PAIRS ratios below the flag, as labels.
+    private List<String> pairsBelowFlag() {
+        var labels = new ArrayList<String>();
+        for (var cell : sorted(first)) {
+            if (!isPairs(cell.getKey())) {
+                continue;
+            }
+            for (var pair : GATED) {
+                var ratio = pair.ratio(cell.getValue());
+                if (ratio != null && ratio.value() < PAIRS_FLAG) {
+                    labels.add(cell.getKey().title() + " " + cell.getKey().workload() + ", " + pair);
+                }
+            }
+        }
+        return labels;
     }
 
     private void commands(StringBuilder out) {
@@ -414,12 +510,12 @@ final class LibraryReport {
     }
 
     private static int order(String benchmark) {
-        for (var i = 0; i < MILESTONE_2.size(); i++) {
-            if (MILESTONE_2.get(i).getName().equals(benchmark)) {
+        for (var i = 0; i < MILESTONE_3.size(); i++) {
+            if (MILESTONE_3.get(i).getName().equals(benchmark)) {
                 return i;
             }
         }
-        return MILESTONE_2.size();
+        return MILESTONE_3.size();
     }
 
     private static String workload(Cell cell) {

@@ -383,8 +383,10 @@ no shape.
   scanning the query's 1k entities (over 4 tables) with `Store.read(cursor, into)`, 1M reads per tick.
   `accessorBaseline` and `fieldBaseline`: a hand-written nested loop whose inner loop fetches each table's columns once
   and runs a counted loop over its rows with the same copies into the scratch value through its members. Threshold
-  ≥ 0.70: the library's inner loop advances a cursor (row increment, table switch) and compares the cached holder per
-  read, which the JIT cannot turn into a counted, unrolled loop as it does the baseline's. `pairs` (vision §7.5's
+  ≥ 0.10, set from the measured ratios (0.15 and 0.21) after this milestone's perf pass
+  ([benchmark-criteria](../decisions/benchmark-criteria.md)): the library's inner loop advances a cursor (row
+  increment, table switch) and compares the cached holder per read, which the JIT cannot turn into a counted, unrolled
+  loop as it does the baseline's. `pairs` (vision §7.5's
   pairwise loop): a per-entity system matching one entity runs two nested pooled cursors over the same `Query`
   parameter (1k entities over 4 tables) and reads `Position` through one store at both cursors per inner row, 2M reads
   per tick, so three quarters of the reads follow a read in another table; baselines as for `scan`, the columns of
@@ -404,7 +406,8 @@ no shape.
   them (added if absent, removed if present, a rotating selection) through `world.commands()`, applied at close, so the
   world's size stays constant. `accessorBaseline` and `fieldBaseline`: the same scan over the same arrays, the same
   table moves (swap-remove and append) applied after the scan as in `CommandsBenchmark`; `idiomaticBaseline`: the
-  same with direct row indexes. Threshold ≥ 0.70.
+  same with direct row indexes. Threshold ≥ 0.20, set from the measured ratios (0.26 and 0.30) after this
+  milestone's perf pass ([benchmark-criteria](../decisions/benchmark-criteria.md)).
 - **Non-regression**: Milestone 2's `WorldChurnBenchmark` and `CommandsBenchmark`, with this milestone's
   open-cursor checks, against the build before it: Milestone 1's non-regression rule (after / before ≥ 0.95).
 

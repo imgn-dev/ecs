@@ -2,15 +2,20 @@ package be.imgn.ecs.benchmarks;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.ecs.benchmarks.aspectfilter.AspectFilterBenchmark;
 import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
 import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
+import be.imgn.ecs.benchmarks.cursorscan.CursorScanBenchmark;
 import be.imgn.ecs.benchmarks.entityid.EntityIdBenchmark;
 import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
 import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.EmptyCommandsBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
+import be.imgn.ecs.benchmarks.optional.OptionalComponentBenchmark;
+import be.imgn.ecs.benchmarks.query.QueryBenchmark;
+import be.imgn.ecs.benchmarks.querylookup.QueryLookupBenchmark;
 import be.imgn.ecs.benchmarks.spike.ComponentModelSpike;
 import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
 import java.lang.reflect.Method;
@@ -43,6 +48,11 @@ class JmhSmokeTest {
                 WorldChurnBenchmark.class,
                 CommandsBenchmark.class,
                 StoreAccessBenchmark.class,
+                AspectFilterBenchmark.class,
+                OptionalComponentBenchmark.class,
+                QueryBenchmark.class,
+                QueryLookupBenchmark.class,
+                CursorScanBenchmark.class,
                 EmptyCommandsBenchmark.class,
                 EngineBuildBenchmark.class,
                 ComponentModelSpike.class);

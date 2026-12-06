@@ -26,7 +26,8 @@ import be.imgn.ecs.internal.QueryState;
 /// [#cursor()] hands out a cursor from a small pool the query owns, whose depth is
 /// [EngineConfig#cursorPoolDepth(int)]: nested loops over the same query take one cursor each. A cursor returns to
 /// the pool when [Cursor#next()] returns `false` or when it is closed, whichever comes first; in a system, the
-/// generated loop also takes every cursor back after each call of the method, so a `break` leaks nothing. Between
+/// generated loop also takes every cursor back into the pool after each call of the method, so a `break` leaks
+/// nothing, and a cursor is valid only within the call that obtained it. Between
 /// ticks, code that leaves a loop early closes the cursor, with try-with-resources. [#newCursor()] creates a
 /// dedicated cursor, kept by code between ticks.
 ///

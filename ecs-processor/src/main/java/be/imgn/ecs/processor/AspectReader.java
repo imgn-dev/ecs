@@ -38,6 +38,33 @@ final class AspectReader {
         return annotations;
     }
 
+    /// Returns the reusable aspects written on an element whose `@AspectAnnotation` names a class that does not
+    /// resolve: one missing from the class path, or one another processor generates in a later round. Javac reports
+    /// none of them: those values belong to the annotation type's declaration, not to the element.
+    List<AnnotationMirror> unresolved(Element element) {
+        var unresolved = new ArrayList<AnnotationMirror>();
+        for (var reader : context.annotationsAnnotatedWith(element, Names.ASPECT_ANNOTATION)) {
+            var type = MoreElements.asType(reader.mirror().getAnnotationType().asElement());
+            var declaration = context.annotations(type, Names.ASPECT_ANNOTATION).getFirst();
+            if (types(declaration, "with") == null
+                    || types(declaration, "without") == null
+                    || types(declaration, "withAny") == null) {
+                unresolved.add(reader.mirror());
+            }
+        }
+        return unresolved;
+    }
+
+    /// Reports a reusable aspect whose `@AspectAnnotation` still names a class that does not resolve once every round
+    /// is over.
+    void reportUnresolved(Element element, AnnotationMirror annotation) {
+        report(
+                element,
+                annotation,
+                "@" + annotation.getAnnotationType().asElement().getSimpleName()
+                        + " names a class that cannot be resolved in its @AspectAnnotation: put it on the class path");
+    }
+
     /// Reads the aspect annotations of an element, and returns the components they name, or `null` after reporting
     /// their problems: an empty array, a reusable aspect naming no component, or a class that is not a component.
     @Nullable
@@ -105,7 +132,10 @@ final class AspectReader {
         for (var type : types) {
             var component = SystemChecker.componentOf(type);
             if (component == null) {
-                report(element, annotation, prefix + type + suffix + ", which is not a component");
+                report(
+                        element,
+                        annotation,
+                        prefix + type + suffix + ", which is not a component: annotate it @Component, or remove it");
                 valid = false;
             } else {
                 target.putIfAbsent(component.getQualifiedName().toString(), component);
@@ -114,7 +144,8 @@ final class AspectReader {
         return valid;
     }
 
-    // The classes of a Class<?>[] attribute, or null if one does not resolve, which javac reports itself.
+    // The classes of a Class<?>[] attribute, or null if one does not resolve: javac reports a value written on the
+    // element itself, and the host step waits for, or reports, one of a reusable aspect's declaration.
     private static @Nullable List<TypeMirror> types(AnnotationReader reader, String name) {
         if (!(reader.raw(name).getValue() instanceof List<?> values)) {
             return null;

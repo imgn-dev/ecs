@@ -95,6 +95,38 @@ class SeparateCompilationTest {
     }
 
     @Test
+    void reusableAspectFromAClassFileNamingAMissingClass(@TempDir Path classes) throws IOException {
+        var library = compile(
+                SystemFixtures.POSITION,
+                SystemFixtures.ENEMY,
+                AspectFixtures.FROZEN,
+                AspectFixtures.DEAD,
+                AspectFixtures.ACTIVE_ENEMY);
+        assertThat(library).succeeded();
+        var options = classPathOf(library, classes);
+        Files.delete(classes.resolve("example/Dead.class"));
+        var text = """
+                package app;
+
+                import example.ActiveEnemy;
+                import example.Position;
+
+                public final class Host {
+                    @Simulation
+                    @ActiveEnemy
+                    void think(Position position) {}
+                }
+                """;
+
+        var compilation = compile(options, SIMULATION, source("app.Host", text));
+
+        assertThat(compilation)
+                .hadErrorContaining("@ActiveEnemy names a class that cannot be resolved in its @AspectAnnotation:"
+                        + " put it on the class path")
+                .onLine(lineOf(text, "@ActiveEnemy"));
+    }
+
+    @Test
     void reusableAspectFromAClassFileNamingNothing(@TempDir Path classes) {
         var library = compile(source("example.Nothing", """
                 package example;

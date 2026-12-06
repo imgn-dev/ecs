@@ -113,6 +113,20 @@ class QueryTickTest {
     }
 
     @Test
+    void buildFailsOnAnOptionalComponentWithoutDescriptor() {
+        // A @Nullable component parameter is among the components but not in the aspect's all.
+        assertThatThrownBy(() -> engine(context -> new GeneratedSystem[] {
+                    new QuerySystem(
+                            new SystemInfo("a.A", "run", 0, SIMULATION, false, Position.class.getName(), "a.Missing")
+                                    .withAspect(names(Position.class), NONE, NONE),
+                            query(context, info("a.A", false), Frozen.class))
+                }))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("System a.A#run uses component a.Missing, which has no descriptor: compile it with"
+                        + " ecs-processor");
+    }
+
+    @Test
     void parameterQueriesNeedARequirementAndAreBuiltOnlyAtBuild() {
         var contexts = new ArrayList<EngineContext>();
         engine(context -> {
@@ -178,10 +192,10 @@ class QueryTickTest {
         assertThat(List.of(
                         catchThrowable(query::count),
                         catchThrowable(() -> query.contains(entity)),
-                        catchThrowable(query::cursor),
-                        catchThrowable(query::newCursor)))
-                .allSatisfy(thrown -> assertThat(thrown).isInstanceOf(IllegalStateException.class));
-        assertThat(catchThrowable(query::count)).hasMessage("A Query parameter is usable only while its system runs");
+                        catchThrowable(query::cursor)))
+                .allSatisfy(thrown -> assertThat(thrown)
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessage("A Query parameter is usable only while its system runs"));
     }
 
     @Test
@@ -190,10 +204,14 @@ class QueryTickTest {
         entity(new Frozen());
         var retained = new ArrayList<Query>();
         var cursors = new ArrayList<Cursor>();
+        var systems = new ArrayList<QuerySystem>();
         var engine = engine(context -> {
             var system = single(context);
+            systems.add(system);
             system.body((driver, query) -> {
                 retained.add(query);
+                // Two of the pool's four cursors left in use when the call throws.
+                query.cursor();
                 var cursor = query.cursor();
                 cursor.next();
                 cursors.add(cursor);
@@ -203,10 +221,24 @@ class QueryTickTest {
         });
 
         assertThatThrownBy(() -> engine.systems(Simulation.class).tick(1f)).hasMessage("boom");
-        assertThatThrownBy(retained.getFirst()::count).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(retained.getFirst()::count)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("A Query parameter is usable only while its system runs");
         // A cursor kept past the run cannot enter another table.
         var cursor = cursors.getFirst();
-        assertThatThrownBy(cursor::next).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(cursor::next)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("A Query parameter is usable only while its system runs");
+
+        // The end of the failed run reset the pool: the next tick takes all four cursors.
+        var taken = new ArrayList<Cursor>();
+        systems.getFirst().body((driver, query) -> {
+            for (var i = 0; i < 4; i++) {
+                taken.add(query.cursor());
+            }
+        });
+        engine.systems(Simulation.class).tick(1f);
+        assertThat(taken).hasSize(4).doesNotHaveDuplicates();
     }
 
     @Test
@@ -331,8 +363,8 @@ class QueryTickTest {
                 .hasMessage("World.query cannot be called during a tick; take the query as a system parameter");
         assertThat(thrown.get(1))
                 .hasMessage("World.commands() cannot be called during a tick; take Commands as a system parameter");
-        assertThat(thrown.get(2))
-                .hasMessage("A query from World.query cannot be used during a tick; take it as a system parameter");
+        var worldQueryMessage = "A query from World.query cannot be used during a tick; take it as a system parameter";
+        assertThat(thrown.subList(2, 7)).allSatisfy(t -> assertThat(t).hasMessage(worldQueryMessage));
         assertThat(world.openCursors()).isZero();
         assertThat(dedicated.next()).isTrue();
         dedicated.close();

@@ -80,6 +80,26 @@ class WorldQueryTest {
         assertThat(scan(any)).containsExactly(enemy);
     }
 
+    // Each set alone rejects tables created after the query: one lacking a required component, one holding an
+    // excluded one, one holding no alternative.
+    @Test
+    void eachSetRejectsTablesCreatedAfterTheQuery() {
+        var required = world.query(Aspect.with(Position.class));
+        var excluding = world.query(Aspect.with(Health.class).without(Frozen.class));
+        var alternative = world.query(Aspect.with().withAny(Enemy.class));
+
+        var withoutPosition = entity(new Health());
+        var excluded = entity(new Health(), new Frozen());
+        var noAlternative = entity(position(world, 1, 0), new Frozen());
+
+        assertThat(required.contains(withoutPosition)).isFalse();
+        assertThat(required.contains(noAlternative)).isTrue();
+        assertThat(excluding.contains(excluded)).isFalse();
+        assertThat(excluding.contains(withoutPosition)).isTrue();
+        assertThat(alternative.contains(noAlternative)).isFalse();
+        assertThat(alternative.count()).isZero();
+    }
+
     @Test
     void buildsANewQueryPerCall() {
         var aspect = Aspect.with(Position.class);
@@ -140,6 +160,12 @@ class WorldQueryTest {
         world.destroy(first);
         assertThat(query.contains(first)).isFalse();
         assertThat(query.count()).isEqualTo(1);
+        // A stale handle whose index a matching entity took again.
+        var recycled = entity(new Health());
+        assertThat(EntityRecords.index(recycled)).isEqualTo(EntityRecords.index(first));
+        assertThat(query.contains(first)).isFalse();
+        assertThat(query.contains(recycled)).isTrue();
+        world.destroy(recycled);
         world.add(outside, new Health());
         assertThat(query.contains(outside)).isTrue();
         assertThatThrownBy(() -> query.contains(Long.MIN_VALUE | 1))
@@ -191,6 +217,26 @@ class WorldQueryTest {
         assertThat(query.cursor()).isSameAs(second);
         first.close();
         second.close();
+    }
+
+    @Test
+    void exhaustionFreesTheSlotOfAPoolOfOne() {
+        var single = new WorldImpl(
+                new LinkedHashSet<>(List.of(new PositionDescriptor(), new FrozenDescriptor())),
+                EngineConfig.defaults().cursorPoolDepth(1));
+        var entity = single.create();
+        single.add(entity, new Frozen());
+        var query = single.query(Aspect.with(Frozen.class));
+
+        var cursor = query.cursor();
+        assertThatThrownBy(query::cursor).isInstanceOf(IllegalStateException.class);
+        assertThat(cursor.next()).isTrue();
+        assertThat(cursor.next()).isFalse();
+        var again = query.cursor();
+        assertThat(again).isSameAs(cursor);
+        assertThat(again.next()).isTrue();
+        assertThat(again.entity()).isEqualTo(entity);
+        again.close();
     }
 
     @Test
@@ -384,6 +430,7 @@ class WorldQueryTest {
         var other = entity(new Health());
         var positions = world.store(Position.class);
         var frozenTags = world.store(Frozen.class);
+        var healths = world.store(Health.class);
         var query = world.query(Aspect.with(Frozen.class));
         var cursor = query.cursor();
 
@@ -397,11 +444,24 @@ class WorldQueryTest {
                         catchThrowable(() -> positions.add(other, position(world, 0, 0))),
                         catchThrowable(() -> positions.add(other)),
                         catchThrowable(() -> positions.remove(entity)),
-                        catchThrowable(() -> frozenTags.add(other))))
+                        catchThrowable(() -> frozenTags.add(other)),
+                        catchThrowable(() -> frozenTags.add(other, new Frozen())),
+                        catchThrowable(() -> frozenTags.remove(entity)),
+                        catchThrowable(() -> healths.add(entity, new Health())),
+                        catchThrowable(() -> healths.add(entity)),
+                        catchThrowable(() -> healths.remove(other))))
                 .allSatisfy(thrown -> assertThat(thrown)
                         .isInstanceOf(IllegalStateException.class)
                         .hasMessage("Structural changes are frozen while a cursor is open; record them through"
                                 + " World.commands()"));
+        // The refused calls changed nothing.
+        assertThat(world.has(entity, Frozen.class)).isTrue();
+        assertThat(world.has(entity, Position.class)).isTrue();
+        assertThat(world.has(entity, Health.class)).isFalse();
+        assertThat(world.has(other, Health.class)).isTrue();
+        assertThat(world.has(other, Enemy.class)).isFalse();
+        assertThat(world.has(other, Frozen.class)).isFalse();
+        assertThat(world.has(other, Position.class)).isFalse();
 
         var read = world.newValue(Position.class);
         positions.read(entity, read);

@@ -13,6 +13,7 @@ class AspectErrorsTest {
 
             import be.imgn.ecs.AspectAnnotation;
             import be.imgn.ecs.Commands;
+            import be.imgn.ecs.Delta;
             import be.imgn.ecs.EntityId;
             import be.imgn.ecs.Query;
             import be.imgn.ecs.Read;
@@ -37,7 +38,7 @@ class AspectErrorsTest {
     @Test
     void nonComponentInWith() {
         assertHostError(
-                "@With names java.lang.String, which is not a component",
+                "@With names java.lang.String, which is not a component: annotate it @Component, or remove it",
                 "@With(String.class)",
                 "@Simulation\n    @With(String.class)\n    void a(Position position) {}");
     }
@@ -45,7 +46,7 @@ class AspectErrorsTest {
     @Test
     void nonComponentInWithout() {
         assertHostError(
-                "@Without names java.lang.String, which is not a component",
+                "@Without names java.lang.String, which is not a component: annotate it @Component, or remove it",
                 "@Without",
                 "@Simulation\n    @Without({Frozen.class, String.class})\n    void a(Position position) {}");
     }
@@ -53,7 +54,7 @@ class AspectErrorsTest {
     @Test
     void nonComponentInWithAny() {
         assertHostError(
-                "@WithAny names java.lang.Integer, which is not a component",
+                "@WithAny names java.lang.Integer, which is not a component: annotate it @Component, or remove it",
                 "@WithAny",
                 "@Simulation\n    @WithAny({Burning.class, Integer.class})\n    void a(Position position) {}");
     }
@@ -73,7 +74,8 @@ class AspectErrorsTest {
                 """);
         var text = HOST.formatted("@Simulation\n    @Bad\n    void a(Position position) {}");
         assertOneError(
-                "@Bad names java.lang.String in its @AspectAnnotation, which is not a component",
+                "@Bad names java.lang.String in its @AspectAnnotation, which is not a component: annotate it"
+                        + " @Component, or remove it",
                 text,
                 "@Bad",
                 with(aspect, source("example.Host", text)));
@@ -234,10 +236,24 @@ class AspectErrorsTest {
 
     @Test
     void nullableComponentRequiredByAReusableAspect() {
-        assertHostError(
-                "Enemy is required by the aspect, so e is never null: remove @Nullable",
-                "Enemy e",
-                "@Simulation\n    @ActiveEnemy\n    void f(Position p,\n            @Nullable Enemy e) {}");
+        var aspect = source("example.Moving", """
+                package example;
+
+                import be.imgn.ecs.AspectAnnotation;
+                import java.lang.annotation.ElementType;
+                import java.lang.annotation.Target;
+
+                @AspectAnnotation(with = Velocity.class)
+                @Target(ElementType.METHOD)
+                public @interface Moving {}
+                """);
+        var text = HOST.formatted(
+                "@Simulation\n    @Moving\n    void f(Position p,\n            @Nullable Velocity v) {}");
+        assertOneError(
+                "Velocity is required by the aspect, so v is never null: remove @Nullable",
+                text,
+                "Velocity v",
+                with(aspect, source("example.Host", text)));
     }
 
     @Test
@@ -279,6 +295,35 @@ class AspectErrorsTest {
                 "Enemy is a tag, which has no value to pass to a system: use Store<Enemy> to test, add or remove it",
                 "Enemy enemy",
                 "@Simulation\n    void a(Position p,\n            @Nullable Enemy enemy) {}");
+    }
+
+    @Test
+    void nullableOnALoneTag() {
+        assertHostError(
+                "Burning is a tag, which has no value to pass to a system: use Store<Burning> to test, add or remove"
+                        + " it",
+                "Burning burning",
+                "@Simulation\n    void a(@Nullable Burning burning) {}");
+    }
+
+    @Test
+    void nullableOnATagTheAspectRequires() {
+        assertHostError(
+                "Burning is a tag, which has no value to pass to a system: use Store<Burning> to test, add or remove"
+                        + " it",
+                "Burning burning",
+                "@Simulation\n    @With(Burning.class)\n"
+                        + "    void a(Position p,\n            @Nullable Burning burning) {}");
+    }
+
+    @Test
+    void nullableOnATagTheAspectExcludes() {
+        assertHostError(
+                "Burning is a tag, which has no value to pass to a system: use Store<Burning> to test, add or remove"
+                        + " it",
+                "Burning burning",
+                "@Simulation\n    @Without(Burning.class)\n"
+                        + "    void a(Position p,\n            @Nullable Burning burning) {}");
     }
 
     @Test
@@ -353,7 +398,8 @@ class AspectErrorsTest {
     @Test
     void aspectAnnotationOnAComponentParameter() {
         assertHostError(
-                "@With applies to system methods and Query parameters, and p is a example.Position",
+                "@With applies to system methods and their Query parameters, and p is a example.Position: move it to"
+                        + " the method or to a Query parameter, or remove it",
                 "Position p",
                 "@Simulation\n    void a(Velocity v,\n            @With(Enemy.class) Position p) {}");
     }
@@ -361,8 +407,9 @@ class AspectErrorsTest {
     @Test
     void reusableAspectOnAStoreParameter() {
         assertHostError(
-                "@ActiveEnemy applies to system methods and Query parameters, and positions is a"
-                        + " be.imgn.ecs.Store<example.Position>",
+                "@ActiveEnemy applies to system methods and their Query parameters, and positions is a"
+                        + " be.imgn.ecs.Store<example.Position>: move it to the method or to a Query parameter, or"
+                        + " remove it",
                 "Store<Position> positions",
                 "@Simulation\n    void a(Velocity v,\n            @ActiveEnemy Store<Position> positions) {}");
     }
@@ -370,7 +417,8 @@ class AspectErrorsTest {
     @Test
     void aspectAnnotationOnAMethodThatIsNotASystem() {
         assertHostError(
-                "@Without applies to system methods and their Query parameters, and helper has no group annotation",
+                "@Without applies to system methods and their Query parameters, and helper has no group annotation: add"
+                        + " one, or remove it",
                 "@Without(Dead.class)",
                 "@Simulation\n    void a(Position p) {}\n\n    @Without(Dead.class)\n    void helper() {}");
     }
@@ -379,7 +427,7 @@ class AspectErrorsTest {
     void reusableAspectOnAMethodThatIsNotASystem() {
         assertHostError(
                 "@ActiveEnemy applies to system methods and their Query parameters, and helper has no group"
-                        + " annotation",
+                        + " annotation: add one, or remove it",
                 "@ActiveEnemy",
                 "@ActiveEnemy\n    void helper() {}");
     }
@@ -388,9 +436,36 @@ class AspectErrorsTest {
     void aspectAnnotationOnAParameterOfAMethodThatIsNotASystem() {
         assertHostError(
                 "@With applies to system methods and their Query parameters, and enemies is a parameter of helper,"
-                        + " which is not a system",
+                        + " which is not a system: remove it",
                 "Query enemies",
                 "void helper(\n            @With(Enemy.class) Query enemies) {}");
+    }
+
+    @Test
+    void aspectAnnotationOnAConstructorParameter() {
+        assertHostError(
+                "@With applies to system methods and their Query parameters, and enemies is a parameter of a"
+                        + " constructor: remove it",
+                "Query enemies",
+                "Host(\n            @With(Enemy.class) Query enemies) {}");
+    }
+
+    @Test
+    void nullableOnADelta() {
+        assertHostError(
+                "@Nullable applies to component parameters, null on the entities without the component, and delta"
+                        + " is never null: remove @Nullable",
+                "float delta",
+                "@Simulation\n    void a(Position p,\n            @Nullable @Delta float delta) {}");
+    }
+
+    @Test
+    void nullableOnAPlainClass() {
+        assertHostError(
+                "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float or @EntityId long,"
+                        + " and s is a java.lang.String",
+                "String s",
+                "@Simulation\n    void a(Position p,\n            @Nullable String s) {}");
     }
 
     @Test
@@ -413,7 +488,7 @@ class AspectErrorsTest {
                 public final class Host {}
                 """;
         assertOneError(
-                "@Everywhere applies to system methods and their Query parameters",
+                "@Everywhere applies to system methods and their Query parameters: remove it",
                 text,
                 "@Everywhere",
                 with(aspect, source("example.Host", text)));

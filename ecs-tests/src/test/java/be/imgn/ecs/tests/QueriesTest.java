@@ -50,7 +50,8 @@ class QueriesTest {
     }
 
     // Decay costs every entity with health a point per tick; collide costs one more per hitbox reaching an active
-    // enemy, over the enemies' three tables.
+    // enemy, over the enemies' three tables. The aloof enemies, out of reach, sit in rows whose index holds a hit
+    // enemy in the first table, so a store reading positions from a previous table would hit them.
     @Test
     void collideHitsTheActiveEnemiesWithinReach() {
         entity(position(0, 0), hitbox(2));
@@ -61,6 +62,8 @@ class QueriesTest {
         var far = entity(position(3, 0), health(), Enemy.class);
         var thinking = entity(position(0, 1), health(), new Brain(), Enemy.class);
         var warm = entity(position(0, 1), health(), temperature(20), Enemy.class);
+        var aloofThinker = entity(position(20, 20), health(), new Brain(), Enemy.class);
+        var aloofWarm = entity(position(20, 20), health(), temperature(20), Enemy.class);
         var frozen = entity(position(1, 0), health(), Enemy.class, Frozen.class);
         var friend = entity(position(1, 0), health());
         var placeless = entity(health(), Enemy.class);
@@ -70,7 +73,7 @@ class QueriesTest {
         for (var hit : new long[] {near, edge, far, thinking, warm}) {
             assertThat(points(hit)).isEqualTo(POINTS - 2);
         }
-        for (var spared : new long[] {frozen, friend, placeless}) {
+        for (var spared : new long[] {aloofThinker, aloofWarm, frozen, friend, placeless}) {
             assertThat(points(spared)).isEqualTo(POINTS - 1);
         }
     }

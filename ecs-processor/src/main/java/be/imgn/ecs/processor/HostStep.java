@@ -29,11 +29,14 @@ import org.jspecify.annotations.Nullable;
 /// annotations outside systems and their `Query` parameters.
 ///
 /// A host whose components of this compilation are not processed yet, such as one held back for a type another
-/// processor generates, is given back, to be processed in a later round.
+/// processor generates, is given back, to be processed in a later round; so is a host one of whose reusable aspects
+/// names a class that does not resolve yet, reported once the rounds are over if it never does.
 ///
 /// @param context the processing context
 /// @param components the components of this compilation processed so far
-record HostStep(ProcessingContext context, Components components) implements Step {
+/// @param waiting the hosts given back for an unresolved class of a reusable aspect, by qualified name, each with the
+/// qualified names of those aspects
+record HostStep(ProcessingContext context, Components components, Map<String, Set<String>> waiting) implements Step {
 
     @Override
     public Set<String> annotations() {
@@ -65,18 +68,79 @@ record HostStep(ProcessingContext context, Components components) implements Ste
         }
         var deferred = new LinkedHashSet<Element>();
         for (var host : hosts) {
-            deferred.addAll(process(host));
+            var methods = systemMethods(host);
+            var name = host.getQualifiedName().toString();
+            var unresolved = unresolvedAspects(methods);
+            if (unresolved.isEmpty()) {
+                waiting.remove(name);
+                deferred.addAll(processHost(host, methods));
+            } else {
+                waiting.put(name, unresolved);
+                deferred.addAll(methods);
+            }
         }
         return deferred;
     }
 
-    // Returns the host's system methods if it waits for a component, else none.
-    private List<ExecutableElement> process(TypeElement host) {
-        var methods = ElementFilter.methodsIn(host.getEnclosedElements()).stream()
+    // Javac no longer gives the values of a class file's annotation that names a missing class in the last round, so
+    // the aspects found unresolved in the latest round are reported by name.
+    @Override
+    public void processingOver() {
+        var aspects = new AspectReader(context);
+        waiting.forEach((name, unresolved) -> {
+            var host = context.elements().getTypeElement(name);
+            if (host == null) {
+                return;
+            }
+            for (var element : aspectTargets(systemMethods(host))) {
+                for (var reader : context.annotationsAnnotatedWith(element, Names.ASPECT_ANNOTATION)) {
+                    var type = MoreElements.asType(
+                            reader.mirror().getAnnotationType().asElement());
+                    if (unresolved.contains(type.getQualifiedName().toString())) {
+                        aspects.reportUnresolved(element, reader.mirror());
+                    }
+                }
+            }
+        });
+        waiting.clear();
+    }
+
+    private List<ExecutableElement> systemMethods(TypeElement host) {
+        return ElementFilter.methodsIn(host.getEnclosedElements()).stream()
                 .filter(method -> !context.annotationsAnnotatedWith(method, Names.GROUPING_ANNOTATION)
                         .isEmpty())
                 .toList();
-        var checker = new SystemChecker(context);
+    }
+
+    // The methods and their parameters, where aspect annotations are written.
+    private static List<Element> aspectTargets(List<ExecutableElement> methods) {
+        var targets = new ArrayList<Element>();
+        for (var method : methods) {
+            targets.add(method);
+            targets.addAll(method.getParameters());
+        }
+        return targets;
+    }
+
+    // The qualified names of the reusable aspects on the methods and their parameters that name a class that does not
+    // resolve.
+    private Set<String> unresolvedAspects(List<ExecutableElement> methods) {
+        var aspects = new AspectReader(context);
+        var unresolved = new LinkedHashSet<String>();
+        for (var element : aspectTargets(methods)) {
+            for (var annotation : aspects.unresolved(element)) {
+                unresolved.add(
+                        MoreElements.asType(annotation.getAnnotationType().asElement())
+                                .getQualifiedName()
+                                .toString());
+            }
+        }
+        return unresolved;
+    }
+
+    // Returns the host's system methods if it waits for a component, else none.
+    private List<ExecutableElement> processHost(TypeElement host, List<ExecutableElement> methods) {
+        var checker = new SystemChecker(context, this::isTag);
         boolean valid = checker.checkHost(host);
         var systems = new ArrayList<SystemModel>();
         for (var method : methods) {
@@ -121,11 +185,14 @@ record HostStep(ProcessingContext context, Components components) implements Ste
                 continue;
             }
             var where = element.getKind() == ElementKind.PARAMETER
-                    ? ", and " + element.getSimpleName() + " is a parameter of " + method.getSimpleName()
-                            + ", which is not a system"
+                    ? ", and " + element.getSimpleName() + " is a parameter of "
+                            + (method.getKind() == ElementKind.CONSTRUCTOR
+                                    ? "a constructor"
+                                    : method.getSimpleName() + ", which is not a system")
+                            + ": remove it"
                     : element.getKind() == ElementKind.METHOD
-                            ? ", and " + element.getSimpleName() + " has no group annotation"
-                            : "";
+                            ? ", and " + element.getSimpleName() + " has no group annotation: add one, or remove it"
+                            : ": remove it";
             for (var annotation : aspects.annotations(element)) {
                 context.diagnostics()
                         .on(element)
@@ -148,11 +215,9 @@ record HostStep(ProcessingContext context, Components components) implements Ste
                 systems.stream().flatMap(system -> system.components().stream()).toList()) {
             var outcome = outcome(parameter);
             if (outcome instanceof Generated generated && generated.tag()) {
-                var name = parameter.component().getSimpleName();
                 context.diagnostics()
                         .on(parameter.parameter())
-                        .error(name + " is a tag, which has no value to pass to a system: use Store<" + name
-                                + "> to test, add or remove it");
+                        .error(SystemChecker.tagParameter(parameter.component()));
                 resolution = Resolution.FAILED;
             } else if (outcome instanceof Generated generated) {
                 resolved.put(parameter.component(), generated);
@@ -193,18 +258,7 @@ record HostStep(ProcessingContext context, Components components) implements Ste
         if (context.isFromSource(component)) {
             return components.outcome(component);
         }
-        var descriptor = context.elements()
-                .getTypeElement(
-                        ClassName.of(component).generatedName("Component").canonicalName());
-        var layout = descriptor == null
-                ? null
-                : ElementFilter.fieldsIn(descriptor.getEnclosedElements()).stream()
-                        .filter(field -> field.getSimpleName().contentEquals("LAYOUT"))
-                        .map(field -> field.getConstantValue())
-                        .filter(String.class::isInstance)
-                        .map(String.class::cast)
-                        .findFirst()
-                        .orElse(null);
+        var layout = layout(component);
         if (layout == null) {
             context.diagnostics()
                     .on(parameter.parameter())
@@ -214,6 +268,32 @@ record HostStep(ProcessingContext context, Components components) implements Ste
         }
         boolean hasFields = layout.lines().anyMatch(line -> line.startsWith("F "));
         return new Generated(ClassName.of(component).generatedName("Impl"), hasFields, layout.isEmpty());
+    }
+
+    // Whether a component is known to be a tag: one of this compilation processed so far, or one of another
+    // compilation whose descriptor has an empty layout.
+    private boolean isTag(TypeElement component) {
+        if (context.isFromSource(component)) {
+            return components.outcome(component) instanceof Generated generated && generated.tag();
+        }
+        var layout = layout(component);
+        return layout != null && layout.isEmpty();
+    }
+
+    // The layout of a component of another compilation, from its descriptor, or null without one.
+    private @Nullable String layout(TypeElement component) {
+        var descriptor = context.elements()
+                .getTypeElement(
+                        ClassName.of(component).generatedName("Component").canonicalName());
+        return descriptor == null
+                ? null
+                : ElementFilter.fieldsIn(descriptor.getEnclosedElements()).stream()
+                        .filter(field -> field.getSimpleName().contentEquals("LAYOUT"))
+                        .map(field -> field.getConstantValue())
+                        .filter(String.class::isInstance)
+                        .map(String.class::cast)
+                        .findFirst()
+                        .orElse(null);
     }
 
     // A component of another compilation has a store only if a processor that generates stores compiled it: one

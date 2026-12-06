@@ -14,6 +14,7 @@
 - Milestones 1 and 2's gates, re-run on this build: all met (below, among the gated ratios).
 - Raised at the code review: QueryBenchmark PAIRS, accessor / accessorBaseline is below 0.50; a per-cursor cache is the proposed fix.
 - Raised at the code review: QueryBenchmark PAIRS, field / fieldBaseline is below 0.50; a per-cursor cache is the proposed fix.
+- Resolution: the per-cursor cache was assessed at about 0.14 and not implemented; the cursor loop dominates, and a counted iteration API is raised at the code gate ([benchmark-criteria](../decisions/benchmark-criteria.md)).
 - An aarch64 machine: the thresholds gate on the aarch64 development machine.
 - The x86-64 case (AVX2 or wider) is unmeasured by this report.
 - Allocation: the benchmark allocation tests (`*AllocationTest`, part of `./mvnw verify`) count the benchmark thread's bytes exactly; this report does not run them.
@@ -205,3 +206,7 @@ open-cursor count (`StoreSupport.frozen()`) beside the tick flag. The rerun's `g
   against the milestone's 0.70 and marked the four rows missed, with the same values.
 - `QueryBenchmark` `PAIRS`: the single-entry cache's refreshes are the smaller part of the gap; the cursor loop is the
   larger, as `SCAN` shows ([benchmark-criteria](../decisions/benchmark-criteria.md)).
+- `AspectFilterBenchmark` `field` / `fieldBaseline` is 1.17 at 10,000 entities and 1.15 at 100,000, 0.99 at 1,000,000:
+  the library is faster than a baseline that mirrors its loop, while both fit in cache. This run does not explain it
+  (no inlining or compilation log was taken); if it persists, compare `-XX:+PrintCompilation` and the inlining of
+  `field` and `fieldBaseline` before a later milestone reuses that baseline.

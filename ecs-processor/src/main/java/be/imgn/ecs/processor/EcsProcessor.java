@@ -3,6 +3,7 @@ package be.imgn.ecs.processor;
 import be.imgn.gaia.processing.ProcessingContext;
 import be.imgn.gaia.processing.Step;
 import be.imgn.gaia.processing.StepProcessor;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 /// The annotation processor of imgn ecs. For each `@Component` type it generates `$C$$Impl`, the component's
@@ -25,7 +26,7 @@ public final class EcsProcessor extends StepProcessor {
         var components = new Components();
         return List.of(
                 new ComponentStep(context, components),
-                new HostStep(context, components),
+                new HostStep(context, components, new LinkedHashMap<>()),
                 new LocalComponentStep(context));
     }
 }

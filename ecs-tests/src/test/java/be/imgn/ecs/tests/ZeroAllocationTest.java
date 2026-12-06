@@ -162,8 +162,9 @@ class ZeroAllocationTest {
     }
 
     // The aspect and query systems in their groups (hurt, think, bury and collide in the simulation, drift in its own),
-    // and between ticks a scan of a query built at setup, with a nested pooled cursor on each row, store reads at
-    // the cursors, and Frozen toggled on 1 % of the scanned entities through world.commands() while it is open.
+    // and between ticks a scan of a query built at setup, with a nested pooled cursor on each row (over the same query
+    // on one row in a hundred), store reads at the cursors, and Frozen toggled on 1 % of the scanned entities through
+    // world.commands() while it is open.
     @Test
     void aspectsAndQueriesAllocateNothing() {
         try (var injector = Injector.create()) {
@@ -470,8 +471,9 @@ class ZeroAllocationTest {
     }
 
     /// Entities with a temperature, their index in degrees, scanned between ticks through a query built at setup:
-    /// each row reads its temperature at the cursor and runs a nested pooled cursor over the hitboxes, and the
-    /// scan toggles Frozen on a rotating 1 % of the entities through `world.commands()`, applied as it returns.
+    /// each row reads its temperature at the cursor and runs a nested pooled cursor over the hitboxes, one row in a
+    /// hundred a second cursor of the same query (the second slot of its pool), and the scan toggles Frozen on a
+    /// rotating 1 % of the entities through `world.commands()`, applied as it returns.
     private static final class Scan {
 
         private static final int SCANNED = 1_000;
@@ -487,6 +489,7 @@ class ZeroAllocationTest {
         private final boolean[] expected = new boolean[SCANNED];
         private long sum;
         private int inner;
+        private int pairs;
         private int offset;
 
         Scan(World world) {
@@ -507,12 +510,18 @@ class ZeroAllocationTest {
             var commands = world.commands();
             sum = 0;
             inner = 0;
+            pairs = 0;
             for (var cursor = bodies.cursor(); cursor.next(); ) {
                 temperatures.read(cursor, temperature);
                 var index = (int) temperature.celsius();
                 sum += index;
                 for (var hitbox = hitboxes.cursor(); hitbox.next(); ) {
                     inner++;
+                }
+                if (index % SHARE == 0) {
+                    for (var other = bodies.cursor(); other.next(); ) {
+                        pairs++;
+                    }
                 }
                 if ((index + offset) % SHARE == 0) {
                     if (expected[index]) {
@@ -526,13 +535,15 @@ class ZeroAllocationTest {
             offset++;
         }
 
-        // Not vacuous: one more scan read every temperature and ran the inner cursor on each row, and the frozen
+        // Not vacuous: one more scan read every temperature, ran the inner cursor on each row and the same query's
+        // second cursor on one row in a hundred, and the frozen
         // entities are those the scans toggled an odd number of times: after a whole number of rotations and one
         // more scan, 1 %.
         void assertWorked() {
             run();
             assertThat(sum).isEqualTo((long) SCANNED * (SCANNED - 1) / 2);
             assertThat(inner).isEqualTo(SCANNED * Afflicted.HITBOXES);
+            assertThat(pairs).isEqualTo(SCANNED / SHARE * SCANNED);
             for (var i = 0; i < SCANNED; i++) {
                 assertThat(frozen.has(entities[i])).isEqualTo(expected[i]);
             }

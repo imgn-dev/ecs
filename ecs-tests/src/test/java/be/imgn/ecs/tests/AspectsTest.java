@@ -84,7 +84,25 @@ class AspectsTest {
     }
 
     @Test
-    void thinkSkipsTheDeadThatBuryDestroys() {
+    void theReusableAspectExcludesTheDead() {
+        var dead = entity(new Brain(), Enemy.class, Dead.class);
+        var frozen = entity(new Brain(), Enemy.class, Frozen.class);
+        var active = entity(new Brain(), Enemy.class);
+        var friend = entity(new Brain());
+
+        var pondering = engine.systems(Pondering.class);
+        pondering.tick(1);
+        pondering.tick(1);
+
+        assertThat(world.isAlive(dead)).isTrue();
+        assertThat(state(dead)).isZero();
+        assertThat(state(frozen)).isZero();
+        assertThat(state(active)).isEqualTo(2);
+        assertThat(state(friend)).isZero();
+    }
+
+    @Test
+    void buryDestroysTheDeadAndThinkRunsOnTheLivingInOneTick() {
         var dead = entity(new Brain(), position(1, 0), Enemy.class, Dead.class);
         var alive = entity(new Brain(), position(1, 0), Enemy.class);
 

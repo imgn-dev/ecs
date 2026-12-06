@@ -99,6 +99,12 @@ public final class EngineImpl implements Engine {
 
     private AspectMasks mask(GeneratedSystem system) {
         var info = system.info();
+        // A @Nullable component parameter is not in the aspect, but its generated loop needs the component's id.
+        for (var component : info.components()) {
+            if (world.componentId(component) < 0) {
+                throw noDescriptor(info, component);
+            }
+        }
         return world.masks(info.host() + "#" + info.method(), info.all(), info.none(), info.any(), false);
     }
 

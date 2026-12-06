@@ -24,6 +24,12 @@ import org.jspecify.annotations.Nullable;
 /// after it returned, and using it once the pool handed it to other code, is unsupported. A dedicated cursor, from
 /// [Query#newCursor()], starts over at its next `next()` after it returned.
 ///
+/// **Cursors of a `Query` parameter.** Such a cursor is valid only within the call of the system method that
+/// obtained it. After each call, the generated loop takes every cursor of the query back into its pool with one
+/// store, without touching the cursors: one kept past the call is unsupported, and is not checked on every `next()`.
+/// The query's usability is checked when a cursor opens and when it enters a table, so such a cursor throws
+/// [IllegalStateException] at the latest when it reaches its next table outside its system's run.
+///
 /// **Frozen structure.** Between ticks, a cursor is open from [Query#cursor()] (pooled) or its first `next()`
 /// (dedicated) until it returns. While any cursor is open, the world's structural calls throw
 /// [IllegalStateException]: the world's `create`, `destroy`, `add`s, `remove` and `trim`, and the immediate `add`s
@@ -59,9 +65,9 @@ public final class Cursor implements AutoCloseable {
     ///
     /// @return `true` if the cursor is on an entity; `false` once every entity was visited, which returns the
     /// cursor, or if the cursor was already returned to its pool
-    /// @throws IllegalStateException if the cursor's query is not usable now (a `Query` parameter whose system is
-    /// not running, or a dedicated cursor of a query from [World#query(Aspect)] during a tick), or if applying
-    /// [World#commands()] when the last open cursor returns throws it
+    /// @throws IllegalStateException if the cursor opens or enters a table while its query is not usable (a `Query`
+    /// parameter whose system is not running, or a dedicated cursor of a query from [World#query(Aspect)] during a
+    /// tick), or if applying [World#commands()] when the last open cursor returns throws it
     /// @since 0.1.0
     public boolean next() {
         if (++row < size) {
@@ -147,7 +153,7 @@ public final class Cursor implements AutoCloseable {
     private void checkPositioned() {
         if (Integer.compareUnsigned(row, size) >= 0) {
             throw new IllegalStateException(
-                    "The cursor is not on an entity: call next() first, and only while it" + " returns true");
+                    "The cursor is not on an entity: call next() first, and only while it returns true");
         }
     }
 

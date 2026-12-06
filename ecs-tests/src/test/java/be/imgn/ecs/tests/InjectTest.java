@@ -78,6 +78,7 @@ class InjectTest {
             $OrderA$Nested$$Systems.class,
             $OrderB$$Systems.class,
             $Pairs$$Systems.class,
+            $Ponderer$$Systems.class,
             $Recharger$$Systems.class,
             $Referee$$Systems.class,
             $Reinforcements$$Systems.class,

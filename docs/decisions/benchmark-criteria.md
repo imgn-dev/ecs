@@ -84,3 +84,7 @@ store's single-entry cache), so a read costs about 3.9 ns there against 1.9 ns i
 milestone's proposed fix, would save about 1.5 ns per read and lift `PAIRS` to about 0.14, `SCAN`'s level; the cursor
 loop stays the larger cost. Closing it needs an iteration the JIT can count, such as a per-table pass over row ranges
 or a generated query loop: an API decision for the owner, not a tuning of this one.
+
+The implementation review raised `PAIRS` as the milestone asks. The per-cursor cache was assessed, at about 0.14, and
+not implemented: it removes the refreshes, not the cursor loop that dominates. The single-entry cache stays, and the
+counted-iteration API is raised at the code gate as the real fix.

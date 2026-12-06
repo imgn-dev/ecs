@@ -20,15 +20,19 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.WildcardType;
 import org.jspecify.annotations.Nullable;
 
 /// Checks hosts and their system methods, reporting each problem on the host, the method or the parameter.
@@ -37,11 +41,57 @@ final class SystemChecker {
     private final ProcessingContext context;
     private final Diagnostics diagnostics;
     private final AspectReader aspects;
+    private final Predicate<TypeElement> tags;
 
-    SystemChecker(ProcessingContext context) {
+    /// Creates a checker.
+    ///
+    /// @param context the processing context
+    /// @param tags tells whether a component is known to be a tag, so that a `@Nullable` tag parameter gets the
+    /// tag-parameter error before any aspect check
+    SystemChecker(ProcessingContext context, Predicate<TypeElement> tags) {
         this.context = context;
+        this.tags = tags;
         this.diagnostics = context.diagnostics();
         this.aspects = new AspectReader(context);
+    }
+
+    /// Returns a type as written, without its type annotations, for messages: `java.lang.String` for
+    /// `@Nullable String`.
+    static String display(TypeMirror type) {
+        return switch (type.getKind()) {
+            case DECLARED -> {
+                var declared = (DeclaredType) type;
+                var name = MoreElements.asType(declared.asElement())
+                        .getQualifiedName()
+                        .toString();
+                var arguments = declared.getTypeArguments();
+                yield arguments.isEmpty()
+                        ? name
+                        : name
+                                + arguments.stream()
+                                        .map(SystemChecker::display)
+                                        .collect(Collectors.joining(", ", "<", ">"));
+            }
+            case ARRAY -> display(((ArrayType) type).getComponentType()) + "[]";
+            case WILDCARD -> {
+                var wildcard = (WildcardType) type;
+                var extendsBound = wildcard.getExtendsBound();
+                var superBound = wildcard.getSuperBound();
+                yield extendsBound != null
+                        ? "? extends " + display(extendsBound)
+                        : superBound != null ? "? super " + display(superBound) : "?";
+            }
+            case BOOLEAN, BYTE, SHORT, CHAR, INT, LONG, FLOAT, DOUBLE ->
+                type.getKind().name().toLowerCase(Locale.ROOT);
+            default -> type.toString();
+        };
+    }
+
+    /// Returns the error for a tag taken as a component parameter.
+    static String tagParameter(TypeElement tag) {
+        var name = tag.getSimpleName();
+        return name + " is a tag, which has no value to pass to a system: use Store<" + name + "> to test, add or"
+                + " remove it";
     }
 
     /// Returns the component a type names, or `null` if it is not a component.
@@ -309,8 +359,10 @@ final class SystemChecker {
                         .on(parameter)
                         .annotation(annotation)
                         .error("@" + annotation.getAnnotationType().asElement().getSimpleName()
-                                + " applies to system methods and Query parameters, and " + parameter.getSimpleName()
-                                + " is a " + type);
+                                + " applies to system methods and their Query parameters, and "
+                                + parameter.getSimpleName()
+                                + " is a " + display(type)
+                                + ": move it to the method or to a Query parameter, or remove it");
             }
             if (!annotations.isEmpty()) {
                 return true;
@@ -372,9 +424,9 @@ final class SystemChecker {
                         + " long: annotate " + parameter.getSimpleName();
             }
             return read
-                    ? "@Read applies to component and Store parameters, and " + type + " is not a component"
+                    ? "@Read applies to component and Store parameters, and " + display(type) + " is not a component"
                     : "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float or @EntityId"
-                            + " long, and " + parameter.getSimpleName() + " is a " + type;
+                            + " long, and " + parameter.getSimpleName() + " is a " + display(type);
         }
 
         private @Nullable SystemParameter world(VariableElement parameter, boolean read) {
@@ -423,11 +475,14 @@ final class SystemChecker {
             return argument.getKind() == TypeKind.WILDCARD
                     ? "The store " + parameter.getSimpleName() + " has the wildcard " + argument
                             + " for its component: name the component, Store<C>"
-                    : "A Store holds a component, and " + argument + " is not a component";
+                    : "A Store holds a component, and " + display(argument) + " is not a component";
         }
 
         private @Nullable SystemParameter component(
                 VariableElement parameter, TypeElement component, boolean read, boolean nullable) {
+            if (nullable && tags.test(component)) {
+                return report(parameter, tagParameter(component));
+            }
             var name = component.getQualifiedName().toString();
             return once(
                     parameter,
@@ -447,7 +502,7 @@ final class SystemChecker {
                 return report(
                         parameter,
                         annotation + " applies to a " + expected.name().toLowerCase(Locale.ROOT) + " parameter, and "
-                                + parameter.getSimpleName() + " is a " + parameter.asType());
+                                + parameter.getSimpleName() + " is a " + display(parameter.asType()));
             }
             if (read) {
                 return report(parameter, "@Read applies to component and Store parameters, not to " + annotation);

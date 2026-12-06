@@ -6,6 +6,17 @@ import static be.imgn.ecs.processor.Fixtures.source;
 import static be.imgn.gaia.processing.testing.CompilationAssert.assertThat;
 
 import be.imgn.gaia.processing.testing.Compilation;
+import be.imgn.gaia.processing.testing.TestCompiler;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.RoundEnvironment;
+import javax.annotation.processing.SupportedAnnotationTypes;
+import javax.lang.model.SourceVersion;
+import javax.lang.model.element.TypeElement;
 import org.junit.jupiter.api.Test;
 
 class AspectGenerationTest {
@@ -368,5 +379,75 @@ class AspectGenerationTest {
                                 into.points = $c0[$row];
                             }
                         """);
+    }
+
+    @Test
+    void aReusableAspectWaitsForAComponentGeneratedInALaterRound() {
+        var sources = new ArrayList<>(Fixtures.stubs());
+        sources.addAll(List.of(with(source("example.Calm", """
+                        package example;
+
+                        import be.imgn.ecs.AspectAnnotation;
+                        import java.lang.annotation.ElementType;
+                        import java.lang.annotation.Target;
+
+                        @AspectAnnotation(without = Later.class)
+                        @Target(ElementType.METHOD)
+                        public @interface Calm {}
+                        """), source("example.Hazards", """
+                        package example;
+
+                        public final class Hazards {
+                            @Simulation
+                            @Calm
+                            void rest(Position position) {}
+                        }
+                        """))));
+
+        var compilation = TestCompiler.javac()
+                .withProcessors(new EcsProcessor(), new LaterComponentProcessor())
+                .withOptions(Fixtures.OPTIONS.toArray(String[]::new))
+                .compile(sources);
+
+        assertThat(compilation).succeeded().hadNoWarnings();
+        assertThat(compilation)
+                .generatedSourceFile("example.$Hazards$$Systems")
+                .contains("\"example.Position\").withAspect(new String[] {\"example.Position\"}, new String[]"
+                        + " {\"example.Later\"}, new String[] {})");
+    }
+
+    /// Generates the tag `example.Later` in the first round, as another processor would generate a component.
+    @SupportedAnnotationTypes("*")
+    static final class LaterComponentProcessor extends AbstractProcessor {
+
+        private boolean generated;
+
+        @Override
+        public SourceVersion getSupportedSourceVersion() {
+            return SourceVersion.latestSupported();
+        }
+
+        @Override
+        public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+            if (!generated) {
+                generated = true;
+                try (var writer = processingEnv
+                        .getFiler()
+                        .createSourceFile("example.Later")
+                        .openWriter()) {
+                    writer.write("""
+                            package example;
+
+                            import be.imgn.ecs.Component;
+
+                            @Component
+                            public interface Later {}
+                            """);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+            return false;
+        }
     }
 }

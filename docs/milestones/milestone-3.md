@@ -90,6 +90,9 @@ public final class Aspect {                           // immutable; between tick
     public static Aspect with(Class<?>... components);  // may be empty if withAny follows
     public Aspect without(Class<?>... components);    // IAE if empty
     public Aspect withAny(Class<?>... components);    // IAE if empty
+    public Set<Class<?>> required();                  // the three sets, unmodifiable, for World.query and
+    public Set<Class<?>> excluded();                  // ecs-testing (with(), without() and withAny() name the
+    public Set<Class<?>> alternatives();              // builders)
     @Override public boolean equals(Object other);    // value equality over the three sets: order, duplicates ignored
     @Override public int hashCode();
     // Milestone 7 adds changed(...) and added(...), IAE when called with no argument
@@ -119,12 +122,14 @@ public interface World {                              // Milestone 2 methods, pl
 
 public final class EngineConfig {                     // plus:
     public EngineConfig cursorPoolDepth(int depth);   // a copy; default 4; IAE unless 1 ≤ depth ≤ 32
+    public int cursorPoolDepth();                     // the configured depth
 }
 
 // be.imgn.ecs.spi (generated code only)
 public final class Table {                            // Milestone 1's class, plus:
     public Columns columns();                         // the current holder; a new one whenever the arrays change
-}
+    public boolean matches(long[] all, long[] none, long[] any);  // engine-only; replaces containsAll; any null:
+}                                                     // no alternative required
 public final class Columns {                          // immutable; Table's floats(column), ... read through it
     public float[] floats(int column); /* ints, longs, doubles, booleans, bytes, shorts, chars, references */
 }
@@ -141,10 +146,14 @@ public final class Queries {
 public interface EngineContext {                      // Milestone 2 methods, plus:
     Query query(MemberInfo member, String[] all, String[] none, String[] any);  // a Query parameter
 }
-public final class SystemInfo {                       // Milestone 2's class; its constructor takes these too,
-    public List<String> all();                        // from constants of the generated class: the method's
-    public List<String> none();                       // aspect, binary names (components and @With in all)
-    public List<String> any();
+public final class SystemInfo {                       // Milestone 2's class, plus the method's aspect, binary names
+    public SystemInfo withAspect(String[] all, String[] none, String[] any);  // a copy with that aspect, written
+    public List<String> all();                        // inline by the contribution; without it, all is the
+    public List<String> none();                       // components and none and any are empty; components
+    public List<String> any();                        // include @Nullable ones, all leaves them out
+}
+public abstract class StoreSupport {                  // Milestone 2's class, plus:
+    public abstract boolean frozen();                 // a tick runs or a cursor opened between ticks is open
 }
 ```
 
@@ -154,17 +163,20 @@ after that. The open-cursor count changes once per opening and once per return, 
 called. Recording into `world.commands()` while no cursor is open throws `IllegalStateException`: its owner is the
 world, so its recording flag (Milestone 2, scope item 1) is set while the open-cursor count is positive. The buffer
 is applied, as one flush in record order, when the open-cursor count drops to zero (its flag cleared first). Pooled
-cursors inside systems do not freeze anything (the tick already does). A `Query`, `world.query(...)` and
+cursors inside systems do not freeze anything (the tick already does); a `Query` parameter's cursor is valid only
+within the call that obtained it ([query-cursors](../decisions/query-cursors.md)). A `Query`, `world.query(...)` and
 `world.commands()` obtained from `World` throw during a tick, so does `next()` on a dedicated cursor of a world
 query. From Milestone 8, `world.query(...)` and `world.commands()` also throw when called from an observer, between
 ticks too (as do `world.store` and `trim`).
 
-**Generated:** system classes gain aspect constants (binary names of `all`, `none`, `any`), one `boolean` per
+**Generated:** contributions pass each system's aspect (binary names of `all`, `none`, `any`) through
+`SystemInfo.withAspect`, inline, when it differs from the component parameters; system classes gain one `boolean` per
 `@Nullable` component set per table, the argument (`null` or the parameter's `$C$$Impl`), and for each `Query`
 parameter `Queries.begin` once before the loop, `Queries.reset` after each user call and `Queries.end` once after the
 loop, in a `finally` (so a throwing system leaves the query unusable). `$C$$Store` gains `read(Cursor, C)` with its
-cache (a `Columns` field and the component's arrays from it), refreshed when `Cursors.columns(cursor)` is another
-holder; it copies the row into `into` through the component's own members, as `read(long, C)` does.
+cache (a `Columns` field and a `$C$$Impl` view attached to the component's arrays from it), refreshed when
+`Cursors.columns(cursor)` is another holder; it copies the row into `into` through the component's own members
+(`$C$$Impl.$copyTo`), as `read(long, C)` does.
 
 ## Usage examples
 

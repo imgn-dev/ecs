@@ -269,6 +269,28 @@ Milestone 2 (each test store gains `read(Cursor, C)` written as the generated on
 6. **`StoreSupport.frozen()`** joins `ticking()`: `checkAccess` keeps testing the tick alone, `checkStructural` tests
    both.
 
+### Decisions taken during implementation
+
+7. **`SystemInfo.withAspect(all, none, any)`** replaces the contract's nine-parameter constructor, which breaks
+   Checkstyle's `ParameterNumber`; the contribution writes it inline, only when the aspect differs from the component
+   parameters ([aspect-matching](../decisions/aspect-matching.md)).
+8. **No separate `Matching` class** (decision 3): `Tables` keeps several listeners, the engine's system matcher and
+   one per `QueryState`, with the same once-per-table behaviour.
+9. **`Aspect.required()`, `excluded()` and `alternatives()`** expose the sets `World.query` resolves.
+10. **A system's aspect may have no requirement at run time** (the processor refuses it); queries may not.
+11. **The `world.commands()` buffer is created on its first call**, not with the world, so buffer ids start as before.
+12. **A `Query` parameter's cursor is valid only within its call**: the one-store reset leaves cursors untouched, and
+    usability is checked when a cursor opens or enters a table ([query-cursors](../decisions/query-cursors.md)).
+13. **Engine build checks every component of `SystemInfo.components()`**, `@Nullable` ones included (review M1).
+14. **A host whose reusable aspect names an unresolved class waits for a later round**, and is reported on each
+    annotation use if the class never resolves (review M2).
+15. **A `@Nullable` tag parameter gets the tag-parameter error** before any aspect check (review m2).
+16. **The cursor thresholds are set from the measurement**: `QueryBenchmark` `SCAN` ≥ 0.10 and `CursorScanBenchmark`
+    ≥ 0.20; `PAIRS` (0.10) keeps the single-entry store cache, a per-cursor cache being estimated at 0.14
+    ([benchmark-criteria](../decisions/benchmark-criteria.md)).
+17. **`drift` and the test-only query systems run in their own groups** in `ecs-tests`, so they do not change what
+    the existing exact tests of `@Simulation` assert.
+
 ## Exit
 
 - `./mvnw clean verify` passes from a local repository holding no `be.imgn.ecs` artifact.

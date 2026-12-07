@@ -63,7 +63,8 @@ class TestEngineTest {
 
     @Test
     void aHostNoneOfWhoseMembersIsBuiltIsNeverConstructed() {
-        try (var test = builder().hosts(Stepper.class).build()) {
+        // A host named twice is kept once.
+        try (var test = builder().hosts(Stepper.class, Stepper.class).build()) {
             var world = test.world();
             world.add(world.create(), Badge.class);
             test.tick(Stepping.class, HALF);

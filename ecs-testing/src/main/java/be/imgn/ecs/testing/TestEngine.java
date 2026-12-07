@@ -12,6 +12,7 @@ import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.inject.Injector;
 import be.imgn.inject.TypeLiteral;
 import java.lang.annotation.Annotation;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -167,7 +168,7 @@ public final class TestEngine implements AutoCloseable {
         /// @return this builder
         /// @throws NullPointerException if `hosts` or one of them is `null`
         public Builder hosts(Class<?>... hosts) {
-            this.hosts = Set.of(hosts);
+            this.hosts = Set.copyOf(Arrays.asList(hosts));
             return this;
         }
 

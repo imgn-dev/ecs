@@ -2,6 +2,7 @@ package be.imgn.ecs.internal;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.LayoutUse;
 import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.SystemContribution;
@@ -112,7 +113,7 @@ final class Composition {
                             + use.component() + ", which has no descriptor on the path: add its module or recompile "
                             + hint(host));
                 }
-                var actual = descriptor.layoutHash();
+                var actual = layoutHash(descriptor, use.component());
                 if (actual != use.layoutHash()) {
                     throw new IllegalStateException(String.format(
                             "%s (%s) was compiled against component %s with layout 0x%016x, but %s on the path has"
@@ -203,6 +204,19 @@ final class Composition {
             }
         }
         return methods;
+    }
+
+    // A component compiled before layout hashes existed has a descriptor without the method: the default throws, and
+    // once the method is abstract, the JVM throws AbstractMethodError. Both mean "recompile the component".
+    private static long layoutHash(ComponentDescriptor descriptor, String component) {
+        try {
+            return descriptor.layoutHash();
+        } catch (UnsupportedOperationException | AbstractMethodError e) {
+            var type = descriptor.getClass();
+            throw new IllegalStateException(
+                    "Component " + component + " (" + origin(type) + ") has no layout hash: recompile " + hint(type),
+                    e);
+        }
     }
 
     private static String name(Class<?> host, LayoutUse use) {

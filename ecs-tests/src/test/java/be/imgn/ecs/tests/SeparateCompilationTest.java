@@ -83,7 +83,9 @@ class SeparateCompilationTest {
                 private int warmed;
 
                 @Inject
-                public Mover() {}
+                public Mover() {
+                    Constructions.count++;
+                }
 
                 public int warmed() {
                     return warmed;
@@ -114,7 +116,9 @@ class SeparateCompilationTest {
                 private int noticed;
 
                 @Inject
-                public Watcher() {}
+                public Watcher() {
+                    Constructions.count++;
+                }
 
                 public int noticed() {
                     return noticed;
@@ -124,6 +128,15 @@ class SeparateCompilationTest {
                 void notice(@Read Seen seen) {
                     noticed++;
                 }
+            }
+            """);
+    private static final JavaFileObject CONSTRUCTIONS = TestCompiler.source("fixture.hosts.Constructions", """
+            package fixture.hosts;
+
+            public final class Constructions {
+                public static int count;
+
+                private Constructions() {}
             }
             """);
     private static final JavaFileObject SCENARIO = TestCompiler.source("fixture.hosts.Scenario", """
@@ -240,7 +253,7 @@ class SeparateCompilationTest {
     private List<Path> steps() {
         var core = compile("core", List.of(), SPEED, SPOT, SEEN);
         var groups = compile("groups", List.of(), SIM, PRE_SIM);
-        var hosts = compile("hosts", List.of(core, groups), MOVER, WATCHER, SCENARIO);
+        var hosts = compile("hosts", List.of(core, groups), MOVER, WATCHER, CONSTRUCTIONS, SCENARIO);
         return List.of(hosts, groups, core);
     }
 
@@ -248,6 +261,16 @@ class SeparateCompilationTest {
         return IsolatedFixture.isolated(
                 classes,
                 injector -> IsolatedFixture.scenario("fixture.hosts.Scenario").apply(injector, step));
+    }
+
+    // The fixture's count of host constructions, read through the isolated loader the scenario runs with.
+    private static int constructions() {
+        try {
+            var type = Thread.currentThread().getContextClassLoader().loadClass("fixture.hosts.Constructions");
+            return type.getField("count").getInt(null);
+        } catch (ReflectiveOperationException e) {
+            throw new LinkageError(e.getMessage(), e);
+        }
     }
 
     private static void assertFailsEngineBuild(List<Path> classes, String... fragments) {
@@ -324,5 +347,12 @@ class SeparateCompilationTest {
                 "fixture.hosts.Mover.move (",
                 "uses component fixture.core.",
                 "which has no descriptor on the path");
+        IsolatedFixture.isolated(List.of(classes.get(0), classes.get(1)), injector -> {
+            assertThatThrownBy(() -> injector.getInstance(Engine.class)).isInstanceOf(IllegalStateException.class);
+            assertThat(constructions())
+                    .as("hosts constructed before the failure")
+                    .isZero();
+            return "";
+        });
     }
 }

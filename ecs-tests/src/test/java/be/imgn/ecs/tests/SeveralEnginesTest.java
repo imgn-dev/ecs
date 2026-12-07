@@ -8,24 +8,26 @@ import be.imgn.ecs.World;
 import be.imgn.ecs.testing.TestEngine;
 import be.imgn.ecs.tests.components.Position;
 import be.imgn.ecs.tests.components.Velocity;
-import be.imgn.ecs.tests.modules.Stepper;
-import be.imgn.ecs.tests.modules.Stepping;
+import be.imgn.ecs.tests.modules.Crowd;
+import be.imgn.ecs.tests.modules.Crowding;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import org.junit.jupiter.api.Test;
 
 /// Several engines in one process, one injector each, ticked from their own loop threads with their own workers,
-/// share no state.
+/// share no state. Their system is `@Parallel` over enough rows for several chunks, so every engine's workers run
+/// part of it.
 class SeveralEnginesTest {
 
-    private static final int ENTITIES = 1_000;
+    private static final int ENTITIES = 4_096;
     private static final int TICKS = 10_000;
     private static final int MORE = 100;
     private static final float DELTA = 1f / 64;
     private static final int WORKERS = 2;
 
     private static TestEngine engine(EngineConfig config) {
-        return TestEngine.builder().config(config).hosts(Stepper.class).build();
+        return TestEngine.builder().config(config).hosts(Crowd.class).build();
     }
 
     private static long[] populate(World world) {
@@ -61,10 +63,14 @@ class SeveralEnginesTest {
         try (var test = engine(EngineConfig.defaults())) {
             var entities = populate(test.world());
             for (var i = 0; i < ticks; i++) {
-                test.tick(Stepping.class, DELTA);
+                test.tick(Crowding.class, DELTA);
             }
             return positions(test.world(), entities);
         }
+    }
+
+    private static Set<Thread> ranOn(TestEngine test) {
+        return test.engine().system(Crowd.class, "move").bean().threads();
     }
 
     private static Thread loop(String name, TestEngine test, Queue<Throwable> failures) {
@@ -73,7 +79,7 @@ class SeveralEnginesTest {
                 .uncaughtExceptionHandler((thread, failure) -> failures.add(failure))
                 .start(() -> {
                     for (var i = 0; i < TICKS; i++) {
-                        test.tick(Stepping.class, DELTA);
+                        test.tick(Crowding.class, DELTA);
                     }
                 });
     }
@@ -100,15 +106,22 @@ class SeveralEnginesTest {
             assertThat(positions(second.world(), secondEntities)).containsExactly(expected);
             assertThat(firstWorkers.threads()).hasSize(WORKERS).doesNotContainAnyElementsOf(secondWorkers.threads());
             assertThat(secondWorkers.threads()).hasSize(WORKERS);
+            assertThat(ranOn(first))
+                    .as("the first engine's workers ran chunks")
+                    .containsAnyElementsOf(firstWorkers.threads());
+            assertThat(ranOn(second))
+                    .as("the second engine's workers ran chunks")
+                    .containsAnyElementsOf(secondWorkers.threads());
+            assertThat(ranOn(first)).doesNotContainAnyElementsOf(secondWorkers.threads());
 
             first.close();
             for (var thread : firstWorkers.threads()) {
                 thread.join(10_000);
                 assertThat(thread.isAlive()).as(thread.getName()).isFalse();
             }
-            assertThatThrownBy(() -> first.tick(Stepping.class, DELTA)).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> first.tick(Crowding.class, DELTA)).isInstanceOf(IllegalStateException.class);
             for (var i = 0; i < MORE; i++) {
-                second.tick(Stepping.class, DELTA);
+                second.tick(Crowding.class, DELTA);
             }
 
             assertThat(positions(second.world(), secondEntities)).containsExactly(expectedLater);

@@ -1,5 +1,6 @@
 package be.imgn.ecs.internal;
 
+import static be.imgn.gaia.core.base.Preconditions.checkArgument;
 import static be.imgn.gaia.core.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
@@ -24,13 +25,19 @@ final class WorkerContext implements EngineContext {
     private final WorldImpl world;
     private final CommandBuffer inert;
     private final Function<String, @Nullable ValueDescriptor> values;
+    private final MemberInfo system;
     private final List<Query> queries = new ArrayList<>();
     private boolean closed;
 
-    WorkerContext(WorldImpl world, CommandBuffer inert, Function<String, @Nullable ValueDescriptor> values) {
+    WorkerContext(
+            WorldImpl world,
+            CommandBuffer inert,
+            Function<String, @Nullable ValueDescriptor> values,
+            MemberInfo system) {
         this.world = world;
         this.inert = inert;
         this.values = values;
+        this.system = system;
     }
 
     @Override
@@ -105,11 +112,12 @@ final class WorkerContext implements EngineContext {
         return descriptor;
     }
 
-    // A worker instance exists only for a built @Parallel system.
+    // A worker instance exists only for a built @Parallel system, the one member this context knows.
     @Override
     public boolean builds(MemberInfo member) {
         checkOpen();
         requireNonNull(member, "member");
+        checkArgument(member == system, "%s is not the system this worker instance is created for, %s", member, system);
         return true;
     }
 

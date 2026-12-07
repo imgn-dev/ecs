@@ -68,6 +68,10 @@ public final class SystemInfo extends MemberInfo {
         return this;
     }
 
+    public SystemInfo withGroupTypeFrom(ClassLoader loader) {
+        return this;
+    }
+
     public SystemInfo withAspect(String[] all, String[] none, String[] any) {
         return new SystemInfo(this, List.of(all), List.of(none), List.of(any));
     }

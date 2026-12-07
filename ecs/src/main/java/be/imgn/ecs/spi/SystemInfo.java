@@ -322,6 +322,31 @@ public final class SystemInfo extends MemberInfo {
                         groupType));
     }
 
+    /// Returns a copy of this metadata with its group's type, loaded by name through `loader`. The generated
+    /// contribution chains it instead of [#withGroupType(Class)] when the group is not accessible from the
+    /// host's package or module, such as a package-private group whose public phase the host uses: a class
+    /// literal would not compile there, while loading a class by name needs no access.
+    ///
+    /// @param loader the loader of the generated contribution; `null` for the bootstrap loader
+    /// @return a copy with that group type
+    /// @throws IllegalStateException if the system is standalone, or if the group cannot be loaded or is not an
+    /// annotation type
+    /// @since 0.1.0
+    public SystemInfo withGroupTypeFrom(@Nullable ClassLoader loader) {
+        var group = this.group;
+        checkState(group != null, "A standalone system has no group: %s", this);
+        Class<?> type;
+        try {
+            type = Class.forName(group, false, loader);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException(
+                    "The group " + group + " of " + this + " cannot be loaded: recompile " + host(), e);
+        }
+        checkState(
+                type.isAnnotation(), "The group %s of %s is not an annotation type: recompile %s", group, this, host());
+        return withGroupType(type.asSubclass(Annotation.class));
+    }
+
     /// Returns the class literal of the system's group, which a group filter is given.
     ///
     /// @return the group annotation (for a system in a phase, the group the phase names); `null` for a standalone

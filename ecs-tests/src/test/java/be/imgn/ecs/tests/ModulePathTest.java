@@ -88,20 +88,34 @@ class ModulePathTest {
             package game.physics;
 
             import be.imgn.ecs.Delta;
+            import be.imgn.ecs.OnAdd;
             import be.imgn.ecs.Read;
             import be.imgn.ecs.Update;
             import be.imgn.inject.Inject;
+            import be.imgn.inject.Singleton;
             import game.core.Position;
             import game.core.Velocity;
 
+            @Singleton
             public final class Movement {
+                private int placed;
+
                 @Inject
                 public Movement() {}
+
+                public int placed() {
+                    return placed;
+                }
 
                 @Update
                 void move(Position position, @Read Velocity velocity, @Delta float delta) {
                     position.x(position.x() + velocity.dx * delta);
                     position.y(position.y() + velocity.dy * delta);
+                }
+
+                @OnAdd
+                void arrived(@Read Velocity velocity) {
+                    placed++;
                 }
             }
             """;
@@ -131,7 +145,8 @@ class ModulePathTest {
                         world.store(Position.class).read(entity, position);
                         System.out.println("engine " + position.x() + " " + position.y() + " "
                                 + world.entityCount() + " " + Main.class.getModule().getName() + " "
-                                + Position.class.getModule().getName() + " " + World.class.getModule().getName());
+                                + Position.class.getModule().getName() + " " + World.class.getModule().getName()
+                                + " observed " + injector.getInstance(Movement.class).placed());
                     }
                     try (var test = TestEngine.builder().hosts(Movement.class).build()) {
                         var entity = place(test.world());
@@ -184,7 +199,7 @@ class ModulePathTest {
 
         assertThat(run.exit()).as(run.output()).isZero();
         assertThat(run.output())
-                .contains("engine 1.0 -2.0 1 game.physics game.core be.imgn.ecs")
+                .contains("engine 1.0 -2.0 1 game.physics game.core be.imgn.ecs observed 1")
                 .contains("test engine passed be.imgn.ecs.testing");
     }
 

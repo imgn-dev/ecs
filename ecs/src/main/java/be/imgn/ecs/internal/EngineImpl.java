@@ -111,6 +111,11 @@ public final class EngineImpl implements Engine {
         var ordered = composition.hasLegacy()
                 ? null
                 : new Schedule(built, composition.known(), phases, provided.edges(built, composition.builtObservers()));
+        // 8. Required groups, before creation when the built systems are known.
+        var required = configs.requiredGroups(config);
+        if (ordered != null) {
+            requireGroups(ordered, built, required);
+        }
         // 6. Creation.
         context = new Context(world, provided, composition);
         var observed = new ArrayList<GeneratedObserver>();
@@ -131,8 +136,9 @@ public final class EngineImpl implements Engine {
         schedule = ordered != null
                 ? ordered
                 : new Schedule(infos, known(composition, infos), phases, provided.edges(infos, observerNames));
-        // 8. Required groups.
-        requireGroups(configs.requiredGroups(config));
+        if (ordered == null) {
+            requireGroups(schedule, infos, required);
+        }
         index();
         nodes = new ParallelNode[systems.length];
         checkGroups(config);
@@ -221,6 +227,7 @@ public final class EngineImpl implements Engine {
                 observed.add(observer);
             }
         }
+        checkObserversCreated(composition, observed);
         return created;
     }
 
@@ -259,8 +266,22 @@ public final class EngineImpl implements Engine {
         return ordered;
     }
 
+    // Every observer engine build decided to build was created by its contribution.
+    private static void checkObserversCreated(Composition composition, List<GeneratedObserver> created) {
+        var missing = new TreeSet<String>(composition.builtObservers());
+        for (var observer : created) {
+            var info = observer.info();
+            missing.remove(info.host() + "#" + info.method());
+        }
+        checkState(
+                missing.isEmpty(),
+                "Observers %s were not created by their contribution, though engine build decided to build them",
+                missing);
+    }
+
     // A required group must have a built system, in it or in its phases, active or not; a phase is no group.
-    private void requireGroups(Set<Class<? extends Annotation>> required) {
+    private static void requireGroups(
+            Schedule schedule, List<SystemInfo> systems, Set<Class<? extends Annotation>> required) {
         var names = new TreeSet<String>();
         for (var group : required) {
             names.add(group.getName());
@@ -272,7 +293,7 @@ public final class EngineImpl implements Engine {
             }
         }
         for (var system : systems) {
-            var group = system.info().group();
+            var group = system.group();
             if (group != null) {
                 names.remove(group);
             }
@@ -383,7 +404,7 @@ public final class EngineImpl implements Engine {
                 world, "A worker's instance never records: a @Parallel system records through its chunk's Commands");
         var started = Workers.start(parallel, factory, worker -> {
             for (var k = 0; k < instances.length; k++) {
-                var workerContext = new WorkerContext(world, inert, provided::descriptor);
+                var workerContext = new WorkerContext(world, inert, provided::descriptor, instances[k][0].info());
                 var instance = instances[k][0].newWorkerInstance(workerContext);
                 instance.attach(world.support());
                 instances[k][worker + 1] = instance;

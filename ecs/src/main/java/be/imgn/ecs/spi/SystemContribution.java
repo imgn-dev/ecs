@@ -64,7 +64,7 @@ public abstract class SystemContribution {
     /// [#observers(EngineContext)] create only those for which [EngineContext#builds(MemberInfo)] answers `true`,
     /// passing them these very instances.
     ///
-    /// @return the systems then the observers, each in declaration order; empty by default
+    /// @return the systems and observers, interleaved in declaration order; empty by default
     /// @since 0.1.0
     public List<MemberInfo> members() {
         return List.of();

@@ -434,4 +434,45 @@ class CompositionGenerationTest {
             throw new UncheckedIOException(e);
         }
     }
+
+    @Test
+    void aGroupTheHostCannotNameIsLoadedByName() {
+        var group = source("example.phases.Sim", """
+                package example.phases;
+
+                import be.imgn.ecs.GroupingAnnotation;
+                import java.lang.annotation.ElementType;
+                import java.lang.annotation.Target;
+
+                @GroupingAnnotation
+                @Target(ElementType.METHOD)
+                @interface Sim {}
+                """);
+        var phase = source("example.phases.PreSim", """
+                package example.phases;
+
+                import be.imgn.ecs.PhaseAnnotation;
+                import java.lang.annotation.ElementType;
+                import java.lang.annotation.Target;
+
+                @PhaseAnnotation(group = Sim.class, before = Sim.class)
+                @Target(ElementType.METHOD)
+                public @interface PreSim {}
+                """);
+        var host = source("example.Ticker", """
+                package example;
+
+                import example.phases.PreSim;
+
+                public class Ticker {
+                    @PreSim
+                    void tick() {}
+                }
+                """);
+        var compilation = compile(group, phase, host);
+        assertThat(compilation).succeeded().hadNoWarnings();
+        assertThat(generated(compilation, "example.$Ticker$$Systems"))
+                .contains(".withGroupTypeFrom($Ticker$$Systems.class.getClassLoader())")
+                .doesNotContain("withGroupType(");
+    }
 }

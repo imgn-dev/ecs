@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
@@ -321,7 +322,9 @@ final class ContributionGenerator {
         }
         var created = CodeBlock.of("new $T($L)", Names.SYSTEM_INFO, CodeBlock.join(info, ", "));
         if (group != null) {
-            created = CodeBlock.of("$L.withGroupType($T.class)", created, ClassName.of(group));
+            created = literalReachable(elements, group, host)
+                    ? CodeBlock.of("$L.withGroupType($T.class)", created, ClassName.of(group))
+                    : CodeBlock.of("$L.withGroupTypeFrom($T.class.getClassLoader())", created, systemsName(host));
         }
         if (!system.plainAspect()) {
             var aspect = system.aspect();
@@ -526,5 +529,29 @@ final class ContributionGenerator {
 
     private static String binaryName(Elements elements, TypeElement type) {
         return elements.getBinaryName(type).toString();
+    }
+
+    private static ClassName systemsName(TypeElement host) {
+        return ClassName.of(host).generatedName("Systems");
+    }
+
+    // A class literal of the group compiles in the host's contribution only when the group is in the host's module and
+    // accessible from its package: public along its whole nesting, or not private in the same package. Otherwise the
+    // contribution loads the group by name, which needs no access.
+    private static boolean literalReachable(Elements elements, TypeElement group, TypeElement host) {
+        if (!elements.getModuleOf(group).equals(elements.getModuleOf(host))) {
+            return false;
+        }
+        var samePackage = elements.getPackageOf(group).equals(elements.getPackageOf(host));
+        for (Element type = group; type instanceof TypeElement; type = type.getEnclosingElement()) {
+            var modifiers = type.getModifiers();
+            if (modifiers.contains(Modifier.PRIVATE)) {
+                return false;
+            }
+            if (!modifiers.contains(Modifier.PUBLIC) && !samePackage) {
+                return false;
+            }
+        }
+        return true;
     }
 }

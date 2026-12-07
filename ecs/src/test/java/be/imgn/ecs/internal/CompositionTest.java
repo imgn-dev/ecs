@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.ecs.EngineConfig;
 import be.imgn.ecs.Standalone;
+import be.imgn.ecs.Store;
 import be.imgn.ecs.components.HealthDescriptor;
 import be.imgn.ecs.components.PositionDescriptor;
 import be.imgn.ecs.spi.ColumnKind;
+import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.EventBatch;
 import be.imgn.ecs.spi.GeneratedObserver;
@@ -18,8 +20,10 @@ import be.imgn.ecs.spi.ObserverEvent;
 import be.imgn.ecs.spi.ObserverInfo;
 import be.imgn.ecs.spi.OrderingConstraint;
 import be.imgn.ecs.spi.PhaseDescriptor;
+import be.imgn.ecs.spi.StoreSupport;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.spi.SystemInfo;
+import be.imgn.ecs.spi.Table;
 import be.imgn.ecs.spi.ValueDescriptor;
 import be.imgn.ecs.spi.ValueUse;
 import be.imgn.ecs.systems.Contribution;
@@ -286,11 +290,14 @@ class CompositionTest {
         var byGroupFilter = EngineConfig.defaults()
                 .requireGroups(Set.of(Physics.class))
                 .groupFilter(group -> group != Physics.class);
-        assertThatThrownBy(() -> engine(byGroupFilter, ship.copy()))
+        var filtered = ship.copy();
+        assertThatThrownBy(() -> engine(byGroupFilter, filtered))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Required groups have no system built: " + PHYSICS + ". A group filter or a host filter"
                         + " may exclude their systems, an inject condition may remove their hosts, their module may be"
                         + " absent, or the annotation may be no group of any system");
+        assertThat(filtered.creates).as("nothing is created before the check").isZero();
+        assertThat(filtered.gets).isZero();
         var byHostFilter =
                 EngineConfig.defaults().requireGroups(Set.of(Physics.class)).hostFilter(host -> host != Ship.class);
         assertThatThrownBy(() -> engine(byHostFilter, ship.copy()))
@@ -305,6 +312,36 @@ class CompositionTest {
         var engine = engine(EngineConfig.defaults().requireGroups(Set.of(Physics.class, Render.class)), ship.copy());
         engine.system(Ship.class, "move").deactivate();
         assertThat(engine.hasSystem(Ship.class, "draw")).isTrue();
+    }
+
+    @Test
+    void aContributionMissingABuiltObserverFails() {
+        var ship = new Hosted(Ship.class, grouped(SHIP, "move", 0, Physics.class), observer(SHIP, "seen", 1));
+        ship.skip = "seen";
+
+        assertThatThrownBy(() -> engine(EngineConfig.defaults(), ship))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Observers [" + SHIP + "#seen] were not created by their contribution, though engine build"
+                        + " decided to build them");
+    }
+
+    @Test
+    void aGroupTypeIsLoadedByNameThroughTheContributionsLoader() {
+        var loader = CompositionTest.class.getClassLoader();
+
+        assertThat(new SystemInfo(SHIP, "move", 0, PHYSICS)
+                        .withGroupTypeFrom(loader)
+                        .groupType())
+                .isEqualTo(Physics.class);
+        assertThatThrownBy(() -> new SystemInfo(SHIP, "move", 0, "game.Gone").withGroupTypeFrom(loader))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("The group game.Gone of " + SHIP + "#move cannot be loaded: recompile " + SHIP)
+                .hasCauseInstanceOf(ClassNotFoundException.class);
+        assertThatThrownBy(() -> new SystemInfo(SHIP, "move", 0, SHIP).withGroupTypeFrom(loader))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("The group " + SHIP + " of " + SHIP + "#move is not an annotation type: recompile " + SHIP);
+        assertThatThrownBy(() -> new SystemInfo(SHIP, "move", 0, null).withGroupTypeFrom(loader))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -361,6 +398,21 @@ class CompositionTest {
                         + " with layout 0x0000000000009a07, but " + HEALTH + " on the path has layout "
                         + String.format("0x%016x", HealthDescriptor.LAYOUT_HASH) + ": recompile " + moduleName);
         assertThat(changed.gets).isZero();
+    }
+
+    @Test
+    void aComponentCompiledWithoutALayoutHashFailsNamingIt() {
+        var stale = WorldImplTest.world(new PositionDescriptor(), new StaleDescriptor());
+        var ship = new Hosted(Ship.class, grouped(SHIP, "move", 0, Physics.class));
+        ship.layouts.add(new LayoutUse("move", Stale.class.getName(), 1L));
+        var moduleName = StaleDescriptor.class.getModule().getName();
+
+        assertThatThrownBy(() -> engine(stale, EngineConfig.defaults(), Set.of(), ship))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Component " + Stale.class.getName() + " (module " + moduleName
+                        + ") has no layout hash: recompile " + moduleName)
+                .hasCauseInstanceOf(UnsupportedOperationException.class);
+        assertThat(ship.creates).isZero();
     }
 
     @Test
@@ -573,7 +625,7 @@ class CompositionTest {
                 if (member instanceof ObserverInfo info) {
                     var builds = context.builds(info);
                     answers.add(info.method() + "=" + builds);
-                    if (builds) {
+                    if (builds && !info.method().equals(skip)) {
                         var host = host();
                         observerHosts.add(host);
                         observers.add(new Quiet(info, host));
@@ -652,4 +704,34 @@ class CompositionTest {
     static final class Camera {}
 
     static final class Detached {}
+
+    // A tag compiled before layout hashes existed: its descriptor keeps ComponentDescriptor's default layoutHash().
+    static final class Stale {}
+
+    static final class StaleDescriptor extends ComponentDescriptor {
+        StaleDescriptor() {
+            super(Stale.class);
+        }
+
+        @Override
+        public Object newValue() {
+            return new Stale();
+        }
+
+        @Override
+        public void copyIn(Object value, Table table, int column, int row) {}
+
+        @Override
+        public void copyOut(Table table, int column, int row, Object into) {}
+
+        @Override
+        public Store<?> newStore(StoreSupport support, int componentId) {
+            throw new UnsupportedOperationException("No store in this test");
+        }
+
+        @Override
+        public Object[] newReferenceColumn(int column, int capacity) {
+            throw new IllegalArgumentException("Not a reference column: " + column);
+        }
+    }
 }

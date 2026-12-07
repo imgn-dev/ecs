@@ -214,6 +214,22 @@ The assertions therefore start from the `TestEngine`, not from a bare `World`: a
 be shared mutable state, and its queries would keep their worlds reachable. Template tables are not in the world's
 table list (Milestone 10), so `WorldAssert` expects none: template rows count toward no assertion.
 
+### As built
+
+- **Zero-allocation test:** its two engines come from the module's own compilation, not from separately compiled
+  modules: engines in separate class loaders could only be driven through reflection, which allocates. Separate
+  compilation is covered by `SeparateCompilationTest` and `ModulePathTest`, and each engine still ticks on its own
+  loop thread with its own recorded workers.
+- **Group types:** a system whose group is not accessible from its host's package or module (a package-private group
+  whose public phase the host uses) records its group type with `SystemInfo.withGroupTypeFrom(ClassLoader)`, which
+  loads the group by name; every other grouped system keeps `withGroupType(G.class)`. So this milestone adds no
+  compile error.
+- **Layout hash of an older component:** a component compiled before this milestone has no `layoutHash()`; engine
+  build fails with an `IllegalStateException` naming the component and where to recompile it, never an
+  `UnsupportedOperationException` or `AbstractMethodError`.
+- **Required groups** are checked before any member is created, as soon as the built systems are known.
+- **`SeveralEnginesTest`** ticks a `@Parallel` system over 4,096 rows, so both engines' workers run chunks.
+
 ## Usage examples
 
 Components and systems in separate Maven and JPMS modules:
@@ -373,9 +389,10 @@ concurrently.
 ## Test requirements
 
 **Processor tests** (gaia-processing-testing): `LAYOUT_HASH` equal for identical layouts in different compilations
-and different for each single change (field or accessor pair added, removed, renamed, reordered, retyped, a field
-turned into an accessor pair or back, `@EntityRef` toggled on a field or a getter, tag to data, `@Relation`
-toggled); contributions list every member's `SystemInfo` or `ObserverInfo`, each `SystemInfo` with its `groupType()`
+and different for each single change (field or accessor pair added, removed, renamed, reordered in the layout, that
+is a member moved to a supertype, retyped, a field turned into an accessor pair or back, `@EntityRef` toggled on a
+field or a getter, tag to data, `@Relation` toggled; declaration order inside one type is no change, since the
+layout sorts members by type then name); contributions list every member's `SystemInfo` or `ObserverInfo`, each `SystemInfo` with its `groupType()`
 (a phase system with the phase's group, `null` for a standalone system) and one `LayoutUse` per component a member
 uses (parameters, `@Nullable`, aspects, `Store`, `RelationStore`, `Query`, `@Changed`/`@Added`, observed components);
 a component from an earlier compilation is recorded with its descriptor's constant; each member's instantiation is

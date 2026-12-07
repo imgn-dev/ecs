@@ -84,6 +84,7 @@ import be.imgn.ecs.tests.kinds.$Chores$$Systems;
 import be.imgn.ecs.tests.kinds.$Metronome$$Systems;
 import be.imgn.ecs.tests.kinds.$Rhythm$$Systems;
 import be.imgn.ecs.tests.kinds.$Tamperer$$Systems;
+import be.imgn.ecs.tests.modules.$Crowd$$Systems;
 import be.imgn.ecs.tests.modules.$Stepper$$Systems;
 import be.imgn.ecs.tests.modules.$Tracker$$Systems;
 import be.imgn.ecs.tests.modules.components.$Badge$$Component;
@@ -435,6 +436,7 @@ class InjectTest {
             $Archivists$$Systems.class,
             $Forecast$$Systems.class,
             $Textures$$Systems.class,
+            $Crowd$$Systems.class,
             be.imgn.ecs.tests.modules.$Painter$$Systems.class,
             $Stepper$$Systems.class,
             $Tracker$$Systems.class);

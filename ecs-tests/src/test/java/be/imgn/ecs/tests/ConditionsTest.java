@@ -291,6 +291,42 @@ class ConditionsTest {
             }
             """);
 
+    private static final JavaFileObject REQUIRING = TestCompiler.source("fixture.Requiring", """
+            package fixture;
+
+            import be.imgn.ecs.EngineConfig;
+            import be.imgn.inject.Provides;
+            import java.util.Set;
+
+            public final class Requiring {
+                private Requiring() {}
+
+                @Provides
+                static EngineConfig config() {
+                    return EngineConfig.defaults().requireGroups(Set.of(Drawn.class));
+                }
+            }
+            """);
+    private static final JavaFileObject REQUIRED_SCENARIO = TestCompiler.source("fixture.Scenario", """
+            package fixture;
+
+            import be.imgn.ecs.Engine;
+            import be.imgn.inject.Injector;
+            import java.util.function.BiFunction;
+
+            public final class Scenario implements BiFunction<Injector, String, String> {
+                @Override
+                public String apply(Injector injector, String step) {
+                    try {
+                        var engine = injector.getInstance(Engine.class);
+                        return "built " + engine.hasSystem(DebugOverlay.class, "drawBounds");
+                    } catch (IllegalStateException e) {
+                        return e.getMessage();
+                    }
+                }
+            }
+            """);
+
     @TempDir
     private Path directory;
 
@@ -344,6 +380,19 @@ class ConditionsTest {
         var classes = compile(DRAWN, TALLY, LEVEL, STEADY_LEVEL, BOOSTED_LEVEL, LEVEL_READER, LEVEL_SCENARIO);
 
         assertThat(run(classes, null)).isEqualTo("built 1");
-        assertThat(run(classes, "true")).contains("fixture.Level");
+        assertThat(run(classes, "true"))
+                .startsWith("Value fixture.Level has two providers, ")
+                .contains("fixture.BoostedLevel")
+                .contains("fixture.SteadyLevel");
+    }
+
+    @Test
+    void aRequiredGroupAConditionEmptiesFailsEngineBuild() {
+        var classes = compile(MARK, DRAWN, TALLY, DEBUG_OVERLAY, REQUIRING, REQUIRED_SCENARIO);
+
+        assertThat(run(classes, "true")).isEqualTo("built true");
+        assertThat(run(classes, null))
+                .startsWith("Required groups have no system built: fixture.Drawn. ")
+                .contains("an inject condition may remove their hosts");
     }
 }

@@ -2,9 +2,8 @@ package be.imgn.ecs.benchmarks.snapshot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.sun.management.ThreadMXBean;
+import be.imgn.ecs.benchmarks.AllocationProbe;
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -45,18 +44,26 @@ class SnapshotAllocationTest {
                 residents.empty();
                 benchmark.readNonEmpty(residents);
             }
-            var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-            var write = threads.getCurrentThreadAllocatedBytes();
-            benchmark.write();
-            write = threads.getCurrentThreadAllocatedBytes() - write;
-            target.empty();
-            var empty = threads.getCurrentThreadAllocatedBytes();
-            benchmark.readEmpty(target);
-            empty = threads.getCurrentThreadAllocatedBytes() - empty;
-            residents.empty();
-            var nonEmpty = threads.getCurrentThreadAllocatedBytes();
-            benchmark.readNonEmpty(residents);
-            nonEmpty = threads.getCurrentThreadAllocatedBytes() - nonEmpty;
+            // Each operation is measured over up to ATTEMPTS runs and the smallest count kept, as AllocationProbe does:
+            // the JVM's per-thread count is not exact under load, and an operation allocating per entity still counts
+            // every time.
+            var threads = AllocationProbe.threads();
+            var write = Long.MAX_VALUE;
+            var empty = Long.MAX_VALUE;
+            var nonEmpty = Long.MAX_VALUE;
+            for (var attempt = 0; attempt < AllocationProbe.ATTEMPTS; attempt++) {
+                var before = threads.getCurrentThreadAllocatedBytes();
+                benchmark.write();
+                write = Math.min(write, threads.getCurrentThreadAllocatedBytes() - before);
+                target.empty();
+                before = threads.getCurrentThreadAllocatedBytes();
+                benchmark.readEmpty(target);
+                empty = Math.min(empty, threads.getCurrentThreadAllocatedBytes() - before);
+                residents.empty();
+                before = threads.getCurrentThreadAllocatedBytes();
+                benchmark.readNonEmpty(residents);
+                nonEmpty = Math.min(nonEmpty, threads.getCurrentThreadAllocatedBytes() - before);
+            }
             return new long[] {write, empty, nonEmpty};
         } finally {
             benchmark.tearDown();

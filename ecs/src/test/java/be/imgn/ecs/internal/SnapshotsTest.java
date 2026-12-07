@@ -1014,16 +1014,12 @@ class SnapshotsTest {
             world.add(world.create(), SnapshotFixtures.tie(root, i));
         }
         var out = new DataOutputStream(OutputStream.nullOutputStream());
-        var allocations = new ChangeDetectionTest.Allocations();
+        var clocks = new ThreadClocks();
         for (var i = 0; i < 20; i++) {
             world.writeSnapshot(out);
         }
 
-        var idle = allocations.read();
-        idle = allocations.read() - idle;
-        var before = allocations.read();
-        world.writeSnapshot(out);
-        var allocated = allocations.read() - before - idle;
+        var allocated = clocks.allocatedQuietly(() -> world.writeSnapshot(out));
 
         assertThat(allocated).isZero();
     }

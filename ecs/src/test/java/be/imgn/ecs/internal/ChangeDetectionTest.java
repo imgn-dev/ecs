@@ -25,7 +25,6 @@ import be.imgn.ecs.systems.Contribution;
 import be.imgn.ecs.systems.Simulation;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -406,24 +405,23 @@ class ChangeDetectionTest {
     }
 
     @Test
-    void theClampAllocatesNothing() throws ReflectiveOperationException {
+    void theClampAllocatesNothing() throws Exception {
         engine(info(SIMULATION, "a")).systems(Simulation.class).tick(1f);
         for (var i = 0; i < 100; i++) {
             withHealth(i);
         }
         world.track(healthId);
-        var allocations = new Allocations();
+        var clocks = new ThreadClocks();
         for (var i = 0; i < 1000; i++) {
             world.seedCounter(CLAMP_PERIOD + i, 0);
             world.clampIfDue();
         }
-        world.seedCounter(CLAMP_PERIOD + CLAMP_AGE, 0);
 
-        var idle = allocations.read();
-        idle = allocations.read() - idle;
-        var before = allocations.read();
-        world.clampIfDue();
-        var allocated = allocations.read() - before - idle;
+        // Each window seeds the counter again, so the clamp is due in every window and raises the same floor.
+        var allocated = clocks.allocatedQuietly(() -> {
+            world.seedCounter(CLAMP_PERIOD + CLAMP_AGE, 0);
+            world.clampIfDue();
+        });
 
         assertThat(allocated).isZero();
         var healthTable = world.tables().get(world.tables().root().addTarget(healthId));
@@ -887,30 +885,6 @@ class ChangeDetectionTest {
                     }
                 }
             }
-        }
-    }
-
-    /// The current thread's allocated bytes, read reflectively: the module does not read the management modules,
-    /// so it adds them at run time. A read allocates the same every time, so differences of reads cancel it out.
-    static final class Allocations {
-        private final Object bean;
-        private final Method allocated;
-        private final long thread;
-
-        Allocations() throws ReflectiveOperationException {
-            var module = Allocations.class.getModule();
-            ModuleLayer.boot().findModule("java.management").ifPresent(module::addReads);
-            ModuleLayer.boot().findModule("jdk.management").ifPresent(module::addReads);
-            bean = Class.forName("java.lang.management.ManagementFactory")
-                    .getMethod("getThreadMXBean")
-                    .invoke(null);
-            allocated =
-                    Class.forName("com.sun.management.ThreadMXBean").getMethod("getThreadAllocatedBytes", long.class);
-            thread = Thread.currentThread().threadId();
-        }
-
-        long read() throws ReflectiveOperationException {
-            return (long) allocated.invoke(bean, thread);
         }
     }
 

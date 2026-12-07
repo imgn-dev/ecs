@@ -1,5 +1,7 @@
 package be.imgn.ecs.spi;
 
+import java.util.List;
+
 /// The systems of one host class, generated as `$Host$$Systems` and contributed to `Set<SystemContribution>`.
 ///
 /// @since 0.1.0
@@ -18,4 +20,15 @@ public abstract class SystemContribution {
     /// @return the host's systems
     /// @since 0.1.0
     public abstract GeneratedSystem[] create(EngineContext context);
+
+    /// Returns the provided values its systems provide and consume, with the kind and type they were compiled against.
+    ///
+    /// The engine calls it before any [#create(EngineContext)], when it checks every value use against the value
+    /// descriptors present: the list is made of constants, so reading it loads no generated system class.
+    ///
+    /// @return one use per provision and per consumed parameter, in declaration order; empty by default
+    /// @since 0.1.0
+    public List<ValueUse> values() {
+        return List.of();
+    }
 }

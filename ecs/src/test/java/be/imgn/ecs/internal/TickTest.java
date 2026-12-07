@@ -69,7 +69,8 @@ class TickTest {
             }
             return members.stream().map(Member::system).toArray(GeneratedSystem[]::new);
         });
-        return new EngineImpl(world, new LinkedHashSet<>(List.of(contribution)), Set.of(), EngineConfig.defaults());
+        return new EngineImpl(
+                world, new LinkedHashSet<>(List.of(contribution)), Set.of(), Set.of(), EngineConfig.defaults());
     }
 
     private Member member(EngineContext context, Spec spec) {
@@ -571,6 +572,7 @@ class TickTest {
                     return new GeneratedSystem[] {new ScriptedSystem(info, log)};
                 }))),
                 Set.of(),
+                Set.of(),
                 EngineConfig.defaults());
 
         assertThat(commands.get(1)).isSameAs(commands.get(0));
@@ -595,7 +597,7 @@ class TickTest {
         });
 
         assertThatThrownBy(() -> new EngineImpl(
-                        world, new LinkedHashSet<>(List.of(contribution)), Set.of(), EngineConfig.defaults()))
+                        world, new LinkedHashSet<>(List.of(contribution)), Set.of(), Set.of(), EngineConfig.defaults()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("System a.A#run uses component a.Missing, which has no descriptor: compile it with"
                         + " ecs-processor");

@@ -42,7 +42,11 @@ class QueryTickTest {
 
     private EngineImpl engine(Function<EngineContext, GeneratedSystem[]> systems) {
         return new EngineImpl(
-                world, new LinkedHashSet<>(List.of(new Contribution(systems))), Set.of(), EngineConfig.defaults());
+                world,
+                new LinkedHashSet<>(List.of(new Contribution(systems))),
+                Set.of(),
+                Set.of(),
+                EngineConfig.defaults());
     }
 
     private static String[] names(Class<?>... components) {

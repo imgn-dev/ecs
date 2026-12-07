@@ -288,3 +288,25 @@ Every end-to-end test of the milestone, in a package of its own, `be.imgn.ecs.te
 - Every allocation test reads exactly 0 bytes.
 - Every benchmark meets its threshold, and the non-regression ratios hold.
 - An implementation review by a separate agent, its blockers and majors fixed.
+
+## Runtime notes for the processor
+
+Step 1 implemented the contract as written; what the generated code and the processor's messages must match:
+
+- The slot classes, `ValueDescriptor`, `ValueUse`, `SystemContribution.values()` and `EngineContext.value(String)` have
+  exactly the contract's signatures. `context.value` returns the `ValueDescriptor` itself, so the contribution casts
+  it to the generated `$V$$Value` and calls its `slot()`.
+- The engine compares a use with its descriptor by `kind` (`==`) and `type` (`equals`), so both sides must spell the
+  type identically (binary name, primitive name, or component binary name plus `[]` per dimension).
+- The engine maps every `ValueUse` to the system with the same `host` and `method` among the systems the
+  contributions created; a use naming a system its contribution does not create fails engine build. `values()` must
+  therefore list exactly the created systems' uses, a standalone system's included.
+- Provider edges join a provider to each consumer whose `SystemInfo.group()` equals the provider's, across the
+  group's phases; standalone systems (null group) get none.
+- A cycle through a provider edge reads, at engine build:
+  `Ordering cycle in group G: a.A#provide -(provides v.V)-> b.B#consume -> exit of G -> entry of P -> a.A#provide`.
+  The compile-time cycle message labels a provider edge the same way, ` -(provides V)-> `, in its own naming of
+  systems.
+- `Values` (engine-internal, public for the benchmarks) runs the checks in the order of step 1; `Schedule` gained a
+  constructor taking `Collection<Schedule.ValueEdge>`, and `Values.edges(List<SystemInfo>)` derives them, which
+  `OrderBenchmark`'s `providerEdges` variant times.

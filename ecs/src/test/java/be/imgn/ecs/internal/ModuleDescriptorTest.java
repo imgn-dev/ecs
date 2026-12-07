@@ -29,7 +29,8 @@ class ModuleDescriptorTest {
                         "be.imgn.ecs.internal.$WorldImpl$$Factory",
                         "be.imgn.ecs.internal.$Wiring$$componentDescriptors$$Factory",
                         "be.imgn.ecs.internal.$Wiring$$engineConfig$$Factory",
-                        "be.imgn.ecs.internal.$Wiring$$systemContributions$$Factory");
+                        "be.imgn.ecs.internal.$Wiring$$systemContributions$$Factory",
+                        "be.imgn.ecs.internal.$Wiring$$valueDescriptors$$Factory");
         for (var name : provided) {
             assertThat(Factory.class).isAssignableFrom(Class.forName(name));
         }

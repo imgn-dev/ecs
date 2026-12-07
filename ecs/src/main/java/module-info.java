@@ -6,6 +6,7 @@ import be.imgn.ecs.internal.$EngineImpl$$Factory;
 import be.imgn.ecs.internal.$Wiring$$componentDescriptors$$Factory;
 import be.imgn.ecs.internal.$Wiring$$engineConfig$$Factory;
 import be.imgn.ecs.internal.$Wiring$$systemContributions$$Factory;
+import be.imgn.ecs.internal.$Wiring$$valueDescriptors$$Factory;
 import be.imgn.ecs.internal.$WorldImpl$$Factory;
 
 /// The imgn ecs runtime and its public API.
@@ -27,6 +28,7 @@ module be.imgn.ecs {
             $Wiring$$componentDescriptors$$Factory,
             $Wiring$$engineConfig$$Factory,
             $Wiring$$systemContributions$$Factory,
+            $Wiring$$valueDescriptors$$Factory,
             $$0PostRender$0$0Phase$$Factory,
             $$0PostUpdate$0$0Phase$$Factory,
             $$0PreRender$0$0Phase$$Factory,

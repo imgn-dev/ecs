@@ -67,7 +67,8 @@ class ActivationTest {
             }
             return members.stream().map(Member::system).toArray(GeneratedSystem[]::new);
         });
-        return new EngineImpl(world, new LinkedHashSet<>(List.of(contribution)), Set.of(), EngineConfig.defaults());
+        return new EngineImpl(
+                world, new LinkedHashSet<>(List.of(contribution)), Set.of(), Set.of(), EngineConfig.defaults());
     }
 
     private Member member(String method) {
@@ -118,8 +119,8 @@ class ActivationTest {
         // The system records Alpha as its host but holds a Beta, as a class of another loader would look.
         var contribution = new Contribution(context ->
                 new GeneratedSystem[] {new ScriptedSystem(new SystemInfo(ALPHA, "a", 0, SIMULATION), beta, log)});
-        var engine =
-                new EngineImpl(world, new LinkedHashSet<>(List.of(contribution)), Set.of(), EngineConfig.defaults());
+        var engine = new EngineImpl(
+                world, new LinkedHashSet<>(List.of(contribution)), Set.of(), Set.of(), EngineConfig.defaults());
 
         assertThatThrownBy(() -> engine.system(Alpha.class, "a"))
                 .isInstanceOf(IllegalArgumentException.class)

@@ -231,6 +231,92 @@ class SpiTest {
         assertThat(EngineConfig.defaults()).isSameAs(EngineConfig.defaults());
     }
 
+    @Test
+    void valueDescriptorKeepsItsValueKindAndType() {
+        var descriptor = new TestValue("a.Alpha", ColumnKind.FLOAT, "float");
+
+        assertThat(descriptor.value()).isEqualTo("a.Alpha");
+        assertThat(descriptor.kind()).isEqualTo(ColumnKind.FLOAT);
+        assertThat(descriptor.type()).isEqualTo("float");
+    }
+
+    @Test
+    @SuppressWarnings("NullAway")
+    void valueDescriptorAndValueUseRejectNull() {
+        assertThatThrownBy(() -> new TestValue(null, ColumnKind.FLOAT, "float"))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new TestValue("a.Alpha", null, "float")).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new TestValue("a.Alpha", ColumnKind.FLOAT, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new ValueUse(null, "m", "a.V", ColumnKind.INT, "int", true, false))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new ValueUse("a.H", null, "a.V", ColumnKind.INT, "int", true, false))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new ValueUse("a.H", "m", null, ColumnKind.INT, "int", true, false))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new ValueUse("a.H", "m", "a.V", null, "int", true, false))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new ValueUse("a.H", "m", "a.V", ColumnKind.INT, null, true, false))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void aContributionListsNoValueUseByDefault() {
+        var contribution = new SystemContribution() {
+            @Override
+            public GeneratedSystem[] create(EngineContext context) {
+                return new GeneratedSystem[0];
+            }
+        };
+
+        assertThat(contribution.values()).isEmpty();
+    }
+
+    @Test
+    void everyPrimitiveSlotHoldsItsDefaultUntilSet() {
+        var booleans = new BooleanValue();
+        var bytes = new ByteValue();
+        var shorts = new ShortValue();
+        var chars = new CharValue();
+        var ints = new IntValue();
+        var longs = new LongValue();
+        var floats = new FloatValue();
+        var doubles = new DoubleValue();
+
+        assertThat(booleans.get()).isFalse();
+        assertThat(bytes.get()).isZero();
+        assertThat(shorts.get()).isZero();
+        assertThat(chars.get()).isEqualTo((char) 0);
+        assertThat(ints.get()).isZero();
+        assertThat(longs.get()).isZero();
+        assertThat(floats.get()).isZero();
+        assertThat(doubles.get()).isZero();
+
+        booleans.set(true);
+        bytes.set((byte) 1);
+        shorts.set((short) 2);
+        chars.set('c');
+        ints.set(3);
+        longs.set(4L);
+        floats.set(5f);
+        doubles.set(6d);
+
+        assertThat(booleans.get()).isTrue();
+        assertThat(bytes.get()).isEqualTo((byte) 1);
+        assertThat(shorts.get()).isEqualTo((short) 2);
+        assertThat(chars.get()).isEqualTo('c');
+        assertThat(ints.get()).isEqualTo(3);
+        assertThat(longs.get()).isEqualTo(4L);
+        assertThat(floats.get()).isEqualTo(5f);
+        assertThat(doubles.get()).isEqualTo(6d);
+    }
+
+    private static final class TestValue extends ValueDescriptor {
+        TestValue(String value, ColumnKind kind, String type) {
+            super(value, kind, type);
+        }
+    }
+
     private static final class TestPhase extends PhaseDescriptor {
         TestPhase(String phase, String group, List<String> before, List<String> after) {
             super(phase, group, before, after);

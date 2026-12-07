@@ -24,9 +24,10 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Each group is a graph: a system per node, keyed by its host's binary name and its declaration index, and per
 /// phase of the group (its main phase, keyed by the group's name, included) a keyless entry node and a keyless exit
-/// node, which enclose the phase's systems. Phase orders link exit nodes to entry nodes; ordering constraints link
-/// systems. The order releases ready keyless nodes first, then the ready system with the lowest key, so it depends
-/// only on binary names, declaration indices and edges, never on the order of the inputs, hash codes or identity.
+/// node, which enclose the phase's systems. Phase orders link exit nodes to entry nodes; ordering constraints and
+/// provided values (a provider before each consumer of its group) link systems. The order releases ready keyless
+/// nodes first, then the ready system with the lowest key, so it depends only on binary names, declaration indices
+/// and edges, never on the order of the inputs, hash codes or identity.
 ///
 /// Public so that the benchmarks, which run on the class path, can time it; the package is not exported.
 public final class Schedule {
@@ -45,8 +46,22 @@ public final class Schedule {
     /// @throws IllegalStateException if an engine-build check fails, naming both systems or the system and the
     /// phase, or if a group's constraints and phases form a cycle, naming the cycle in order
     public Schedule(List<SystemInfo> systems, Collection<? extends PhaseDescriptor> descriptors) {
+        this(systems, descriptors, List.of());
+    }
+
+    /// Checks the systems and phases and computes the defined order of every group, with provider-before-consumer
+    /// edges beside the ordering constraints.
+    ///
+    /// @param systems the systems' metadata; the order computed does not depend on the list's order
+    /// @param descriptors the phase descriptors present
+    /// @param values the provider-before-consumer edges, as indices into `systems`, each within one group
+    /// @throws IllegalStateException if an engine-build check fails, naming both systems or the system and the
+    /// phase, or if a group's constraints, phases and provided values form a cycle, naming the cycle in order (and
+    /// the value of each provider edge in it)
+    public Schedule(
+            List<SystemInfo> systems, Collection<? extends PhaseDescriptor> descriptors, Collection<ValueEdge> values) {
         this.systems = List.copyOf(systems);
-        new Builder(this.systems, descriptors).build(this);
+        new Builder(this.systems, descriptors, values).build(this);
     }
 
     /// Returns the groups known to the engine: those a system or a phase descriptor names.
@@ -116,6 +131,13 @@ public final class Schedule {
     /// @param to the index of the system that runs after it
     public record Edge(int from, int to) {}
 
+    /// A provider-before-consumer edge: a value's provider runs before its consumer in their group.
+    ///
+    /// @param provider the index of the providing system
+    /// @param consumer the index of the consuming system
+    /// @param value the value annotation's binary name, named by a cycle's message
+    public record ValueEdge(int provider, int consumer, String value) {}
+
     // Builds the graph of every group at once: no edge crosses groups, so the global order, restricted to a group,
     // is that group's own.
     private static final class Builder {
@@ -129,9 +151,16 @@ public final class Schedule {
         private final List<String> nodePhases = new ArrayList<>();
         private final Map<String, List<Integer>> byHost = new HashMap<>();
         private final IntPairs edges = new IntPairs();
+        private final Collection<ValueEdge> values;
+        // The value of each provider edge, by provider and consumer, for cycle messages.
+        private final Map<Long, String> valueLabels = new HashMap<>();
 
-        Builder(List<SystemInfo> systems, Collection<? extends PhaseDescriptor> descriptors) {
+        Builder(
+                List<SystemInfo> systems,
+                Collection<? extends PhaseDescriptor> descriptors,
+                Collection<ValueEdge> values) {
             this.systems = systems;
+            this.values = values;
             for (var descriptor : descriptors) {
                 requireNonNull(descriptor, "descriptor");
                 var other = this.descriptors.putIfAbsent(descriptor.phase(), descriptor);
@@ -183,6 +212,7 @@ public final class Schedule {
             }
             addPhaseEdges();
             addConstraintEdges(sorted);
+            addValueEdges();
             order(schedule, n + phaseNames.size());
         }
 
@@ -216,6 +246,17 @@ public final class Schedule {
                     }
                 }
             }
+        }
+
+        private void addValueEdges() {
+            for (var edge : values) {
+                edges.add(edge.provider(), edge.consumer());
+                valueLabels.putIfAbsent(pair(edge.provider(), edge.consumer()), edge.value());
+            }
+        }
+
+        private static long pair(int from, int to) {
+            return ((long) from << Integer.SIZE) | Integer.toUnsignedLong(to);
         }
 
         private int[] sortedSystems() {
@@ -436,11 +477,18 @@ public final class Schedule {
                     first = i;
                 }
             }
-            var names = new ArrayList<String>();
-            for (var i = 0; i <= cycle.size(); i++) {
-                names.add(name(cycle.get((first + i) % cycle.size())));
+            var message = new StringBuilder("Ordering cycle in group ")
+                    .append(group(cycle.get(first)))
+                    .append(": ")
+                    .append(name(cycle.get(first)));
+            for (var i = 1; i <= cycle.size(); i++) {
+                var from = cycle.get((first + i - 1) % cycle.size());
+                var to = cycle.get((first + i) % cycle.size());
+                var value = valueLabels.get(pair(from, to));
+                message.append(value == null ? " -> " : " -(provides " + value + ")-> ")
+                        .append(name(to));
             }
-            return "Ordering cycle in group " + group(cycle.get(first)) + ": " + String.join(" -> ", names);
+            return message.toString();
         }
 
         private static int unreleasedPredecessor(Graph graph, int[] pending, int node) {

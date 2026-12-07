@@ -68,4 +68,15 @@ public interface EngineContext {
     /// never match
     /// @since 0.1.0
     Query query(MemberInfo member, String[] all, String[] none, String[] any);
+
+    /// Returns the descriptor of a provided value, whose generated subclass owns the value's slot.
+    ///
+    /// @param binaryName the value annotation's binary name
+    /// @return the value's descriptor
+    /// @throws NullPointerException if `binaryName` is `null`
+    /// @throws IllegalStateException if the engine is already built
+    /// @throws IllegalArgumentException if no descriptor names the value (never reached by generated code: engine
+    /// build checks every value use before it calls any contribution)
+    /// @since 0.1.0
+    ValueDescriptor value(String binaryName);
 }

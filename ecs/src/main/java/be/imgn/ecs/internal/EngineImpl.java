@@ -20,6 +20,8 @@ import be.imgn.ecs.spi.StoreSupport;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.ecs.spi.Table;
+import be.imgn.ecs.spi.ValueDescriptor;
+import be.imgn.ecs.spi.ValueUse;
 import be.imgn.inject.ExposeAs;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
@@ -53,15 +55,26 @@ public final class EngineImpl implements Engine {
     /// @param world the world
     /// @param contributions the systems of every host
     /// @param phases the descriptors of every phase
+    /// @param values the descriptors of every provided value
     /// @param config the engine configuration
-    /// @throws IllegalStateException if a system uses a component the world has no descriptor for, if an
-    /// engine-build check of the systems' phases and ordering constraints fails, or if they form a cycle
+    /// @throws IllegalStateException if a check of the provided values fails (before any contribution creates its
+    /// systems), if a system uses a component the world has no descriptor for, if an engine-build check of the
+    /// systems' phases and ordering constraints fails, or if they form a cycle
     @Inject
     public EngineImpl(
-            WorldImpl world, Set<SystemContribution> contributions, Set<PhaseDescriptor> phases, EngineConfig config) {
+            WorldImpl world,
+            Set<SystemContribution> contributions,
+            Set<PhaseDescriptor> phases,
+            Set<ValueDescriptor> values,
+            EngineConfig config) {
         requireNonNull(config, "config");
         this.world = world;
-        context = new Context(world);
+        var uses = new ArrayList<ValueUse>();
+        for (var contribution : contributions) {
+            uses.addAll(contribution.values());
+        }
+        var provided = new Values(values, uses);
+        context = new Context(world, provided);
         var created = new ArrayList<GeneratedSystem>();
         for (var contribution : contributions) {
             created.addAll(List.of(contribution.create(context)));
@@ -74,7 +87,7 @@ public final class EngineImpl implements Engine {
             masks[i] = mask(systems[i]);
             infos.add(systems[i].info());
         }
-        schedule = new Schedule(infos, phases);
+        schedule = new Schedule(infos, phases, provided.edges(infos));
         for (var group : schedule.groups()) {
             var impl = group(group, schedule.order(group), schedule.flushes(group));
             groups.put(group, impl);
@@ -189,11 +202,13 @@ public final class EngineImpl implements Engine {
 
     private static final class Context implements EngineContext {
         private final WorldImpl world;
+        private final Values values;
         private final Map<MemberKey, CommandBuffer> buffers = new HashMap<>();
         private boolean built;
 
-        Context(WorldImpl world) {
+        Context(WorldImpl world, Values values) {
             this.world = world;
+            this.values = values;
         }
 
         @Override
@@ -239,6 +254,17 @@ public final class EngineImpl implements Engine {
             return buffers.computeIfAbsent(
                             new MemberKey(member.host(), member.declarationIndex()), key -> new CommandBuffer(world))
                     .commands();
+        }
+
+        @Override
+        public ValueDescriptor value(String binaryName) {
+            requireNonNull(binaryName, "binaryName");
+            checkState(!built, "Values are looked up only while the engine is built");
+            var descriptor = values.descriptor(binaryName);
+            if (descriptor == null) {
+                throw new IllegalArgumentException("Value " + binaryName + " has no descriptor");
+            }
+            return descriptor;
         }
 
         void built() {

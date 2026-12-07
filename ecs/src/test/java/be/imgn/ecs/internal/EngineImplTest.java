@@ -51,7 +51,8 @@ class EngineImplTest {
     @interface Unused {}
 
     private static EngineImpl engine(WorldImpl world, SystemContribution... contributions) {
-        return new EngineImpl(world, new LinkedHashSet<>(List.of(contributions)), Set.of(), EngineConfig.defaults());
+        return new EngineImpl(
+                world, new LinkedHashSet<>(List.of(contributions)), Set.of(), Set.of(), EngineConfig.defaults());
     }
 
     private ScriptedSystem scripted(String host, String method, int index, String group) {

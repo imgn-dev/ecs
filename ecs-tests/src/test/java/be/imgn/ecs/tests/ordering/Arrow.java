@@ -1,5 +1,6 @@
 package be.imgn.ecs.tests.ordering;
 
+import be.imgn.ecs.Writes;
 import be.imgn.inject.Inject;
 
 /// Draws the pointer in the last render phase, which follows the post-render phase through the empty overlay phase
@@ -14,6 +15,7 @@ public final class Arrow {
     }
 
     @Pointer
+    @Writes(Recorder.class)
     void point() {
         recorder.add("Arrow.point");
     }

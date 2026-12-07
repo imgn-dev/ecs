@@ -5,6 +5,7 @@ import be.imgn.ecs.EntityId;
 import be.imgn.ecs.OnAdd;
 import be.imgn.ecs.Query;
 import be.imgn.ecs.Read;
+import be.imgn.ecs.Writes;
 import be.imgn.ecs.tests.components.Trigger;
 import be.imgn.ecs.tests.components.Vitality;
 import be.imgn.inject.Inject;
@@ -24,6 +25,7 @@ public final class Wards {
     }
 
     @Vigil
+    @Writes(Ledger.class)
     void heal(Vitality vitality) {
         if (ledger.healing()) {
             vitality.points++;
@@ -32,6 +34,7 @@ public final class Wards {
 
     @Vigil
     @Changed(Vitality.class)
+    @Writes(Ledger.class)
     void seen(@Read Vitality vitality, @EntityId long entity) {
         ledger.add("seen " + entity + " " + vitality.points);
     }

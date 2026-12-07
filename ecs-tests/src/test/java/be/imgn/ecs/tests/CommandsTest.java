@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 /// `@Flush`, with the milestone's examples.
 class CommandsTest {
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final SystemGroup simulation = engine.systems(Simulation.class);

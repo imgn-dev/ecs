@@ -37,7 +37,7 @@ class QueriesTest {
     private static final int DEFAULT_DEPTH = 4;
     private static final int DEEPER = 8;
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final Store<Health> healths = world.store(Health.class);
@@ -206,7 +206,7 @@ class QueriesTest {
     @Test
     void aDeeperPoolFromTheEngineConfig() {
         try (var deeper = Injector.builder()
-                .bind(EngineConfig.class, EngineConfig.defaults().cursorPoolDepth(DEEPER))
+                .bind(EngineConfig.class, Injectors.config().cursorPoolDepth(DEEPER))
                 .build()) {
             var world = deeper.getInstance(Engine.class).world();
             world.add(world.create(), temperature(1));

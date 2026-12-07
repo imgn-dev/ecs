@@ -1,6 +1,7 @@
 package be.imgn.ecs.tests.activation;
 
 import be.imgn.ecs.Standalone;
+import be.imgn.ecs.Writes;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
 
@@ -19,16 +20,19 @@ public final class Lamp {
     }
 
     @PreSwitched
+    @Writes(Log.class)
     void warm() {
         log.add("Lamp.warm");
     }
 
     @Switched
+    @Writes(Log.class)
     void shine() {
         log.add("Lamp.shine");
     }
 
     @Elsewhere
+    @Writes(Log.class)
     void glow() {
         log.add("Lamp.glow");
     }

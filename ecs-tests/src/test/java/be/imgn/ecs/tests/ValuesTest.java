@@ -38,7 +38,7 @@ class ValuesTest {
     private static final String FORECAST_MISSING = "Value be.imgn.ecs.tests.values.Forecast has not been provided, or"
             + " its provider returned null: annotate the parameter @Nullable, or tick the provider first";
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final Gauges gauges = injector.getInstance(Gauges.class);

@@ -1,6 +1,7 @@
 package be.imgn.ecs.tests;
 
 import be.imgn.ecs.Read;
+import be.imgn.ecs.Writes;
 import be.imgn.ecs.tests.components.Velocity;
 import be.imgn.inject.Inject;
 
@@ -16,6 +17,7 @@ public final class OrderA {
     }
 
     @Ordered
+    @Writes(Journal.class)
     void omega(@Read Velocity velocity) {
         journal.add("OrderA#omega");
     }
@@ -31,6 +33,7 @@ public final class OrderA {
         }
 
         @Ordered
+        @Writes(Journal.class)
         void nested(@Read Velocity velocity) {
             journal.add("OrderA$Nested#nested");
         }

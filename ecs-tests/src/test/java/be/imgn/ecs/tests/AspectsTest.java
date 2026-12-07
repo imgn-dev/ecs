@@ -26,7 +26,7 @@ class AspectsTest {
 
     private static final int POINTS = 50;
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final SystemGroup simulation = engine.systems(Simulation.class);

@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 /// is discarded, the call rethrows, and the world, the engine and change detection work normally afterwards.
 class ObserverFailuresTest {
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final Ledger ledger = injector.getInstance(Ledger.class);

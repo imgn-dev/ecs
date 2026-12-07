@@ -4,6 +4,7 @@ import be.imgn.ecs.Added;
 import be.imgn.ecs.Changed;
 import be.imgn.ecs.EntityId;
 import be.imgn.ecs.Read;
+import be.imgn.ecs.Writes;
 import be.imgn.ecs.tests.components.Enemy;
 import be.imgn.ecs.tests.components.Health;
 import be.imgn.ecs.tests.components.Position;
@@ -25,12 +26,14 @@ public final class Muster {
 
     @Wave
     @Added(Enemy.class)
+    @Writes(Logbook.class)
     void enlisted(@Read Position position, @EntityId long entity) {
         logbook.add("enlisted " + entity + " " + position.x());
     }
 
     @Wave
     @Changed(Health.class)
+    @Writes(Logbook.class)
     void checked(@Read Health health, @EntityId long entity) {
         logbook.add("health " + entity + " " + health.points);
     }

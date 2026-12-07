@@ -1,6 +1,7 @@
 package be.imgn.ecs.tests.activation;
 
 import be.imgn.ecs.Interval;
+import be.imgn.ecs.Writes;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
 
@@ -20,6 +21,7 @@ public final class Pulse {
 
     @Counted
     @Interval(0.5f)
+    @Writes(Log.class)
     void beat() {
         log.add("Pulse.beat");
     }

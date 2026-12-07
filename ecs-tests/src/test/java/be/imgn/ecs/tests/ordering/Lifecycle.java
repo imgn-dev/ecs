@@ -7,6 +7,7 @@ import be.imgn.ecs.PreRender;
 import be.imgn.ecs.PreUpdate;
 import be.imgn.ecs.Render;
 import be.imgn.ecs.Store;
+import be.imgn.ecs.Writes;
 import be.imgn.ecs.tests.components.Flare;
 import be.imgn.inject.Inject;
 
@@ -22,27 +23,32 @@ public final class Lifecycle {
     }
 
     @PreUpdate
+    @Writes(Recorder.class)
     void begin(Commands commands, Store<Flare> flares) {
         flares.add(commands, commands.create());
         recorder.add("Lifecycle.begin");
     }
 
     @PostUpdate
+    @Writes(Recorder.class)
     void end() {
         recorder.add("Lifecycle.end");
     }
 
     @PreRender
+    @Writes(Recorder.class)
     void prepare() {
         recorder.add("Lifecycle.prepare");
     }
 
     @Render
+    @Writes(Recorder.class)
     void draw() {
         recorder.add("Lifecycle.draw");
     }
 
     @PostRender
+    @Writes(Recorder.class)
     void present() {
         recorder.add("Lifecycle.present");
     }

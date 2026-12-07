@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test;
 /// User components and hosts compiled by both processors, wired by inject and run by the engine.
 class SystemsTest {
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final Readings readings = injector.getInstance(Readings.class);

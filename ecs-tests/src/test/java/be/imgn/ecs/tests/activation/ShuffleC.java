@@ -1,6 +1,7 @@
 package be.imgn.ecs.tests.activation;
 
 import be.imgn.ecs.After;
+import be.imgn.ecs.Writes;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
 
@@ -19,12 +20,14 @@ public final class ShuffleC {
     }
 
     @Shuffled
+    @Writes(Log.class)
     void c1() {
         log.add("ShuffleC.c1");
     }
 
     @Shuffled
     @After(ShuffleB.class)
+    @Writes(Log.class)
     void c2() {
         log.add("ShuffleC.c2");
     }

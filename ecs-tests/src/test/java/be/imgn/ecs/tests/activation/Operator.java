@@ -5,6 +5,7 @@ import be.imgn.ecs.Flush;
 import be.imgn.ecs.Interval;
 import be.imgn.ecs.Standalone;
 import be.imgn.ecs.World;
+import be.imgn.ecs.Writes;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
 import java.util.function.Consumer;
@@ -49,18 +50,21 @@ public final class Operator {
     }
 
     @Relayed
+    @Writes(Log.class)
     void order(Commands commands) {
         log.add("Operator.order");
         action.accept(commands);
     }
 
     @Relayed
+    @Writes(Log.class)
     void obey() {
         log.add("Operator.obey");
         check.run();
     }
 
     @Gated
+    @Writes(Log.class)
     void command(Commands commands) {
         log.add("Operator.command");
         action.accept(commands);
@@ -68,11 +72,13 @@ public final class Operator {
 
     @Gated
     @Flush
+    @Writes(Log.class)
     void gate() {
         log.add("Operator.gate");
     }
 
     @Gated
+    @Writes(Log.class)
     void comply(World world) {
         log.add("Operator.comply");
         seen = world.entityCount();

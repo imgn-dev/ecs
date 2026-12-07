@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 /// recording flags of buffers and stores kept past their member's run.
 class ObserverCommandsTest {
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final Ledger ledger = injector.getInstance(Ledger.class);

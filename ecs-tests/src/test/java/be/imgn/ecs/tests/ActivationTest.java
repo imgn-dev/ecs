@@ -36,7 +36,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /// standalone systems, and the defined order kept under any subset of inactive systems.
 class ActivationTest {
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final Log log = injector.getInstance(Log.class);
@@ -84,7 +84,7 @@ class ActivationTest {
     @Test
     void anOverrideBindingASubclassMakesItsInstanceTheBean() {
         var bright = new BrightBeacon(new Log());
-        try (var overridden = Injector.builder().bind(Beacon.class, bright).build()) {
+        try (var overridden = Injectors.builder().bind(Beacon.class, bright).build()) {
             var other = overridden.getInstance(Engine.class);
 
             assertThat(other.system(Beacon.class, "blink").bean()).isSameAs(bright);

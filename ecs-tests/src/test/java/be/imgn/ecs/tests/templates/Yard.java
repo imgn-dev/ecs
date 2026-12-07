@@ -3,6 +3,7 @@ package be.imgn.ecs.tests.templates;
 import be.imgn.ecs.Commands;
 import be.imgn.ecs.Store;
 import be.imgn.ecs.World;
+import be.imgn.ecs.Writes;
 import be.imgn.ecs.tests.templates.components.Station;
 import be.imgn.ecs.tests.templates.components.Turret;
 import be.imgn.inject.Inject;
@@ -21,11 +22,13 @@ public final class Yard {
     }
 
     @Templating
+    @Writes(Logbook.class)
     void act(World world, Commands commands, Store<Station> stations, Store<Turret> turrets) {
         logbook.runAct(new Act(world, commands, stations, turrets));
     }
 
     @Templating
+    @Writes(Logbook.class)
     void follow(World world, Commands commands, Store<Station> stations, Store<Turret> turrets) {
         logbook.runFollow(new Act(world, commands, stations, turrets));
     }

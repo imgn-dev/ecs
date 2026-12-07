@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
 /// levels, the order the policies apply in as observers see it, recycled indices and self-references.
 class RelationshipPoliciesTest {
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final Kin kin = injector.getInstance(Kin.class);

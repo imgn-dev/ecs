@@ -1,6 +1,7 @@
 package be.imgn.ecs.tests;
 
 import be.imgn.ecs.Read;
+import be.imgn.ecs.Writes;
 import be.imgn.ecs.tests.components.Velocity;
 import be.imgn.inject.Inject;
 
@@ -15,11 +16,13 @@ public final class OrderB {
     }
 
     @Ordered
+    @Writes(Journal.class)
     void zeta(@Read Velocity velocity) {
         journal.add("OrderB#zeta");
     }
 
     @Ordered
+    @Writes(Journal.class)
     void alpha(@Read Velocity velocity) {
         journal.add("OrderB#alpha");
     }

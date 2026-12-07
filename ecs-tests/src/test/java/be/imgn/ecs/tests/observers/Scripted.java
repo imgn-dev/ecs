@@ -10,6 +10,7 @@ import be.imgn.ecs.Read;
 import be.imgn.ecs.Store;
 import be.imgn.ecs.With;
 import be.imgn.ecs.World;
+import be.imgn.ecs.Writes;
 import be.imgn.ecs.tests.components.Trigger;
 import be.imgn.ecs.tests.components.Vitality;
 import be.imgn.inject.Inject;
@@ -55,6 +56,7 @@ public final class Scripted {
     }
 
     @Vigil
+    @Writes(Ledger.class)
     void act(
             World world,
             Commands commands,
@@ -67,11 +69,13 @@ public final class Scripted {
 
     @Vigil
     @Flush
+    @Writes(Ledger.class)
     void barrier() {
         ledger.add("Scripted.barrier");
     }
 
     @Vigil
+    @Writes(Ledger.class)
     void late(
             World world,
             Commands commands,

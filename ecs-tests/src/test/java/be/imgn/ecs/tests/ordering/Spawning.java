@@ -6,6 +6,7 @@ import be.imgn.ecs.Flush;
 import be.imgn.ecs.Read;
 import be.imgn.ecs.Store;
 import be.imgn.ecs.Update;
+import be.imgn.ecs.Writes;
 import be.imgn.ecs.tests.components.Portal;
 import be.imgn.inject.Inject;
 
@@ -23,6 +24,7 @@ public final class Spawning {
     @Update
     @Flush
     @After(Combat.class)
+    @Writes(Recorder.class)
     void spawn(Commands commands, @Read Store<Portal> portals) {
         recorder.add("Spawning.spawn");
     }

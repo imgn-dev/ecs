@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
 /// destroy, value writes firing nothing, batching, and change detection around observers.
 class ObserverEventsTest {
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
     private final Ledger ledger = injector.getInstance(Ledger.class);
@@ -185,7 +185,7 @@ class ObserverEventsTest {
 
     @Test
     void observersAreRegisteredAtEngineBuildOnly() {
-        try (var early = Injector.create()) {
+        try (var early = Injectors.create()) {
             var earlyWorld = early.getInstance(World.class);
             var entity = earlyWorld.create();
             earlyWorld.add(entity, Hostile.class);

@@ -87,6 +87,28 @@
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <executions>
+                    <!-- Every end-to-end suite runs a second time with 3 workers (Milestone 11), except the tests
+                         whose subject is the loop thread itself. -->
+                    <execution>
+                        <id>with-workers</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <systemPropertyVariables>
+                                <ecs.tests.workers>3</ecs.tests.workers>
+                            </systemPropertyVariables>
+                            <excludedGroups>loop-thread</excludedGroups>
+                            <reportNameSuffix>with-workers</reportNameSuffix>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-checkstyle-plugin</artifactId>
                 <configuration>
                     <!-- Replaces the parent's suppressions file; see the file for what it restates. -->

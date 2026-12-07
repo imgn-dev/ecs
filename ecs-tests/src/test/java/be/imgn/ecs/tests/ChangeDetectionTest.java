@@ -62,7 +62,7 @@ class ChangeDetectionTest {
     private static final int NAN = 0x7fc0_0000;
     private static final int OTHER_NAN = 0x7fc0_0001;
 
-    private final Injector injector = Injector.create();
+    private final Injector injector = Injectors.create();
     private final Engine engine = injector.getInstance(Engine.class);
     private final World world = engine.world();
 

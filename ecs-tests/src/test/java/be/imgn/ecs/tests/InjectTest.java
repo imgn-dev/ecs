@@ -105,6 +105,42 @@ import be.imgn.ecs.tests.ordering.$Kindling$$Systems;
 import be.imgn.ecs.tests.ordering.$Lifecycle$$Systems;
 import be.imgn.ecs.tests.ordering.$Spawning$$Systems;
 import be.imgn.ecs.tests.ordering.$Watch$$Systems;
+import be.imgn.ecs.tests.parallel.$Adagio$$Systems;
+import be.imgn.ecs.tests.parallel.$Beat$$Value;
+import be.imgn.ecs.tests.parallel.$Beats$$Systems;
+import be.imgn.ecs.tests.parallel.$Bodies$$Systems;
+import be.imgn.ecs.tests.parallel.$Busywork$$Systems;
+import be.imgn.ecs.tests.parallel.$Coda$$Systems;
+import be.imgn.ecs.tests.parallel.$Earlier$$Systems;
+import be.imgn.ecs.tests.parallel.$Faulting$$Systems;
+import be.imgn.ecs.tests.parallel.$Handoff$$Systems;
+import be.imgn.ecs.tests.parallel.$Later$$Systems;
+import be.imgn.ecs.tests.parallel.$Left$$Systems;
+import be.imgn.ecs.tests.parallel.$Phase$$Value;
+import be.imgn.ecs.tests.parallel.$Placement$$Systems;
+import be.imgn.ecs.tests.parallel.$Pressure$$Value;
+import be.imgn.ecs.tests.parallel.$Primary$$Systems;
+import be.imgn.ecs.tests.parallel.$Right$$Systems;
+import be.imgn.ecs.tests.parallel.$Secondary$$Systems;
+import be.imgn.ecs.tests.parallel.$Sowing$$Systems;
+import be.imgn.ecs.tests.parallel.$Switchboard$$Systems;
+import be.imgn.ecs.tests.parallel.$Vacancy$$Systems;
+import be.imgn.ecs.tests.parallel.$Visits$$Systems;
+import be.imgn.ecs.tests.parallel.$Witness$$Systems;
+import be.imgn.ecs.tests.parallel.components.$Elder$$Component;
+import be.imgn.ecs.tests.parallel.components.$Fuse$$Component;
+import be.imgn.ecs.tests.parallel.components.$Ghost$$Component;
+import be.imgn.ecs.tests.parallel.components.$Glint$$Component;
+import be.imgn.ecs.tests.parallel.components.$Grain$$Component;
+import be.imgn.ecs.tests.parallel.components.$Heat$$Component;
+import be.imgn.ecs.tests.parallel.components.$Marked$$Component;
+import be.imgn.ecs.tests.parallel.components.$Mass$$Component;
+import be.imgn.ecs.tests.parallel.components.$Mote$$Component;
+import be.imgn.ecs.tests.parallel.components.$Shard$$Component;
+import be.imgn.ecs.tests.parallel.components.$Speed$$Component;
+import be.imgn.ecs.tests.parallel.components.$Sprout$$Component;
+import be.imgn.ecs.tests.parallel.components.$Ttl$$Component;
+import be.imgn.ecs.tests.parallel.components.$Voltage$$Component;
 import be.imgn.ecs.tests.relations.$Genealogy$$Systems;
 import be.imgn.ecs.tests.relations.$Kinsfolk$$Systems;
 import be.imgn.ecs.tests.relations.$Rewriter$$Systems;
@@ -153,7 +189,6 @@ import be.imgn.ecs.tests.values.$RenderAlpha$$Value;
 import be.imgn.ecs.tests.values.$Small$$Value;
 import be.imgn.ecs.tests.values.$Sprites$$Systems;
 import be.imgn.ecs.tests.values.$Tiny$$Value;
-import be.imgn.inject.Injector;
 import be.imgn.inject.Key;
 import be.imgn.inject.TypeLiteral;
 import be.imgn.inject.context.Factory;
@@ -226,7 +261,21 @@ class InjectTest {
             $Pin$$Component.class,
             $Shell$$Component.class,
             $Station$$Component.class,
-            $Turret$$Component.class);
+            $Turret$$Component.class,
+            $Elder$$Component.class,
+            $Fuse$$Component.class,
+            $Ghost$$Component.class,
+            $Glint$$Component.class,
+            $Grain$$Component.class,
+            $Heat$$Component.class,
+            $Marked$$Component.class,
+            $Mass$$Component.class,
+            $Mote$$Component.class,
+            $Shard$$Component.class,
+            $Speed$$Component.class,
+            $Sprout$$Component.class,
+            $Ttl$$Component.class,
+            $Voltage$$Component.class);
 
     private static final List<Class<?>> CONTRIBUTIONS = List.of(
             $Caretaker$$Systems.class,
@@ -324,7 +373,26 @@ class InjectTest {
             $Sightings$$Systems.class,
             $Lookout$$Systems.class,
             $Waves$$Systems.class,
-            $Yard$$Systems.class);
+            $Yard$$Systems.class,
+            $Adagio$$Systems.class,
+            $Beats$$Systems.class,
+            $Bodies$$Systems.class,
+            $Busywork$$Systems.class,
+            $Coda$$Systems.class,
+            $Earlier$$Systems.class,
+            $Faulting$$Systems.class,
+            $Handoff$$Systems.class,
+            $Later$$Systems.class,
+            $Left$$Systems.class,
+            $Placement$$Systems.class,
+            $Primary$$Systems.class,
+            $Right$$Systems.class,
+            $Secondary$$Systems.class,
+            $Sowing$$Systems.class,
+            $Switchboard$$Systems.class,
+            $Vacancy$$Systems.class,
+            $Visits$$Systems.class,
+            $Witness$$Systems.class);
 
     private static final List<Class<?>> VALUES = List.of(
             $ActiveCamera$$Value.class,
@@ -340,11 +408,14 @@ class InjectTest {
             $Tiny$$Value.class,
             $Gust$$Value.class,
             $Heat$$Value.class,
-            $ListenerPosition$$Value.class);
+            $ListenerPosition$$Value.class,
+            $Beat$$Value.class,
+            $Phase$$Value.class,
+            $Pressure$$Value.class);
 
     @Test
     void factoriesExistForTheHosts() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             // TargetCleanup has no @Inject constructor: only the contribution's Provider<TargetCleanup> asks for it.
             for (var host : List.of(TargetCleanup.class, Movement.class, OrderA.Nested.class, Spawner.class)) {
                 assertThat(injector.getBeanDefinition(Key.of(host)))
@@ -359,7 +430,7 @@ class InjectTest {
     // component descriptors, contributions and value descriptors exist.
     @Test
     void contributionsReplaceTheDefaultEmptySets() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var descriptors = injector.getInstance(new TypeLiteral<Set<ComponentDescriptor>>() {});
             var contributions = injector.getInstance(new TypeLiteral<Set<SystemContribution>>() {});
             var values = injector.getInstance(new TypeLiteral<Set<ValueDescriptor>>() {});
@@ -374,7 +445,7 @@ class InjectTest {
 
     @Test
     void singletonHostSharedWithApplicationCode() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var spawner = injector.getInstance(Spawner.class);
             var at = engine.world().newValue(Position.class);
@@ -390,7 +461,7 @@ class InjectTest {
 
     @Test
     void worldInjectedIntoAHost() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var spawner = injector.getInstance(Spawner.class);
             var engine = injector.getInstance(Engine.class);
 
@@ -400,7 +471,7 @@ class InjectTest {
 
     @Test
     void providerOfEngineInAHost() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var referee = injector.getInstance(Referee.class);
             var world = engine.world();
@@ -416,7 +487,7 @@ class InjectTest {
 
     @Test
     void anInjectorOverrideReachesTheSystem() {
-        try (var injector = Injector.builder()
+        try (var injector = Injectors.builder()
                 .bind(PhysicsSettings.class, new PhysicsSettings(2))
                 .build()) {
             var engine = injector.getInstance(Engine.class);

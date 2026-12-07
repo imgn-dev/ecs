@@ -8,7 +8,9 @@ import static org.assertj.core.api.Assertions.within;
 import be.imgn.ecs.Aspect;
 import be.imgn.ecs.ChildOf;
 import be.imgn.ecs.Engine;
+import be.imgn.ecs.EngineConfig;
 import be.imgn.ecs.Query;
+import be.imgn.ecs.Render;
 import be.imgn.ecs.Store;
 import be.imgn.ecs.World;
 import be.imgn.ecs.tests.Readings.HealthReading;
@@ -51,6 +53,10 @@ import be.imgn.ecs.tests.kinds.Rhythm;
 import be.imgn.ecs.tests.kinds.Steady;
 import be.imgn.ecs.tests.observers.Cycle;
 import be.imgn.ecs.tests.observers.Embers;
+import be.imgn.ecs.tests.parallel.Busy;
+import be.imgn.ecs.tests.parallel.Busywork;
+import be.imgn.ecs.tests.parallel.components.Grain;
+import be.imgn.ecs.tests.parallel.components.Mote;
 import be.imgn.ecs.tests.relations.Genealogy;
 import be.imgn.ecs.tests.relations.Kindred;
 import be.imgn.ecs.tests.relations.Layout;
@@ -74,10 +80,13 @@ import be.imgn.ecs.tests.values.Tempo;
 import be.imgn.inject.Injector;
 import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
 import java.util.stream.LongStream;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /// Ticks and between-tick churn allocate nothing once warmed up, counted exactly on this thread.
+@Tag("loop-thread")
 class ZeroAllocationTest {
 
     private static final int ENTITIES = 10_000;
@@ -95,6 +104,8 @@ class ZeroAllocationTest {
     private static final int SPRITES = 100;
     private static final int TALLIED = 1_000;
     private static final int OBSERVED = 100;
+    private static final int MOTES = 4_096;
+    private static final long PARKING_NANOS = 2_000_000;
 
     // Runs a step through the warm-up, then returns the bytes this thread allocates over the measured runs.
     private static long allocatedBytes(Runnable step) {
@@ -116,7 +127,7 @@ class ZeroAllocationTest {
 
     @Test
     void ticksAndChurnAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var simulation = engine.systems(Simulation.class);
             var churn = new Churn(engine.world());
@@ -142,7 +153,7 @@ class ZeroAllocationTest {
     // MethodHandles.
     @Test
     void handlesAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var world = engine.world();
             var recharge = engine.systems(Recharge.class);
@@ -184,7 +195,7 @@ class ZeroAllocationTest {
     // ticks, every beacon goes through the typed-store and world adds and removes.
     @Test
     void commandsStoresAndTagsAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var world = engine.world();
             var simulation = engine.systems(Simulation.class);
@@ -213,7 +224,7 @@ class ZeroAllocationTest {
     // world.commands() while it is open.
     @Test
     void aspectsAndQueriesAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var world = engine.world();
             var simulation = engine.systems(Simulation.class);
@@ -242,7 +253,7 @@ class ZeroAllocationTest {
     // systems that fire on every second tick, constraints, and a flush point with nothing to apply.
     @Test
     void phasesIntervalsConstraintsAndFlushPointsAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var world = engine.world();
             for (var i = 0; i < CRATES; i++) {
@@ -271,7 +282,7 @@ class ZeroAllocationTest {
     // and standalone systems, interval ones included; every handle is looked up before the measured window.
     @Test
     void handlesActivationAndOwnTicksAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var log = injector.getInstance(Log.class);
             var relayed = engine.systems(Relayed.class);
@@ -330,7 +341,7 @@ class ZeroAllocationTest {
     /// `world.store` write and a `world.query` pass.
     @Test
     void changeDetectionAllocatesNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var world = engine.world();
             var entities = new long[TALLIED];
@@ -376,7 +387,7 @@ class ZeroAllocationTest {
     /// second pass, and destructions all fire, as do the observed world and store calls between ticks.
     @Test
     void observersAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var world = engine.world();
             var spark = world.newValue(Spark.class);
@@ -413,7 +424,7 @@ class ZeroAllocationTest {
     /// consumers over the sprite entities.
     @Test
     void providedValuesAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var world = engine.world();
             var camera = new Camera(0, 0, SPRITES);
@@ -472,7 +483,7 @@ class ZeroAllocationTest {
     /// events the observers count.
     @Test
     void relationshipsAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var world = engine.world();
             var first = relationNode(world, 1, 0);
@@ -530,7 +541,7 @@ class ZeroAllocationTest {
     /// shell is spawned through `world.spawn`, overwritten in place and destroyed.
     @Test
     void templatesAllocateNothing() {
-        try (var injector = Injector.create()) {
+        try (var injector = Injectors.create()) {
             var engine = injector.getInstance(Engine.class);
             var world = engine.world();
             var foundry = injector.getInstance(Foundry.class);
@@ -553,6 +564,83 @@ class ZeroAllocationTest {
             assertThat(foundry.counts()).containsExactly((runs - 1) * batch, spawned, spawned, ended, ended);
             assertThat(foundry.calibers()).isEqualTo((runs - 1) * (long) (batch * (batch - 1) / 2));
             assertThat(world.entityCount()).isEqualTo(batch + 1);
+        }
+    }
+
+    /// Milestone 11's workload on 3 workers from a recording factory: the parallel `@Busy` with a provided
+    /// tick number, a `@Parallel` system recording a constant churn from rows that move between its chunks,
+    /// a `@Parallel` system using a `Query`, a `@Changed` system, and a `@Flush` whose spawn an observer
+    /// sees; then the sequential `@Render` holding a `@Parallel` system. Every tenth tick follows a 2 ms
+    /// busy-wait, so the workers park and wake. The bytes the loop thread and every worker allocate over the
+    /// measured ticks sum to exactly zero.
+    @Test
+    void workersAllocateNothing() {
+        var factory = new RecordingFactory();
+        var config = EngineConfig.defaults().workers(factory, 3);
+        try (var injector = Injector.builder().bind(EngineConfig.class, config).build()) {
+            var engine = injector.getInstance(Engine.class);
+            var world = engine.world();
+            var mote = world.newValue(Mote.class);
+            var grain = world.newValue(Grain.class);
+            for (var i = 0; i < MOTES; i++) {
+                var entity = world.create();
+                mote.count(i);
+                world.add(entity, mote);
+                world.add(entity, grain);
+            }
+            var busywork = injector.getInstance(Busywork.class);
+            busywork.rows(MOTES);
+            var busy = engine.systems(Busy.class);
+            var render = engine.systems(Render.class);
+            Runnable step = new Runnable() {
+                private int ticks;
+
+                @Override
+                public void run() {
+                    if (++ticks % 10 == 0) {
+                        var end = System.nanoTime() + PARKING_NANOS;
+                        while (System.nanoTime() < end) {
+                            Thread.onSpinWait();
+                        }
+                    }
+                    busy.tick(DELTA);
+                    render.tick(DELTA);
+                }
+            };
+            for (var i = 0; i < WARM_UP; i++) {
+                step.run();
+            }
+            var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+            var participants = new ArrayList<Thread>(factory.threads());
+            participants.add(Thread.currentThread());
+            var before = new long[participants.size()];
+            var after = new long[participants.size()];
+            for (var i = 0; i < before.length; i++) {
+                before[i] = threads.getThreadAllocatedBytes(participants.get(i).threadId());
+            }
+            for (var i = 0; i < MEASURED; i++) {
+                step.run();
+            }
+            for (var i = 0; i < after.length; i++) {
+                after[i] = threads.getThreadAllocatedBytes(participants.get(i).threadId());
+            }
+
+            assertThat(factory.threads()).hasSize(3);
+            var total = 0L;
+            for (var i = 0; i < before.length; i++) {
+                assertThat(after[i] - before[i])
+                        .as("bytes allocated by %s", participants.get(i))
+                        .isZero();
+                total += after[i] - before[i];
+            }
+            assertThat(total).isZero();
+            // Not vacuous: the churn left the population as it was, every glint was seen, the changed system saw the
+            // counted rows, and the measurement read real threads.
+            var runs = WARM_UP + MEASURED;
+            assertThat(world.entityCount()).isEqualTo(MOTES);
+            assertThat(busywork.glints()).isEqualTo(runs);
+            assertThat(busywork.noticed()).isEqualTo(MOTES);
+            assertThat(LongStream.of(before).min().orElse(0)).isPositive();
         }
     }
 

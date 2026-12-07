@@ -24,22 +24,22 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
 /// Runs benchmarks through JMH's API and writes their report as Markdown.
 ///
 /// Usage: `BenchmarkReport <report> <output.md> [JMH options]`. The report is `spike` (the component-model spike,
-/// with `-prof gc`), `milestone-1`, `milestone-2` or `milestone-3` (that milestone's library benchmarks, each later
+/// with `-prof gc`), `milestone-1` to `milestone-4` (that milestone's library benchmarks, each later
 /// milestone's with the earlier ones', without a profiler, rerunning once every cell whose gated ratio misses its
 /// threshold by less than its error). The JMH options refine the run: `-p entities=100000` restricts a parameter, and
 /// benchmark patterns select a subset of the report's benchmarks.
 public final class BenchmarkReport {
 
-    private static final int LATEST_MILESTONE = 3;
+    private static final String PREFIX = "milestone-";
 
     private static final String USAGE =
-            "Usage: BenchmarkReport spike|milestone-1|milestone-2|milestone-3 <output.md> [JMH options]";
+            "Usage: BenchmarkReport spike|milestone-1|milestone-2|milestone-3|milestone-4 <output.md> [JMH options]";
 
     private BenchmarkReport() {}
 
     /// Runs the report named by the first argument.
     ///
-    /// @param args the report (`spike`, `milestone-1`, `milestone-2` or `milestone-3`), the Markdown file to write,
+    /// @param args the report (`spike`, or `milestone-1` to `milestone-4`), the Markdown file to write,
     /// then JMH options
     /// @throws IllegalArgumentException if the arguments do not name a report and a file
     /// @throws CommandLineOptionException if the JMH options are invalid
@@ -47,18 +47,15 @@ public final class BenchmarkReport {
     /// @throws IOException if the file cannot be written
     public static void main(String[] args) throws CommandLineOptionException, RunnerException, IOException {
         if (args.length < 2
-                || !List.of("spike", "milestone-1", "milestone-2", "milestone-3")
+                || !List.of("spike", "milestone-1", "milestone-2", "milestone-3", "milestone-4")
                         .contains(args[0])) {
             throw new IllegalArgumentException(USAGE);
         }
         var output = Path.of(args[1]).toAbsolutePath();
         var jmh = new CommandLineOptions(Arrays.copyOfRange(args, 2, args.length));
-        var report = switch (args[0]) {
-            case "spike" -> spike(jmh);
-            case "milestone-1" -> library(1, LibraryReport.MILESTONE_1, jmh);
-            case "milestone-2" -> library(2, LibraryReport.MILESTONE_2, jmh);
-            default -> library(LATEST_MILESTONE, LibraryReport.MILESTONE_3, jmh);
-        };
+        var report = args[0].equals("spike")
+                ? spike(jmh)
+                : library(Integer.parseInt(args[0].substring(PREFIX.length())), jmh);
         Files.createDirectories(output.getParent());
         Files.writeString(output, report);
     }
@@ -72,7 +69,8 @@ public final class BenchmarkReport {
         return SpikeReport.render(new Runner(options).run(), Machine.current());
     }
 
-    private static String library(int milestone, List<Class<?>> benchmarks, Options jmh) throws RunnerException {
+    private static String library(int milestone, Options jmh) throws RunnerException {
+        var benchmarks = LibraryReport.MILESTONES.get(milestone - 1);
         var options = new OptionsBuilder().parent(jmh);
         if (jmh.getIncludes().isEmpty()) {
             options.include(benchmarks.stream()

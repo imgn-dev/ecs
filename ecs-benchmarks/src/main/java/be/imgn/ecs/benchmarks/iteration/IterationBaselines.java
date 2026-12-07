@@ -11,6 +11,8 @@ import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.inject.Inject;
 import be.imgn.inject.IntoSet;
+import java.util.ArrayList;
+import java.util.List;
 
 /// Contributes the baselines of `IterationBenchmark`, so the engine matches its tables to them as to the generated
 /// systems.
@@ -44,6 +46,19 @@ final class IterationBaselines extends SystemContribution {
                 context.componentId(position),
                 context.componentId(velocity));
         baselines.set(accessor, field, idiomatic);
-        return new GeneratedSystem[] {accessor, field, idiomatic};
+        var phasedAccessor = PhasedAccessorBaselines.create(
+                new PhasedAccessorHost(), context.componentId(position), context.componentId(velocity));
+        var phasedField = PhasedFieldBaselines.create(
+                new PhasedFieldHost(), context.componentId(positionFields), context.componentId(velocityFields));
+        var phasedIdiomatic = new PhasedIdiomaticBaseline(
+                baseline(PhasedIdiomaticBaseline.class.getName(), "run", position, velocity),
+                context.componentId(position),
+                context.componentId(velocity));
+        baselines.setPhased(phasedAccessor, phasedField, phasedIdiomatic);
+        var all = new ArrayList<GeneratedSystem>(List.of(accessor, field, idiomatic));
+        all.addAll(List.of(phasedAccessor));
+        all.addAll(List.of(phasedField));
+        all.add(phasedIdiomatic);
+        return all.toArray(GeneratedSystem[]::new);
     }
 }

@@ -12,8 +12,12 @@ import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
 import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.EmptyCommandsBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
+import be.imgn.ecs.benchmarks.interval.IntervalSystemBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
+import be.imgn.ecs.benchmarks.noentity.NoEntitySystemBenchmark;
 import be.imgn.ecs.benchmarks.optional.OptionalComponentBenchmark;
+import be.imgn.ecs.benchmarks.order.OrderBenchmark;
+import be.imgn.ecs.benchmarks.phased.PhasedGroupBenchmark;
 import be.imgn.ecs.benchmarks.query.QueryBenchmark;
 import be.imgn.ecs.benchmarks.querylookup.QueryLookupBenchmark;
 import be.imgn.ecs.benchmarks.spike.ComponentModelSpike;
@@ -41,6 +45,10 @@ class JmhSmokeTest {
     static Stream<Class<?>> benchmarks() {
         return Stream.of(
                 IterationBenchmark.class,
+                NoEntitySystemBenchmark.class,
+                IntervalSystemBenchmark.class,
+                PhasedGroupBenchmark.class,
+                OrderBenchmark.class,
                 FragmentationBenchmark.class,
                 FieldKindsBenchmark.class,
                 EntityIdBenchmark.class,

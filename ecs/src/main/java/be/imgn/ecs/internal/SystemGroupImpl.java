@@ -26,6 +26,9 @@ final class SystemGroupImpl implements SystemGroup {
     private final @Nullable CommandBuffer[] buffers;
     private final int[] flushes;
     private final boolean[] active;
+    // Whether a system of the group has a buffer. Without one, a tick runs the systems and then a flush over no buffer:
+    // the same flush (the counter's advance, the observers' passes), without walking a buffer array of nulls.
+    private final boolean buffered;
     // The positions of each host's systems, by host binary name, in every phase of the group.
     private final Map<String, int[]> hosts = new HashMap<>();
     // With workers, how the group ticks when it runs in parallel or holds @Parallel systems; else null, and the loop
@@ -42,6 +45,11 @@ final class SystemGroupImpl implements SystemGroup {
         this.flushes = flushes;
         active = new boolean[systems.length];
         Arrays.fill(active, true);
+        var buffered = false;
+        for (var buffer : buffers) {
+            buffered |= buffer != null;
+        }
+        this.buffered = buffered;
         var positions = new HashMap<String, List<Integer>>();
         for (var i = 0; i < systems.length; i++) {
             positions
@@ -69,33 +77,17 @@ final class SystemGroupImpl implements SystemGroup {
             // or two system classes), inside a top-tested loop it leaves the cursor's per-row field stores in the
             // row loop instead of sinking them after it, which costs a third of the loop's speed.
             var systems = this.systems;
-            if (systems.length != 0) {
-                var buffers = this.buffers;
-                var flushes = this.flushes;
+            if (systems.length != 0 && !buffered) {
                 var active = this.active;
-                var unapplied = 0;
-                var nextFlush = 0;
-                var flushAt = flushes.length == 0 ? -1 : flushes[0];
                 var i = 0;
                 do {
-                    // Read once per system per tick: a flush may apply a deactivation of a later system.
                     if (active[i]) {
-                        var buffer = buffers[i];
-                        if (buffer != null) {
-                            buffer.recording(true);
-                        }
                         systems[i].run(delta);
-                        if (buffer != null) {
-                            buffer.recording(false);
-                        }
-                    }
-                    if (i == flushAt) {
-                        flusher.flush(buffers, unapplied, i + 1);
-                        unapplied = i + 1;
-                        flushAt = ++nextFlush < flushes.length ? flushes[nextFlush] : -1;
                     }
                 } while (++i < systems.length);
-                flusher.flush(buffers, unapplied, systems.length);
+                flusher.flush(buffers, 0, 0);
+            } else if (systems.length != 0) {
+                runBuffered(systems, delta);
             }
             completed = true;
         } finally {
@@ -228,6 +220,37 @@ final class SystemGroupImpl implements SystemGroup {
     /// Returns the number of systems in the group.
     int size() {
         return systems.length;
+    }
+
+    // Runs the active systems, each buffer recording during its system's run, and applies the buffers at each flush
+    // point and at the end of the tick.
+    private void runBuffered(GeneratedSystem[] systems, float delta) {
+        var buffers = this.buffers;
+        var flushes = this.flushes;
+        var active = this.active;
+        var unapplied = 0;
+        var nextFlush = 0;
+        var flushAt = flushes.length == 0 ? -1 : flushes[0];
+        var i = 0;
+        do {
+            // Read once per system per tick: a flush may apply a deactivation of a later system.
+            if (active[i]) {
+                var buffer = buffers[i];
+                if (buffer != null) {
+                    buffer.recording(true);
+                }
+                systems[i].run(delta);
+                if (buffer != null) {
+                    buffer.recording(false);
+                }
+            }
+            if (i == flushAt) {
+                flusher.flush(buffers, unapplied, i + 1);
+                unapplied = i + 1;
+                flushAt = ++nextFlush < flushes.length ? flushes[nextFlush] : -1;
+            }
+        } while (++i < systems.length);
+        flusher.flush(buffers, unapplied, systems.length);
     }
 
     /// Returns the group's systems, in their defined order; for tests.

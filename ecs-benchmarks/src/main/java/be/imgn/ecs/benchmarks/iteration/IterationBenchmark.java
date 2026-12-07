@@ -24,8 +24,11 @@ import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Warmup;
 
 /// W1's `move` over one table per shape (milestone 1, `IterationBenchmark`): one tick of the generated system of
-/// each shape, of the hand-written loop of the same shape, and of the idiomatic loop. Gates: `accessor` /
-/// `accessorBaseline` and `field` / `fieldBaseline` ≥ 0.90 at 10k entities, ≥ 0.95 at 100k and 1M.
+/// each shape, of the hand-written loop of the same shape, and of the idiomatic loop. With `phased` (milestone 4),
+/// `move` is in the main phase of a group, after a `drag` in the phase before it and before a `bound` in the phase
+/// after it, with two constraints: the group is ticked, and every baseline runs the same three loops in the same
+/// order. Gates, for both values of `phased`: `accessor` / `accessorBaseline` and `field` / `fieldBaseline` ≥ 0.90 at
+/// 10k entities, ≥ 0.95 at 100k and 1M.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)
@@ -38,6 +41,9 @@ public class IterationBenchmark {
 
     @Param({"10000", "100000", "1000000"})
     private int entities;
+
+    @Param({"false", "true"})
+    private boolean phased;
 
     private @Nullable Injector injector;
     private SystemGroup accessor = Harness.NO_GROUP;
@@ -52,10 +58,10 @@ public class IterationBenchmark {
     /// Builds the engine, then the entities of both shapes, each shape in its own table.
     @Setup
     public void setUp() {
-        setUp(entities);
+        setUp(entities, phased);
     }
 
-    void setUp(int entities) {
+    void setUp(int entities, boolean phased) {
         var injector = Injector.create();
         this.injector = injector;
         var engine = injector.getInstance(Engine.class);
@@ -64,12 +70,12 @@ public class IterationBenchmark {
             movers.accessor(i);
             movers.field(i);
         }
-        accessor = engine.systems(IterationAccessor.class);
-        field = engine.systems(IterationField.class);
+        accessor = engine.systems(phased ? AccessorUpdate.class : IterationAccessor.class);
+        field = engine.systems(phased ? FieldUpdate.class : IterationField.class);
         var baselines = injector.getInstance(Baselines.class);
-        accessorBaseline = baselines.accessor();
-        fieldBaseline = baselines.field();
-        idiomaticBaseline = baselines.idiomatic();
+        accessorBaseline = baselines.accessor(phased);
+        fieldBaseline = baselines.field(phased);
+        idiomaticBaseline = baselines.idiomatic(phased);
     }
 
     /// Closes the injector.
@@ -81,31 +87,31 @@ public class IterationBenchmark {
         }
     }
 
-    /// One tick of the generated accessor-shape system.
+    /// One tick of the generated accessor-shape system, or of the phased group.
     @Benchmark
     public void accessor() {
         accessor.tick(DELTA);
     }
 
-    /// One run of the hand-written accessor-shape loop.
+    /// One run of the hand-written accessor-shape loop, or of the phased group's three.
     @Benchmark
     public void accessorBaseline() {
         accessorBaseline.run(DELTA);
     }
 
-    /// One tick of the generated field-shape system.
+    /// One tick of the generated field-shape system, or of the phased group.
     @Benchmark
     public void field() {
         field.tick(DELTA);
     }
 
-    /// One run of the hand-written field-shape loop.
+    /// One run of the hand-written field-shape loop, or of the phased group's three.
     @Benchmark
     public void fieldBaseline() {
         fieldBaseline.run(DELTA);
     }
 
-    /// One run of the idiomatic loop over the accessor shape's columns.
+    /// One run of the idiomatic loop over the accessor shape's columns, or of the phased group's three.
     @Benchmark
     public void idiomaticBaseline() {
         idiomaticBaseline.run(DELTA);

@@ -5,12 +5,16 @@ import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
 
-/// The baselines of `IterationBenchmark`, handed over by [IterationBaselines] when the engine is built.
+/// The baselines of `IterationBenchmark`, handed over by [IterationBaselines] when the engine is built: `move`'s
+/// loops alone, and the phased group's three loops of each, run in order by a [Sequence].
 @Singleton
 final class Baselines {
     private GeneratedSystem accessor = Harness.NO_SYSTEM;
     private GeneratedSystem field = Harness.NO_SYSTEM;
     private GeneratedSystem idiomatic = Harness.NO_SYSTEM;
+    private GeneratedSystem phasedAccessor = Harness.NO_SYSTEM;
+    private GeneratedSystem phasedField = Harness.NO_SYSTEM;
+    private GeneratedSystem phasedIdiomatic = Harness.NO_SYSTEM;
 
     @Inject
     Baselines() {}
@@ -21,15 +25,21 @@ final class Baselines {
         this.idiomatic = idiomatic;
     }
 
-    GeneratedSystem accessor() {
-        return accessor;
+    void setPhased(GeneratedSystem[] accessor, GeneratedSystem[] field, GeneratedSystem idiomatic) {
+        phasedAccessor = new Sequence(accessor);
+        phasedField = new Sequence(field);
+        phasedIdiomatic = idiomatic;
     }
 
-    GeneratedSystem field() {
-        return field;
+    GeneratedSystem accessor(boolean phased) {
+        return phased ? phasedAccessor : accessor;
     }
 
-    GeneratedSystem idiomatic() {
-        return idiomatic;
+    GeneratedSystem field(boolean phased) {
+        return phased ? phasedField : field;
+    }
+
+    GeneratedSystem idiomatic(boolean phased) {
+        return phased ? phasedIdiomatic : idiomatic;
     }
 }

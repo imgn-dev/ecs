@@ -11,8 +11,12 @@ import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
 import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.EmptyCommandsBenchmark;
 import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
+import be.imgn.ecs.benchmarks.interval.IntervalSystemBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
+import be.imgn.ecs.benchmarks.noentity.NoEntitySystemBenchmark;
 import be.imgn.ecs.benchmarks.optional.OptionalComponentBenchmark;
+import be.imgn.ecs.benchmarks.order.OrderBenchmark;
+import be.imgn.ecs.benchmarks.phased.PhasedGroupBenchmark;
 import be.imgn.ecs.benchmarks.query.QueryBenchmark;
 import be.imgn.ecs.benchmarks.querylookup.QueryLookupBenchmark;
 import be.imgn.ecs.benchmarks.report.LibraryReport.Outcome;
@@ -191,6 +195,50 @@ class LibraryReportTest {
                 .doesNotContain("QueryBenchmark PAIRS, field / fieldBaseline is below")
                 .contains("| 1,000 | accessor / accessorBaseline | 0.4500 ± 0.0064 | **yes** |")
                 .contains("| 1,000 | field / fieldBaseline | 0.6000 ± 0.0085 | no |");
+    }
+
+    @Test
+    void milestoneFourGatesItsBenchmarks() {
+        var noEntity = new Cell(NoEntitySystemBenchmark.class.getName(), "", 0);
+        var interval = new Cell(IntervalSystemBenchmark.class.getName(), "", 10_000);
+        var phased = new Cell(PhasedGroupBenchmark.class.getName(), "", 100_000);
+        var phasedIteration = new Cell(IterationBenchmark.class.getName(), "true", 10_000);
+        var order = new Cell(OrderBenchmark.class.getName(), "", 10_000);
+        var smallOrder = new Cell(OrderBenchmark.class.getName(), "", 1_000);
+
+        assertThat(LibraryReport.threshold(noEntity)).isEqualTo(0.90);
+        assertThat(LibraryReport.threshold(interval)).isEqualTo(0.95);
+        assertThat(LibraryReport.threshold(phased)).isEqualTo(0.95);
+        assertThat(LibraryReport.threshold(phasedIteration)).isEqualTo(0.90);
+        assertThat(LibraryReport.gated(phased)).extracting(Object::toString).containsExactly("library / shapeBaseline");
+        assertThat(LibraryReport.gated(order)).isEmpty();
+        assertThat(phasedIteration.workloadParameters(Set.of("entities", "phased")))
+                .isEqualTo(Map.of("phased", "true"));
+
+        var first = Map.of(
+                noEntity,
+                Map.of(
+                        "accessor", measurement(1.0e7),
+                        "accessorBaseline", measurement(1.0e7),
+                        "idiomaticBaseline", measurement(2.0e7)),
+                phased,
+                Map.of(
+                        "library", measurement(96),
+                        "shapeBaseline", measurement(100),
+                        "idiomaticBaseline", measurement(120)),
+                order,
+                Map.of("order", measurement(4.5)),
+                smallOrder,
+                Map.of("order", measurement(0.5)));
+
+        assertThat(LibraryReport.render(4, first, Map.of(), AARCH64))
+                .startsWith("# Milestone 4: library benchmarks")
+                .contains("- Gated ratios met: 2 of 2.")
+                .contains("- OrderBenchmark at 10,000 systems: 4.500 ms, met (gate: under 10 ms).")
+                .contains("| 1.56 | 1.56 | 0.78 |")
+                .contains("| 100,000 | 96.0 ± 1.0 | 100.0 ± 1.0 | 120.0 ± 1.2 | 0.8000 ± 0.0113 |")
+                .contains("| 10,000 | 4.500 ± 0.045 | met |")
+                .contains("| 1,000 | 0.500 ± 0.005 | – |");
     }
 
     @Test

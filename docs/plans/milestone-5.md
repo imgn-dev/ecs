@@ -24,6 +24,27 @@ off `ecs-design`, each a worktree under `.claude/worktrees/`, squashed and merge
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-5-plan-check.md) found no blocker; these points override the steps below:
+
+- The engine-build checks (in `Schedule` or wherever Milestone 4 put them) see every `SystemInfo`, standalone ones
+  included: a host is present when any of its systems is, and a precise target that is standalone fails with the
+  standalone message naming both systems. Only the graph's nodes exclude standalone systems; the phase and descriptor
+  checks and the known-group-key rule skip a `null` group.
+- Until step 2 generates `super(info, host)`, `GeneratedSystem`'s host is `@Nullable` and engine build accepts a null
+  bean for systems built through the old constructor; step 2 makes it non-null when it removes that constructor.
+- A system's own tick goes through a shared helper taking (system, buffer), with the active flag checked outside it
+  and a failure discarding only that system's buffer; the group loop Milestone 4 tuned stays as it is, and the reruns
+  of its benchmarks gate any change.
+- Step 2 lists every `HostStep` place that must treat `@Standalone` as a system: host discovery, `systemMethods`,
+  `checkAspectAnnotations`, and `SystemChecker`'s misplaced-parameter checks (`@Delta`, `@EntityId`), each with a
+  compile-error or generation test on a standalone system.
+- An activation operation's operand is unused (0); its slot indexes the `switches` side array, whose entries are
+  cleared when the buffer is cleared, so it holds no system past its tick. The run-boundary unit test sets the
+  following add's entity handle equal to the field that carries the activation's index.
+- `SystemInfo` rejects `flush = true` with a `null` group (`IllegalArgumentException`).
+
 ## Contract between generated code and the runtime
 
 Steps 1 and 2 run in parallel, so they share these signatures exactly. Everything else is the owning step's choice.

@@ -14,6 +14,8 @@
   - every problem is reported at once and fails the build, so every build checks the guide.
 
   If gaia ships a shared generator by the time this milestone is planned, `ecs-docs` uses it instead of its own.
+  Checked when this milestone was planned (2026-12-08): gaia ships none; gaia, inject, json and toml each hold a
+  copy, so `ecs-docs` has its own, keeping the same contract.
 - **The pages**, one per topic, in this order:
   1. `index.md`: what ecs is, the setup (the dependency and both processors on the processor path), and a quick start
      from one component to a ticked group.
@@ -50,6 +52,26 @@
   compiled through both processors and run as tests. A block showing code that does not compile is marked
   `java invalid` and followed by the processor's message, which a test checks against the processor's output.
 
+### What the pages document, as Milestones 1–13 built it
+
+The pages use the API as it ships, not the milestone sketches; each milestone's "As built" subsection lists where the
+two differ. In particular:
+
+- **Setup** (`index.md`): `be.imgn.ecs:ecs` as a dependency, `be.imgn.ecs:ecs-processor` and
+  `be.imgn.inject:inject-processor` on the compiler's `annotationProcessorPaths`; a module that exports a package
+  holding hosts or components declares `requires transitive be.imgn.ecs`
+  ([processor-on-ecs](../decisions/processor-on-ecs.md)).
+- **Components:** `@Component(serialized = …)`, `world.newValue(Class)`; a serialized component's members are
+  primitives, `String`, enums or `@EntityRef long`, other types `transient` or the component `serialized = false`.
+- **Engine setup:** `EngineConfig.defaults()` with `cursorPoolDepth`, `workers(factory[, count])`,
+  `parallel(group, boolean)`, `hostFilter`, `groupFilter` and `requireGroups`.
+- **Templates:** `world.template()` returning a `Template.Builder`, `Template.derive()`, `world.spawn` and
+  `commands.spawn`.
+- **Snapshots:** `world.writeSnapshot`, `readSnapshot`, `writeTemplate`, `readTemplate`, `SnapshotFormatException`;
+  the format keeps relationship walk order.
+- **Relationships:** `@Relation(onTargetDestroyed = …)`, `ChildOf`, `RelationStore` and `world.relationStore`.
+- **Parallelism:** `@Parallel`, `@Reads`, `@Writes`, `Engine.close()`.
+
 ## Non-goals
 
 - Reference documentation: the Javadoc stays the reference, and the guide links to it rather than repeating it.
@@ -61,7 +83,8 @@
 
 - **`ecs-docs`** (`ecs/ecs-docs/`, no JPMS module, not published): the pages in `src/main/markdown`, the theme in
   `src/main/theme`, the generator in `src/main/java` (unless gaia's is used), and in `src/test/java` the generator's
-  tests and the example sources with their tests.
+  tests and the example sources with their tests. It depends on `ecs` and `ecs-testing` (the examples use both), with
+  `ecs-processor` and `inject-processor` on its processor path, as `ecs-tests` has them.
 - **`ecs`**: the package documentation of `be.imgn.ecs` and the annotations above link to the guide.
 
 ## Usage examples
@@ -94,8 +117,8 @@ public class Movement {
 ## Dependencies
 
 - Milestones 1 to 13: the guide documents the whole feature set.
-- CommonMark for Java and its tables extension, at their latest release when the milestone is planned (checked with
-  the Versions plugin), unless gaia's shared generator is used.
+- CommonMark for Java and its tables extension, at their latest release (checked with the Versions plugin when the
+  module is written; the sibling guides use 0.33.0). gaia ships no shared generator.
 
 ## Prerequisites from gaia and inject
 
@@ -109,7 +132,9 @@ prerequisite.
 - The examples: each page's example sources compile through `ecs-processor` and `inject-processor` with the parent's
   flags, warning-free, and run as tests.
 - Every `java` block of every page occurs verbatim in the test sources, leading indentation aside.
-- Every `java invalid` block fails to compile with the message that follows it.
+- Every `java invalid` block fails to compile with the message that follows it: the block is followed by a `text`
+  block holding the processor's message, which a test finds among the errors of compiling the source the block comes
+  from.
 
 ## Acceptance criteria
 

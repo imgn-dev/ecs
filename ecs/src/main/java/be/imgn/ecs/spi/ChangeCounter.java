@@ -18,6 +18,13 @@ abstract class ChangeCounter extends SystemPadding {
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
+        // A call through a var handle is linked the first time it runs, which allocates on the thread running it; the
+        // atomic advance first runs in a tick, so it is linked here.
+        var scratch = new ChangeCounter() {};
+        scratch.atomic(true);
+        if (scratch.advance() != 1) {
+            throw new ExceptionInInitializerError("The counter cannot be advanced");
+        }
     }
 
     private int value;

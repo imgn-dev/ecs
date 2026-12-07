@@ -16,6 +16,14 @@ abstract class IntCell extends LeftPadding {
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
+        // A call through a var handle is linked the first time it runs, which allocates on the thread running it. Some
+        // of these accesses run only on rare paths of a tick, so each one is linked here, when the engine is built.
+        var scratch = new IntCell(0) {};
+        scratch.set(scratch.get());
+        var before = scratch.getAndIncrement();
+        if (scratch.incrementAndGet() != scratch.decrementAndGet() + 1 || !scratch.compareAndSet(before + 1, 0)) {
+            throw new ExceptionInInitializerError("The cell cannot be accessed");
+        }
     }
 
     private int value;

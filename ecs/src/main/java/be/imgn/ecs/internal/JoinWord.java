@@ -27,6 +27,18 @@ abstract class JoinWord extends LeftPadding {
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
+        // A call through a var handle is linked the first time it runs, which allocates on the thread running it. Some
+        // of these accesses run only on rare paths of a tick, so each one is linked here, when the engine is built.
+        var scratch = new JoinWord() {};
+        scratch.open(1);
+        if (!scratch.join(scratch.word())) {
+            throw new ExceptionInInitializerError("The join word cannot be accessed");
+        }
+        scratch.leave();
+        scratch.failed(true);
+        if (!scratch.close(scratch.word()) || !scratch.failed()) {
+            throw new ExceptionInInitializerError("The join word cannot be accessed");
+        }
     }
 
     private long word;

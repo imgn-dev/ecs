@@ -42,6 +42,11 @@ sequential path every engine without workers takes.
   measure what the padding gains. A JOL test checks the layout with default and compact object headers.
 - **Unpark counting.** The scheduler counts unparks for the tests of the wake rule; the count is written only when a
   participant is actually woken, next to an `unpark` that costs far more, and never on a path that wakes nobody.
+- **Var-handle calls are linked when the engine is built.** A call through a var handle is linked the first time it
+  runs, and linking allocates on the thread that runs it. The parked slots, the join word, the padded int cells and
+  the atomic change counter each go through one small method per access mode, and each class runs every one of them
+  once in its static initializer, so a rare path of a tick (a park, a rejoin, an abandoned chunk) never links a call
+  on a worker. Otherwise such a first run reads as hundreds of bytes on a worker in the zero-allocation tests.
 - **Measuring host.** The build runs in a Linux VM where `nproc` is 10 and no core types are visible: C = 10, and the
   gated participant counts are 1, 2, 4 and 8 (the milestone reads C on the host).
 

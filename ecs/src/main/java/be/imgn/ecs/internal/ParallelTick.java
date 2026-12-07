@@ -52,6 +52,17 @@ final class ParallelTick {
     // The pause between two checks of a closing tick once spinning is over: a worker still finishes a chunk.
     private static final long CLOSE_PAUSE_NANOS = 10_000L;
 
+    static {
+        // A call through a var handle is linked the first time it runs, which allocates on the thread running it. Some
+        // of the slot accesses run only on rare paths of a tick, so each access mode is linked here, once, when the
+        // engine is built.
+        var scratch = new long[1];
+        setSlot(scratch, 0, BETWEEN_TICKS);
+        if (getSlot(scratch, 0) != BETWEEN_TICKS || !casSlot(scratch, 0, BETWEEN_TICKS, 0L)) {
+            throw new ExceptionInInitializerError("The parked slots cannot be accessed");
+        }
+    }
+
     private final int participants;
     private final Thread[] threads;
     private final long[] parked;
@@ -198,12 +209,12 @@ final class ParallelTick {
                 Thread.onSpinWait();
                 continue;
             }
-            SLOTS.setVolatile(parked, slot(participant), BETWEEN_TICKS);
+            setSlot(parked, slot(participant), BETWEEN_TICKS);
             word = join.word();
             if (!stopping && !(JoinWord.epoch(word) != seen && JoinWord.isOpen(word))) {
                 park(participant, BETWEEN_TICKS);
             } else {
-                SLOTS.compareAndSet(parked, slot(participant), BETWEEN_TICKS, 0L);
+                casSlot(parked, slot(participant), BETWEEN_TICKS, 0L);
             }
             spun = 0;
         }
@@ -237,11 +248,11 @@ final class ParallelTick {
                 continue;
             }
             var mark = (long) epoch;
-            SLOTS.setVolatile(parked, slot(0), mark);
+            setSlot(parked, slot(0), mark);
             if (!join.failed() && !claimable() && !queued() && remaining.get() != 0) {
                 LockSupport.park(this);
             }
-            SLOTS.compareAndSet(parked, slot(0), mark, 0L);
+            casSlot(parked, slot(0), mark, 0L);
             spun = 0;
         }
     }
@@ -269,9 +280,9 @@ final class ParallelTick {
                 continue;
             }
             var mark = (long) current;
-            SLOTS.setVolatile(parked, slot(participant), mark);
+            setSlot(parked, slot(participant), mark);
             if (join.failed() || claimable() || queued() || remaining.get() == 0) {
-                SLOTS.compareAndSet(parked, slot(participant), mark, 0L);
+                casSlot(parked, slot(participant), mark, 0L);
                 spun = 0;
                 continue;
             }
@@ -284,10 +295,10 @@ final class ParallelTick {
     // parks: only stop() stops it.
     private void park(int participant, long mark) {
         Thread.interrupted();
-        if ((long) SLOTS.getVolatile(parked, slot(participant)) == mark && !stopping) {
+        if (getSlot(parked, slot(participant)) == mark && !stopping) {
             LockSupport.park(this);
         }
-        SLOTS.compareAndSet(parked, slot(participant), mark, 0L);
+        casSlot(parked, slot(participant), mark, 0L);
     }
 
     // Wakes up to count parked participants other than the caller, scanning their slots in participant order; a
@@ -299,8 +310,8 @@ final class ParallelTick {
                 continue;
             }
             var index = slot(participant);
-            var mark = (long) SLOTS.getVolatile(parked, index);
-            if (mark != 0L && SLOTS.compareAndSet(parked, index, mark, 0L)) {
+            var mark = getSlot(parked, index);
+            if (mark != 0L && casSlot(parked, index, mark, 0L)) {
                 unparks.incrementAndGet();
                 LockSupport.unpark(threads[participant]);
                 woken++;
@@ -311,7 +322,7 @@ final class ParallelTick {
     // Wakes the thread that ticks if it parked in this tick.
     private void wakeTicking() {
         var mark = (long) epoch;
-        if ((long) SLOTS.getVolatile(parked, slot(0)) == mark && SLOTS.compareAndSet(parked, slot(0), mark, 0L)) {
+        if (getSlot(parked, slot(0)) == mark && casSlot(parked, slot(0), mark, 0L)) {
             unparks.incrementAndGet();
             LockSupport.unpark(threads[0]);
         }
@@ -503,6 +514,18 @@ final class ParallelTick {
             throw new IllegalStateException("No tick runs");
         }
         return graph;
+    }
+
+    private static long getSlot(long[] slots, int index) {
+        return (long) SLOTS.getVolatile(slots, index);
+    }
+
+    private static void setSlot(long[] slots, int index, long mark) {
+        SLOTS.setVolatile(slots, index, mark);
+    }
+
+    private static boolean casSlot(long[] slots, int index, long expected, long mark) {
+        return SLOTS.compareAndSet(slots, index, expected, mark);
     }
 
     private static int slot(int participant) {

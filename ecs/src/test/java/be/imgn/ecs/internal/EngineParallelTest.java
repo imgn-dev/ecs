@@ -261,7 +261,7 @@ class EngineParallelTest {
     }
 
     @Test
-    void afterWarmUpATickAllocatesNothingOnAnyParticipantUnderShiftingChurn() throws ReflectiveOperationException {
+    void afterWarmUpATickAllocatesNothingOnAnyParticipantUnderShiftingChurn() {
         var engine = parallelEngine(3, UPDATE);
         populate(20_000);
         var ticks = new AtomicInteger();
@@ -295,8 +295,7 @@ class EngineParallelTest {
         }
     }
 
-    private static long[] allocated(ThreadClocks clocks, List<Thread> threads, Runnable work)
-            throws ReflectiveOperationException {
+    private static long[] allocated(ThreadClocks clocks, List<Thread> threads, Runnable work) {
         var before = new long[threads.size()];
         for (var i = 0; i < before.length; i++) {
             before[i] = clocks.allocated(threads.get(i));

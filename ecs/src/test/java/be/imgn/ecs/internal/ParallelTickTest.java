@@ -118,7 +118,7 @@ class ParallelTickTest {
     }
 
     @Test
-    void anInterruptedWorkerStillParks() throws InterruptedException, ReflectiveOperationException {
+    void anInterruptedWorkerStillParks() throws InterruptedException {
         var tick = new ParallelTick(2);
         var workers = Workers.start(tick, Thread.ofPlatform().daemon().factory(), worker -> {});
         started.add(workers);

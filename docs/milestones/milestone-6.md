@@ -1,16 +1,5 @@
 # Milestone 6: Provided values
 
-## Affected by component-shapes
-
-[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
-revised before its own plan. Line numbers refer to this file.
-
-- Line 191: `public final class Previous`: a final component is now a compile error; non-final class or accessor
-  interface.
-- Lines 340, 345: `flyweightBaseline` and "the hand-written flyweight loop" become one baseline per component
-  shape (accessors, fields); the final subclasses at 352 are system dispatch, unaffected.
-- Line 357: `gc.alloc.rate.norm` < 0.01 B/op is replaced by exact per-thread allocation counts over N ticks.
-
 ## Scope
 
 All of vision §7.19 and [provided-values](../decisions/provided-values.md):
@@ -83,8 +72,9 @@ out a typed slot.
   a non-component parameter now accepts it on a reference value parameter, and still rejects it on a primitive one.
 - `ecs`: `@ValueAnnotation`; `be.imgn.ecs.spi`: `ValueDescriptor`, `ValueUse`, the slot classes, `SystemContribution`
   and `EngineContext` extended; `Engine` gains a `Set<ValueDescriptor>` dependency, with a `@Provides @Default` empty
-  provider beside Milestone 1's; engine build: descriptor merge, the missing-descriptor, type, provider and consumer
-  checks before the factories, provider edges in each group's order.
+  provider beside Milestone 1's, whose factory joins the `provides` list of `module-info.java`; engine build:
+  descriptor merge, the missing-descriptor, type, provider and consumer checks before the factories, provider edges in
+  each group's order (Milestone 4's `Schedule`).
 - `ecs-tests`: end-to-end and cross-compilation tests below; `ecs-benchmarks`: the benchmarks below.
 - `ecs-testing`: unchanged.
 
@@ -121,7 +111,7 @@ public abstract class SystemContribution {
 }
 
 public interface EngineContext {
-    // the methods of Milestones 1 to 3, plus:
+    // the methods of Milestones 1 to 5, plus:
     ValueDescriptor value(String binaryName);   // the descriptor of a value annotation; engine build only
 }
 
@@ -188,7 +178,7 @@ public final class Interpolation {
     }
 }
 
-@Component public final class Previous { public float x, y; }   // the position before the last update tick
+@Component public class Previous { public float x, y; }   // the position before the last update tick
 
 public final class Sprites {
     @Render                                   // after the provider: @PreRender comes first, and provider edges too
@@ -337,24 +327,31 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `library` / `flyweightBaseline`;
-`library` / `idiomaticBaseline` reported:
+Harness rules and method names of Milestone 1 (vision §8.5): a single-shape benchmark has `accessor` /
+`accessorBaseline` and `field` / `fieldBaseline`, its threshold applies to each shape, and `accessor` / `field` is
+reported; both report the ratios to `idiomaticBaseline`. A benchmark whose systems touch no component has no shape:
+it uses the accessor names alone.
 
-- `ProvidedValueBenchmark`: the vision's `Interpolation`/`Sprites` pair, a `@PreRender` float provider and a `@Render`
-  per-entity consumer (`Sprite`, `@Read Position`, `@Read Previous`) over 10k, 100k and 1M entities. Baseline: once
-  per op, the provider computation storing its result into a final holder, then the hand-written flyweight loop
-  reading the float from that holder once per run. Gate: Milestone 1's thresholds,
-  ≥ 0.90 / 0.95 / 0.95. The value's marginal cost is reported as the ratio to a `hostField` method of the same class:
-  the same engine tick, the provider storing a constant into a field of a shared injected holder that the consumer
-  reads.
-- `ObjectValueBenchmark`: the `Culling` consumer with a non-`@Nullable` `Camera` value over 100k entities (the null
-  check once per run), and with a `@Nullable` one. Baseline as above with an object holder. Gate: ≥ 0.95; the ratio to
-  `hostField` reported likewise.
-- `ProviderDispatchBenchmark`: 16 providers of different kinds and 16 no-entity consumers in one group, one tick per
-  op. Baseline: the same calls hand-written through an array of final subclasses with the same holders. Gate: ≥ 0.90.
+- **`ProvidedValueBenchmark`** (single-shape, both shapes): the vision's `Interpolation`/`Sprites` pair, a
+  `@PreRender` float provider and a `@Render` per-entity consumer (`Sprite`, `@Read Position`, `@Read Previous`, in
+  the benchmark's shape) over 10k, 100k and 1M entities. `accessorBaseline` and `fieldBaseline`: once per op, the
+  provider computation storing its result into a final holder, then the hand-written loop of that shape reading the
+  float from that holder once per run; `idiomaticBaseline`: the same around the direct-index loop. Thresholds:
+  Milestone 1's, ≥ 0.90 / 0.95 / 0.95. The value's marginal cost is reported as the ratio of `accessor` to
+  `accessorHostField` and of `field` to `fieldHostField`: the same engine tick, the provider storing a constant into
+  a field of a shared injected holder that the consumer reads.
+- **`ObjectValueBenchmark`** (single-shape, both shapes): the `Culling` consumer with a non-`@Nullable` `Camera` value
+  over 100k entities (the null check once per run), and with a `@Nullable` one (`@Param nullable`). Baselines as
+  above with an object holder. Threshold ≥ 0.95; the ratios to `accessorHostField` and `fieldHostField` reported
+  likewise.
+- **`ProviderDispatchBenchmark`** (no shape): 16 providers of different kinds and 16 no-entity consumers in one
+  group, one tick per op. `accessorBaseline`: the same calls hand-written through an array of final subclasses with
+  the same holders. Threshold ≥ 0.90.
 - Engine build is not on the hot path: Milestone 4's `OrderBenchmark` gains a variant with one provider edge per
-  system and keeps its gate (under 10 ms for 10,000 systems); allocation reported only.
-- `gc.alloc.rate.norm` < 0.01 B/op for every tick benchmark in steady state.
-- The exact zero-allocation test in `ecs-tests` is extended: over N ticks with primitive and reference values,
-  providers in an earlier phase, in another group, standalone (ticked on their own) and interval providers, the loop
-  thread allocates zero bytes.
+  system (`@Param providerEdges`) and keeps its gate (under 10 ms for 10,000 systems); allocation reported only.
+
+Every tick benchmark's workload allocates exactly 0 bytes over N ticks after warm-up, counted per thread as Milestone
+1's harness does ([benchmark-criteria](../decisions/benchmark-criteria.md)); JMH's `-prof gc` is not a criterion. The
+exact zero-allocation test in `ecs-tests` is extended: over N ticks with primitive and reference values, providers
+in an earlier phase, in another group, standalone (ticked on their own) and interval providers, the loop thread
+allocates exactly 0 bytes.

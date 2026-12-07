@@ -5,16 +5,20 @@ import static java.util.Objects.requireNonNull;
 
 import be.imgn.ecs.Commands;
 import be.imgn.ecs.Cursor;
+import be.imgn.ecs.EngineConfig;
 import be.imgn.ecs.Query;
 import be.imgn.ecs.Template;
 import be.imgn.ecs.spi.Columns;
 import be.imgn.ecs.spi.Table;
 import java.lang.invoke.MethodHandles;
+import java.util.Map;
+import java.util.concurrent.ThreadFactory;
 import org.jspecify.annotations.Nullable;
 
 /// The engine's access to members of API types that are not part of the API.
 ///
-/// [Commands], [Query], [Cursor] and [Template] are final and have no public constructor, since a public one would
+/// [Commands], [Query], [Cursor], [Template] and [EngineConfig] are final and have no public constructor, since a
+/// public one would
 /// expose this package's types; each one's static initializer installs its bridge here instead. Reading a bridge
 /// initializes its class first, so the bridge is always installed.
 public final class ApiAccess {
@@ -23,6 +27,7 @@ public final class ApiAccess {
     private static @Nullable QueryAccess queries;
     private static @Nullable CursorAccess cursors;
     private static @Nullable TemplateAccess templates;
+    private static @Nullable ConfigAccess configs;
 
     private ApiAccess() {}
 
@@ -94,6 +99,22 @@ public final class ApiAccess {
         return requireNonNull(templates, "Template did not install its bridge");
     }
 
+    /// Installs the bridge to [EngineConfig]; called once, by its static initializer.
+    ///
+    /// @param access the bridge
+    public static void configs(ConfigAccess access) {
+        checkState(configs == null, "The EngineConfig bridge is already installed");
+        configs = requireNonNull(access, "access");
+    }
+
+    /// Returns the bridge to [EngineConfig], initializing that class first if needed.
+    static ConfigAccess configs() {
+        if (configs == null) {
+            initialize(EngineConfig.class);
+        }
+        return requireNonNull(configs, "EngineConfig did not install its bridge");
+    }
+
     private static void initialize(Class<?> type) {
         try {
             MethodHandles.lookup().ensureInitialized(type);
@@ -116,6 +137,29 @@ public final class ApiAccess {
         /// @param commands the view
         /// @return its buffer
         CommandBuffer buffer(Commands commands);
+    }
+
+    /// The settings of [EngineConfig] the engine reads, which have no public getter.
+    public interface ConfigAccess {
+
+        /// Returns the factory of the worker threads.
+        ///
+        /// @param config the configuration
+        /// @return the factory, or `null` for no worker
+        @Nullable
+        ThreadFactory threadFactory(EngineConfig config);
+
+        /// Returns the number of workers.
+        ///
+        /// @param config the configuration
+        /// @return the count, or -1 for one less than the available processors, read when the engine is built
+        int workerCount(EngineConfig config);
+
+        /// Returns the groups whose parallelism the configuration overrides.
+        ///
+        /// @param config the configuration
+        /// @return whether each group runs in parallel, by its annotation's binary name; unmodifiable
+        Map<String, Boolean> parallel(EngineConfig config);
     }
 
     /// The members of [Template] the engine uses.

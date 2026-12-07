@@ -57,7 +57,7 @@ public final class SystemInfo extends MemberInfo {
         this.flush = flush;
         this.components = List.of(components);
         aspect = new AspectNames(this.components, List.of(), List.of(), List.of(), List.of());
-        placement = new Placement(group, 0f, List.of());
+        placement = new Placement(group, 0f, List.of(), SystemAccess.DEFAULT);
     }
 
     private SystemInfo(SystemInfo info, AspectNames aspect, Placement placement) {
@@ -115,7 +115,8 @@ public final class SystemInfo extends MemberInfo {
     public SystemInfo withPhase(String phase) {
         requireNonNull(phase, "phase");
         checkState(group != null, "A standalone system has no phase: %s", this);
-        return new SystemInfo(this, aspect, new Placement(phase, placement.interval(), placement.constraints()));
+        return new SystemInfo(
+                this, aspect, new Placement(phase, placement.interval(), placement.constraints(), placement.access()));
     }
 
     /// Returns a copy of this metadata with an interval: the system runs at most once per tick, once that much time
@@ -128,7 +129,8 @@ public final class SystemInfo extends MemberInfo {
     public SystemInfo withInterval(float interval) {
         checkArgument(
                 interval > 0f && interval <= Float.MAX_VALUE, "interval must be positive and finite: %s", interval);
-        return new SystemInfo(this, aspect, new Placement(placement.phase(), interval, placement.constraints()));
+        return new SystemInfo(
+                this, aspect, new Placement(placement.phase(), interval, placement.constraints(), placement.access()));
     }
 
     /// Returns a copy of this metadata with ordering constraints, from the method's `@Before` and `@After`
@@ -142,7 +144,9 @@ public final class SystemInfo extends MemberInfo {
     public SystemInfo withConstraints(OrderingConstraint... constraints) {
         checkState(group != null || constraints.length == 0, "A standalone system cannot be ordered: %s", this);
         return new SystemInfo(
-                this, aspect, new Placement(placement.phase(), placement.interval(), List.of(constraints)));
+                this,
+                aspect,
+                new Placement(placement.phase(), placement.interval(), List.of(constraints), placement.access()));
     }
 
     /// Returns the binary name of the system's group annotation.
@@ -236,6 +240,30 @@ public final class SystemInfo extends MemberInfo {
         return placement.constraints();
     }
 
+    /// Returns a copy of this metadata with the system's access: the components and resources it reads and writes,
+    /// and its parallelism declarations, from its signature and its `@Reads`, `@Writes` and `@Parallel`
+    /// annotations. The generated contribution chains it last. Without it, a system has the default access:
+    /// [SystemAccess#DEFAULT].
+    ///
+    /// @param access the system's access
+    /// @return a copy with that access
+    /// @throws NullPointerException if `access` is `null`
+    /// @since 0.1.0
+    public SystemInfo withAccess(SystemAccess access) {
+        requireNonNull(access, "access");
+        return new SystemInfo(
+                this, aspect, new Placement(placement.phase(), placement.interval(), placement.constraints(), access));
+    }
+
+    /// Returns the system's access, read once when the engine is built. The engine adds the access of provided
+    /// values itself.
+    ///
+    /// @return the access; [SystemAccess#DEFAULT] unless [#withAccess(SystemAccess)] set another
+    /// @since 0.1.0
+    public SystemAccess access() {
+        return placement.access();
+    }
+
     @Override
     public String toString() {
         return host() + "#" + method();
@@ -244,5 +272,6 @@ public final class SystemInfo extends MemberInfo {
     private record AspectNames(
             List<String> all, List<String> none, List<String> any, List<String> changed, List<String> added) {}
 
-    private record Placement(@Nullable String phase, float interval, List<OrderingConstraint> constraints) {}
+    private record Placement(
+            @Nullable String phase, float interval, List<OrderingConstraint> constraints, SystemAccess access) {}
 }

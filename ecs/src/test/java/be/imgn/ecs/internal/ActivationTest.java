@@ -275,7 +275,7 @@ class ActivationTest {
         var engine = engine(spec(ALPHA, "a", SIMULATION));
         var a = engine.system(Alpha.class, "a");
         var entity = world.create();
-        var buffer = new CommandBuffer(world);
+        var buffer = CommandBuffer.newBuffer(world);
         var positions =
                 new PositionStore(world.support(), Fixtures.id(world, Position.class), false, buffer.commands());
         buffer.recording(true);

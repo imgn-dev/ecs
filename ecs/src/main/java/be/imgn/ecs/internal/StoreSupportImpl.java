@@ -116,6 +116,11 @@ final class StoreSupportImpl extends StoreSupport {
         return advance();
     }
 
+    /// Makes the world's change counter atomic, once the engine has workers.
+    void concurrent() {
+        concurrentCounter();
+    }
+
     /// Sets the world's change counter, for tests of the clamp and the wrap-around.
     void seedCounter(int value) {
         seed(value);

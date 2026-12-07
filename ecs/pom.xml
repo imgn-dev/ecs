@@ -16,6 +16,8 @@
     <description>Runtime and public API of imgn ecs, an entity-component-system library for Java.</description>
 
     <properties>
+        <!-- The padding classes' source root: field-less versions under -Punpadded. -->
+        <padding.sources>src/padded/java</padding.sources>
         <!-- The parent's hook: ChildOf's public @EntityRef field passes VisibilityModifier. -->
         <checkstyle.visibility.ignoredAnnotations>be.imgn.ecs.EntityRef</checkstyle.visibility.ignoredAnnotations>
     </properties>
@@ -48,6 +50,11 @@
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.openjdk.jol</groupId>
+            <artifactId>jol-core</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -89,6 +96,27 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- The padding classes live in a source root of their own, so that -Punpadded swaps them for field-less
+                 versions with the same names and hierarchy (parallel-scheduler). -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>${build-helper-maven-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>add-padding-sources</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>add-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>${padding.sources}</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-checkstyle-plugin</artifactId>
@@ -99,4 +127,29 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- The unpadded build, for the benchmarks only: the padding classes without their fields, built into
+             target/unpadded, never installed or published. The layout test checks the padding, so it is left out. -->
+        <profile>
+            <id>unpadded</id>
+            <properties>
+                <padding.sources>src/unpadded/java</padding.sources>
+            </properties>
+            <build>
+                <directory>${project.basedir}/target/unpadded</directory>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <excludes combine.children="append">
+                                <exclude>**/PaddingLayoutTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

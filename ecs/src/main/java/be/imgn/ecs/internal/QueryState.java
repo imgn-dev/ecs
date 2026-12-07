@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 /// from [#begin(int, int)]. A world query keeps its last start: opening a cursor while none of its cursors is open
 /// starts a pass, whose window runs from the last start to a fresh counter value, which becomes the last start;
 /// outside a pass, `count` and `contains` answer what a pass started now would see.
-public final class QueryState implements TableListener {
+public abstract sealed class QueryState extends LeftPadding implements TableListener permits PaddedQueryState {
 
     private static final ApiAccess.CursorAccess CURSORS = ApiAccess.cursors();
     private static final int INITIAL_TABLES = 8;
@@ -55,10 +55,6 @@ public final class QueryState implements TableListener {
     // The stamp columns count() tests a table with; filled per table.
     private final int[][][] countStamps;
 
-    QueryState(WorldImpl world, AspectMasks masks, boolean parameter, int poolDepth) {
-        this(world, masks, parameter, poolDepth, new int[0][], new int[0][]);
-    }
-
     QueryState(
             WorldImpl world,
             AspectMasks masks,
@@ -82,6 +78,22 @@ public final class QueryState implements TableListener {
         }
         fullPool = (int) ((1L << poolDepth) - 1);
         countStamps = newStampColumns();
+    }
+
+    /// Creates a query without change filters.
+    static QueryState create(WorldImpl world, AspectMasks masks, boolean parameter, int poolDepth) {
+        return new PaddedQueryState(world, masks, parameter, poolDepth, new int[0][], new int[0][]);
+    }
+
+    /// Creates a query with change filters: the component ids of each `changed` and `added` group.
+    static QueryState create(
+            WorldImpl world,
+            AspectMasks masks,
+            boolean parameter,
+            int poolDepth,
+            int[][] changedGroups,
+            int[][] addedGroups) {
+        return new PaddedQueryState(world, masks, parameter, poolDepth, changedGroups, addedGroups);
     }
 
     /// Returns the API view.

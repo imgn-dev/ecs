@@ -39,6 +39,9 @@
         <gaia.version>0.2.0</gaia.version>
         <inject.version>0.2.1-SNAPSHOT</inject.version>
         <jmh.version>1.37</jmh.version>
+        <!-- Not managed by the parent: the latest releases, from the Versions plugin. -->
+        <jol.version>0.17</jol.version>
+        <build-helper-maven-plugin.version>3.9.0</build-helper-maven-plugin.version>
     </properties>
 
     <dependencyManagement>
@@ -84,6 +87,12 @@
                 <groupId>be.imgn.ecs</groupId>
                 <artifactId>ecs-testing</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <!-- Field offsets for the padding layout tests; test scope only. -->
+            <dependency>
+                <groupId>org.openjdk.jol</groupId>
+                <artifactId>jol-core</artifactId>
+                <version>${jol.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

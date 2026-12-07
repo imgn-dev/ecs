@@ -10,8 +10,8 @@ import be.imgn.ecs.Commands;
 /// @since 0.1.0
 public abstract class StoreSupport {
 
-    // The world's change counter. Only the loop thread advances it, so a plain field suffices.
-    private int counter;
+    // The world's change counter, padded: once the engine has workers, every participant advances it.
+    private final ChangeCounter counter = new PaddedCounter();
 
     /// Creates the store support; engine-only.
     ///
@@ -23,7 +23,7 @@ public abstract class StoreSupport {
     /// @return the counter's current value
     /// @since 0.1.0
     public final int counter() {
-        return counter;
+        return counter.get();
     }
 
     /// Advances the world's change counter; for systems' starts and the engine.
@@ -31,7 +31,7 @@ public abstract class StoreSupport {
     /// @return the counter's new value
     /// @since 0.1.0
     protected final int advance() {
-        return ++counter;
+        return counter.advance();
     }
 
     /// Sets the world's change counter; engine-only, for tests of the wrap-around.
@@ -39,7 +39,15 @@ public abstract class StoreSupport {
     /// @param value the counter's new value
     /// @since 0.1.0
     protected final void seed(int value) {
-        counter = value;
+        counter.seed(value);
+    }
+
+    /// Makes the change counter atomic, for an engine whose workers advance it too; engine-only, once, when the engine
+    /// is built, before any tick.
+    ///
+    /// @since 0.1.0
+    protected final void concurrentCounter() {
+        counter.atomic(true);
     }
 
     /// Decodes and checks a handle, and returns where the entity's row is.

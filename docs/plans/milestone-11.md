@@ -368,3 +368,58 @@ declaration checks; the closed-engine checks and order.
 - Every allocation test reads exactly 0 bytes on every participant thread.
 - Every benchmark meets its threshold, and the non-regression ratios hold.
 - An implementation review by a separate agent, its blockers and majors fixed.
+
+## Runtime notes for the processor
+
+Written by step 1 (`m11-runtime`); binding for step 2.
+
+- **Access.** `be.imgn.ecs.spi.SystemAccess(List<String> reads, List<String> writes, boolean declared,
+  boolean groupParallel, boolean parallel)` as the contract says, plus `SystemAccess.DEFAULT` (no keys, not declared,
+  `groupParallel` true, not parallel). `SystemInfo.withAccess(SystemAccess)` is a copy chained last; `access()` reads
+  it. Keys are binary names; never put value annotations in them: the engine adds value access from the
+  `ValueUse`s. Every system of one group must carry the same `groupParallel`, or engine build fails.
+- **Entry points.** `GeneratedSystem` keeps `run(float)` and gains `newWorkerInstance(EngineContext)`,
+  `openNode(float)`, `prepareChunks(GeneratedSystem)` and `run(Table, int, int, Commands)`; the base methods throw
+  `UnsupportedOperationException`. `tableCount()` and `table(int)` are new **final** methods: generated code must
+  not declare methods of those names (the protected fields `tables` and `tableCount` stay).
+- **Who calls what.** With workers, the engine treats a system as `@Parallel` when `access().parallel()` is true:
+  - at engine build, each worker calls the primary's `newWorkerInstance` on its own thread, one worker at a time,
+    then the engine attaches the instance (`attach`) itself;
+  - each tick, the participant that starts the node, the thread that ticks or a worker, calls the primary's
+    `openNode(delta)`: the interval check on the primary's accumulator (`false`: no run), `begin()`/`since()` when
+    the system calls them, the value reads with their null checks, then `Queries.begin` (windowed for a filtered
+    query), all into plain fields;
+  - when the node has rows, the same thread calls `prepareChunks(primary)` on every worker instance: copy the node
+    fields, then `Queries.begin` on the instance's own queries;
+  - the chunk `run(table, from, to, chunkCommands)` runs on any participant: read only node fields, pass
+    `chunkCommands` wherever the method takes `Commands`, `Queries.reset` after each call, latest stamps raised in a
+    `finally`.
+  - The engine calls `Queries.end` on every begun instance's queries itself, at the node's completion or after a
+    failure: generated `openNode`/`prepareChunks`/chunk `run` never call `Queries.end`.
+- **Worker context.** `context.commands(info)` returns the engine-wide inert buffer's `Commands` (it never records:
+  a worker instance's stores, owned by it, refuse writes); `context.query(...)` (both overloads) creates a new query
+  and records it for the instance; `context.value(name)`, `componentId`, `storeComponentId`, `stores()` and
+  `world()` answer as the engine's context does. The context is closed once `newWorkerInstance` returns.
+  `newWorkerInstance` passes this instance's component ids and value slots to the generated constructor.
+- **Without workers** nothing changes: the engine never calls the four entry points and runs `run(float)`.
+
+### Deviations of step 1 from the plan
+
+- **Throwables are caught by `FutureTask.runAndReset()`** (internal `Guard`), not by a `catch (Throwable)`: the
+  parent's Checkstyle forbids broad catches (`IllegalCatch`), and no suppression is added. The task is reused while
+  runs return normally, so nothing allocates; a failing run takes a new task (the failure path may allocate).
+- **Wake scan.** The wake rule scans every participant's parked slot, the thread that ticks first, then the workers
+  in order. A worker parking inside a tick leaves it first (plan check amendment) and is not woken at the tick's end:
+  it waits as a worker between ticks does, so the end of a tick wakes only the thread that ticks, if it parked.
+- **`Cursor` is not padded.** It is public API, and the milestone keeps public classes' shape; its per-entity state
+  is written only by the participant owning its query, whose `QueryState` (padded) is allocated right before it.
+  `FalseSharingBenchmark` decides whether a remedy is needed.
+- **Chunk buffers** replace a `@Parallel` system's own buffer in its group's flush order (a `FlushList` rebuilt when
+  a new matching table adds buffers). A chunk buffer's value tables double when they overflow during a tick; every
+  chunk buffer grows to the system's largest tick volume when its node completes (`ChunkVolume`).
+- **SPI additions** beyond the contract, all engine-only: `Table(int, ComponentDescriptor[], int[], int, int)` (a
+  reserve of rows never written) and `Table.ensureCapacity(int)`; `StoreSupport.concurrentCounter()`;
+  `Schedule.graph(String)` returns a `Schedule.GroupGraph` class (Error Prone rejects array record components).
+- **Unpadded build.** `build-helper-maven-plugin` 3.9.0 adds `src/padded/java` by default and `src/unpadded/java`
+  under `-Punpadded`, whose build directory is `target/unpadded`; JOL 0.17 at test scope; both versions from the
+  root POM's properties.

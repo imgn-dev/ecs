@@ -12,8 +12,8 @@ class BufferIdsTest {
     @Test
     void issuesIdsInOrderAndNeverReusesARetiredOne() {
         var ids = new BufferIds();
-        var first = new CommandBuffer(world);
-        var second = new CommandBuffer(world);
+        var first = CommandBuffer.newBuffer(world);
+        var second = CommandBuffer.newBuffer(world);
 
         assertThat(ids.issue(first)).isZero();
         assertThat(ids.issue(second)).isEqualTo(1);
@@ -32,7 +32,7 @@ class BufferIdsTest {
     @Test
     void exhaustionThrows() {
         var ids = new BufferIds();
-        var buffer = new CommandBuffer(world);
+        var buffer = CommandBuffer.newBuffer(world);
         ids.next(Integer.MAX_VALUE - 1);
 
         assertThat(ids.issue(buffer)).isEqualTo(Integer.MAX_VALUE - 1);
@@ -50,7 +50,7 @@ class BufferIdsTest {
     @Test
     void theCommandsBridgeIsInstalledOnce() {
         var access = ApiAccess.commands();
-        var buffer = new CommandBuffer(world);
+        var buffer = CommandBuffer.newBuffer(world);
 
         assertThat(access.buffer(buffer.commands())).isSameAs(buffer);
         assertThatThrownBy(() -> ApiAccess.commands(access))

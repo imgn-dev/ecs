@@ -22,10 +22,6 @@ public final class ScriptedSystem extends GeneratedSystem {
         this.step = step;
     }
 
-    public int tableCount() {
-        return tableCount;
-    }
-
     @Override
     public void run(float delta) {
         log.add(info().host() + "#" + info().method());

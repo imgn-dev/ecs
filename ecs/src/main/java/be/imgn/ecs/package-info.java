@@ -127,6 +127,34 @@
 /// long entity = commands.spawn(goblin);          // during a tick; world.spawn(goblin) between ticks
 /// positions.add(commands, entity, position);     // the per-spawn value, overwritten in place
 /// ```
+///
+/// ## Parallelism
+///
+/// By default every system runs on the thread that ticks. Providing a `ThreadFactory` switches parallelism on, and
+/// accepts its contract:
+///
+/// ```java
+/// var threads = Thread.ofPlatform().name("ecs-worker-", 0).daemon(true).factory();
+/// var injector = Injector.builder()
+///         .bind(EngineConfig.class, EngineConfig.defaults().workers(threads))
+///         .build();
+/// ```
+///
+/// - **Groups.** A group runs its systems on the workers and the thread that ticks, unless its annotation is
+///   declared `@GroupingAnnotation(parallel = false)`, as [Render] is; [EngineConfig#parallel(Class, boolean)]
+///   overrides the declaration. Systems still run in their defined order wherever they conflict.
+/// - **Access.** Two systems conflict when they share a host, when either is a no-entity system that does not
+///   declare its access, or when one writes what the other reads or writes: a component parameter, `Store<C>` or
+///   `RelationStore<C>` writes its component unless `@Read`; aspect, change-filter and `Query` components are read;
+///   provided values are written by their provider and read by their consumers. State the engine cannot see is
+///   declared with [Reads] and [Writes]; undeclared shared state, or a store or `Commands` kept in a host field and
+///   used by another system, is a data race the engine cannot catch.
+/// - **Splitting a system.** A [Parallel] per-entity system splits its rows into chunks across the participants, in
+///   any group and in its own tick; each chunk records into a buffer of its own, applied in chunk order.
+/// - **Failures.** A throwable on a worker stops the tick from starting more systems, and is rethrown on the thread
+///   that ticks, the others suppressed; the commands recorded since the last flush are discarded.
+/// - **Lifecycle.** The workers start when the engine is built and stop on [Engine#close()], which closing the
+///   injector calls.
 @NullMarked
 package be.imgn.ecs;
 

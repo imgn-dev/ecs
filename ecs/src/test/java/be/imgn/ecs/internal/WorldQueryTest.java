@@ -552,7 +552,7 @@ class WorldQueryTest {
     void aFailingApplyDiscardsWorldCommandsAndReturnsTheCursor() {
         var entity = entity(new Frozen());
         var query = world.query(Aspect.with(Frozen.class));
-        var foreign = new CommandBuffer(world);
+        var foreign = CommandBuffer.newBuffer(world);
         foreign.recording(true);
         var provisional = foreign.create();
         var commands = world.commands();

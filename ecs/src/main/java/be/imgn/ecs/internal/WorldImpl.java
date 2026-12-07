@@ -52,6 +52,8 @@ public final class WorldImpl implements World {
     // applied when the last one returns.
     private final @Nullable CommandBuffer[] commands = new CommandBuffer[1];
     private boolean ticking;
+    // Set by Engine.close(): ticks and activation throw from then on, the world stays usable.
+    private boolean closed;
     private int openCursors;
     // Indexed by component id: whether a system, a Query parameter or a world query observes its changes.
     private final boolean[] tracked;
@@ -241,7 +243,7 @@ public final class WorldImpl implements World {
                 this::componentName,
                 registry.size(),
                 true);
-        var state = new QueryState(this, masks, false, cursorPoolDepth, changed, added);
+        var state = QueryState.create(this, masks, false, cursorPoolDepth, changed, added);
         if (state.filtered()) {
             clampIfDue();
             trackAll(changed);
@@ -288,7 +290,7 @@ public final class WorldImpl implements World {
         checkState(!ticking, "World.commands() cannot be called during a tick; take Commands as a system parameter");
         var buffer = commands[0];
         if (buffer == null) {
-            buffer = new CommandBuffer(
+            buffer = CommandBuffer.newBuffer(
                     this, "World.commands() records only while a cursor opened between ticks is open");
             buffer.recording(openCursors != 0);
             commands[0] = buffer;
@@ -720,6 +722,16 @@ public final class WorldImpl implements World {
 
     Object defaults(int componentId) {
         return registry.type(componentId).defaultInstance();
+    }
+
+    /// Tells whether the engine was closed.
+    boolean closed() {
+        return closed;
+    }
+
+    /// Marks the engine closed.
+    void markClosed() {
+        closed = true;
     }
 
     boolean ticking() {

@@ -26,9 +26,11 @@ import be.imgn.ecs.spi.ValueDescriptor;
 import be.imgn.ecs.spi.ValueUse;
 import be.imgn.inject.ExposeAs;
 import be.imgn.inject.Inject;
+import be.imgn.inject.PreDestroy;
 import be.imgn.inject.Singleton;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -36,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ThreadFactory;
 import org.jspecify.annotations.Nullable;
 
 /// The engine: creates the systems of every contribution, groups and orders them, and matches tables against them.
@@ -57,6 +60,11 @@ public final class EngineImpl implements Engine {
     private final Map<String, SystemEntry> entries = new HashMap<>();
     private final Schedule schedule;
     private final Context context;
+    // With workers: the scheduler, the workers, and the node of each @Parallel system, by index in systems.
+    private final @Nullable ParallelTick parallel;
+    private final @Nullable Workers workers;
+    private final @Nullable ParallelNode[] nodes;
+    private boolean closed;
 
     /// Builds the engine.
     ///
@@ -67,7 +75,10 @@ public final class EngineImpl implements Engine {
     /// @param config the engine configuration
     /// @throws IllegalStateException if a check of the provided values fails (before any contribution creates its
     /// systems), if a system uses a component the world has no descriptor for, if an engine-build check of the
-    /// systems' phases and ordering constraints fails, or if they form a cycle
+    /// systems' phases and ordering constraints fails, or if they form a cycle; if systems of one group disagree on
+    /// its parallel declaration, or if the configuration overrides the parallelism of a phase; with workers, if the
+    /// thread factory returns `null`, a virtual thread or a started thread, or if a worker cannot create its
+    /// instance of a `@Parallel` system, every started worker being joined first
     @Inject
     public EngineImpl(
             WorldImpl world,
@@ -103,32 +114,25 @@ public final class EngineImpl implements Engine {
             infos.add(systems[i].info());
         }
         schedule = new Schedule(infos, phases, provided.edges(infos, observerNames));
-        for (var group : schedule.groups()) {
-            var impl = group(group, schedule.order(group), schedule.flushes(group));
-            groups.put(group, impl);
-            var optional = Optional.<SystemGroup>of(impl);
-            for (var position = 0; position < impl.size(); position++) {
-                var system = impl.system(position);
-                entries.put(
-                        key(system),
-                        new SystemEntry(world, system, impl.buffer(position), impl.active(), position, optional));
-            }
-        }
-        // A standalone system belongs to no group: its flag is its own.
-        for (var system : systems) {
-            if (system.info().group() == null) {
-                entries.put(
-                        key(system),
-                        new SystemEntry(
-                                world,
-                                system,
-                                context.buffer(system.info()),
-                                new boolean[] {true},
-                                0,
-                                Optional.empty()));
-            }
-        }
+        index();
+        nodes = new ParallelNode[systems.length];
+        checkGroups(config);
         world.listen(this::match);
+        var configs = ApiAccess.configs();
+        var factory = configs.threadFactory(config);
+        var count = configs.workerCount(config);
+        if (count < 0) {
+            count = Math.max(0, Runtime.getRuntime().availableProcessors() - 1);
+        }
+        if (factory == null || count == 0) {
+            parallel = null;
+            workers = null;
+            return;
+        }
+        world.support().concurrent();
+        parallel = new ParallelTick(count);
+        workers = startWorkers(parallel, factory, provided);
+        parallelize(infos, uses, configs.parallel(config));
     }
 
     @Override
@@ -167,6 +171,175 @@ public final class EngineImpl implements Engine {
         requireNonNull(host, "host");
         requireNonNull(method, "method");
         return entries.containsKey(host.getName() + "#" + method);
+    }
+
+    @PreDestroy
+    @Override
+    public void close() {
+        checkState(!world.observing(), "The engine cannot be closed from an observer");
+        checkState(!world.ticking(), "The engine cannot be closed during a tick");
+        if (closed) {
+            return;
+        }
+        closed = true;
+        world.markClosed();
+        var workers = this.workers;
+        if (workers != null) {
+            workers.stop();
+        }
+    }
+
+    // Creates the groups and indexes every system, grouped or standalone, for its handle.
+    private void index() {
+        for (var group : schedule.groups()) {
+            var impl = group(group, schedule.order(group), schedule.flushes(group));
+            groups.put(group, impl);
+            var optional = Optional.<SystemGroup>of(impl);
+            for (var position = 0; position < impl.size(); position++) {
+                var system = impl.system(position);
+                entries.put(
+                        key(system),
+                        new SystemEntry(world, system, impl.buffer(position), impl.active(), position, optional));
+            }
+        }
+        // A standalone system belongs to no group: its flag is its own.
+        for (var system : systems) {
+            if (system.info().group() == null) {
+                entries.put(
+                        key(system),
+                        new SystemEntry(
+                                world,
+                                system,
+                                context.buffer(system.info()),
+                                new boolean[] {true},
+                                0,
+                                Optional.empty()));
+            }
+        }
+    }
+
+    /// Returns the worker threads, empty without workers; for tests.
+    Thread[] workerThreads() {
+        var workers = this.workers;
+        return workers == null ? new Thread[0] : workers.threads();
+    }
+
+    /// Returns the scheduler, `null` without workers; for tests.
+    @Nullable
+    ParallelTick parallelTick() {
+        return parallel;
+    }
+
+    /// Returns the node of a `@Parallel` system, `null` without workers; for tests.
+    @Nullable
+    ParallelNode node(Class<?> host, String method) {
+        for (var i = 0; i < systems.length; i++) {
+            var info = systems[i].info();
+            if (info.host().equals(host.getName()) && info.method().equals(method)) {
+                return nodes[i];
+            }
+        }
+        return null;
+    }
+
+    // Systems of one group must agree on its parallel declaration; EngineConfig.parallel takes groups, not phases.
+    private void checkGroups(EngineConfig config) {
+        var declared = new HashMap<String, SystemInfo>();
+        for (var system : systems) {
+            var info = system.info();
+            var group = info.group();
+            if (group == null) {
+                continue;
+            }
+            var other = declared.putIfAbsent(group, info);
+            if (other != null && other.access().groupParallel() != info.access().groupParallel()) {
+                throw new IllegalStateException("Group " + group + " is declared parallel = "
+                        + other.access().groupParallel() + " by " + other + " and parallel = "
+                        + info.access().groupParallel() + " by " + info
+                        + ": recompile them against one version of " + group);
+            }
+        }
+        for (var group : ApiAccess.configs().parallel(config).keySet()) {
+            var owner = schedule.groupOf(group);
+            if (owner != null) {
+                throw new IllegalStateException("EngineConfig.parallel names " + group + ", a phase of group " + owner
+                        + ": override the group's parallelism instead");
+            }
+        }
+    }
+
+    // Starts the workers; each creates its instance of every @Parallel system, whose node it then gets.
+    private Workers startWorkers(ParallelTick parallel, ThreadFactory factory, Values provided) {
+        var indices = new ArrayList<Integer>();
+        for (var i = 0; i < systems.length; i++) {
+            if (systems[i].info().access().parallel()) {
+                indices.add(i);
+            }
+        }
+        var participants = parallel.participants();
+        var instances = new GeneratedSystem[indices.size()][participants];
+        var queries = new Query[indices.size()][participants][];
+        for (var k = 0; k < indices.size(); k++) {
+            var system = systems[indices.get(k)];
+            instances[k][0] = system;
+            queries[k][0] = context.queries(system.info());
+        }
+        var inert = CommandBuffer.newBuffer(
+                world, "A worker's instance never records: a @Parallel system records through its chunk's Commands");
+        var started = Workers.start(parallel, factory, worker -> {
+            for (var k = 0; k < instances.length; k++) {
+                var workerContext = new WorkerContext(world, inert, provided::descriptor);
+                var instance = instances[k][0].newWorkerInstance(workerContext);
+                instance.attach(world.support());
+                instances[k][worker + 1] = instance;
+                queries[k][worker + 1] = workerContext.close();
+            }
+        });
+        for (var k = 0; k < indices.size(); k++) {
+            var index = indices.get(k);
+            var entry = requireNonNull(entries.get(key(systems[index])));
+            var node = new ParallelNode(world, instances[k], queries[k], entry.flags(), entry.index());
+            nodes[index] = node;
+            entry.parallel(parallel, node);
+        }
+        return started;
+    }
+
+    // Gives each group that runs in parallel, or holds @Parallel systems, its runner.
+    private void parallelize(List<SystemInfo> infos, List<ValueUse> uses, Map<String, Boolean> overrides) {
+        var parallel = requireNonNull(this.parallel);
+        var access = new Access(infos, uses);
+        for (var name : schedule.groups()) {
+            var group = groups.get(name);
+            if (group == null || group.size() == 0) {
+                continue;
+            }
+            var order = schedule.order(name);
+            var positions = new int[systems.length];
+            Arrays.fill(positions, -1);
+            @Nullable ParallelNode[] groupNodes = new ParallelNode[order.length];
+            var any = false;
+            for (var position = 0; position < order.length; position++) {
+                positions[order[position]] = position;
+                groupNodes[position] = nodes[order[position]];
+                any |= groupNodes[position] != null;
+            }
+            var override = overrides.get(name);
+            var declared = group.system(0).info().access().groupParallel();
+            if (override != null ? override : declared) {
+                var graph = new ParallelGraph(schedule.graph(name), access);
+                var graphNodes = graph.nodes();
+                for (var node = 0; node < graphNodes.length; node++) {
+                    if (graphNodes[node] >= 0) {
+                        graphNodes[node] = positions[graphNodes[node]];
+                    }
+                }
+                group.runner(GroupRunner.parallel(
+                        world, parallel, group, graphNodes, graph.successorStart(), graph.successors(), groupNodes));
+            } else if (any) {
+                group.runner(GroupRunner.sequential(world, parallel, group, groupNodes));
+            }
+        }
     }
 
     // Tracking starts once every host exists, so tables a host populated at construction get stamp columns too.
@@ -242,7 +415,7 @@ public final class EngineImpl implements Engine {
         return world.masks(info.host() + "#" + info.method(), info.all(), info.none(), info.any(), false);
     }
 
-    private static IllegalStateException noDescriptor(MemberInfo member, String component) {
+    static IllegalStateException noDescriptor(MemberInfo member, String component) {
         return new IllegalStateException(
                 (member instanceof ObserverInfo ? "Observer " : "System ") + member.host() + "#" + member.method()
                         + " uses component " + component + ", which has no descriptor: compile it with ecs-processor");
@@ -253,6 +426,10 @@ public final class EngineImpl implements Engine {
             var mask = masks[i];
             if (mask != null && mask.matches(table)) {
                 systems[i].addTable(table);
+                var node = nodes[i];
+                if (node != null) {
+                    node.tablesChanged();
+                }
             }
         }
     }
@@ -266,6 +443,8 @@ public final class EngineImpl implements Engine {
         private final Map<MemberKey, CommandBuffer> buffers = new HashMap<>();
         // The components the filtered Query parameters track once every system is created.
         private final List<Integer> tracked = new ArrayList<>();
+        // The Query parameters handed to each member, for the engine to end a @Parallel system's queries.
+        private final Map<MemberKey, List<Query>> queries = new HashMap<>();
         private boolean built;
 
         Context(WorldImpl world, Values values) {
@@ -307,7 +486,7 @@ public final class EngineImpl implements Engine {
             var masks = world.masks(name, List.of(all), List.of(none), List.of(any), true);
             var changedIds = ids(member, changed);
             var addedIds = ids(member, added);
-            var state = new QueryState(
+            var state = QueryState.create(
                     world,
                     masks,
                     true,
@@ -321,7 +500,7 @@ public final class EngineImpl implements Engine {
                 tracked.add(id);
             }
             world.listen(state);
-            return state.query();
+            return recorded(member, state.query());
         }
 
         @Override
@@ -330,9 +509,23 @@ public final class EngineImpl implements Engine {
             checkState(!built, "Queries are created only while the engine is built");
             var masks =
                     world.masks(member.host() + "#" + member.method(), List.of(all), List.of(none), List.of(any), true);
-            var state = new QueryState(world, masks, true, world.cursorPoolDepth());
+            var state = QueryState.create(world, masks, true, world.cursorPoolDepth());
             world.listen(state);
-            return state.query();
+            return recorded(member, state.query());
+        }
+
+        private Query recorded(MemberInfo member, Query query) {
+            queries.computeIfAbsent(key(member), key -> new ArrayList<>()).add(query);
+            return query;
+        }
+
+        /// Returns the `Query` parameters handed to a member, in creation order.
+        Query[] queries(MemberInfo member) {
+            return queries.getOrDefault(key(member), List.of()).toArray(Query[]::new);
+        }
+
+        private static MemberKey key(MemberInfo member) {
+            return new MemberKey(member.host(), member.declarationIndex(), member instanceof ObserverInfo);
         }
 
         private int[] ids(MemberInfo member, String[] components) {
@@ -352,7 +545,7 @@ public final class EngineImpl implements Engine {
             checkState(!built, "Buffers are created only while the engine is built");
             return buffers.computeIfAbsent(
                             new MemberKey(member.host(), member.declarationIndex(), member instanceof ObserverInfo),
-                            key -> new CommandBuffer(world))
+                            key -> CommandBuffer.newBuffer(world))
                     .commands();
         }
 

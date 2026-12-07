@@ -83,7 +83,7 @@ class RelationsTest {
     }
 
     private CommandBuffer buffer() {
-        var buffer = new CommandBuffer(world);
+        var buffer = CommandBuffer.newBuffer(world);
         buffer.recording(true);
         return buffer;
     }

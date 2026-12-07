@@ -9,11 +9,13 @@ import java.lang.annotation.Annotation;
 /// since it would shadow `java.lang.System`. The [package documentation][be.imgn.ecs] shows the three ways to declare
 /// one.
 ///
+/// With worker threads ([EngineConfig#workers(java.util.concurrent.ThreadFactory)]), it owns them until [#close()].
+///
 /// The engine is an inject singleton; obtain it from the injector, or inject `Provider<Engine>` into a class that
 /// systems depend on.
 ///
 /// @since 0.1.0
-public interface Engine {
+public interface Engine extends AutoCloseable {
 
     /// Returns the world the systems of this engine run over.
     ///
@@ -57,4 +59,16 @@ public interface Engine {
     /// @throws NullPointerException if an argument is `null`
     /// @since 0.1.0
     boolean hasSystem(Class<?> host, String method);
+
+    /// Stops and joins the worker threads; the engine's `@PreDestroy`, so closing the injector closes it. Idempotent.
+    ///
+    /// Afterwards, ticks of its groups and systems and the activation of systems throw [IllegalStateException],
+    /// as does recording `activate` or `deactivate` into any [Commands]; the world stays usable, its observers
+    /// included, and toggles recorded into [World#commands()] before it still apply when the last open
+    /// cursor returns.
+    ///
+    /// @throws IllegalStateException if called during a tick or from an observer
+    /// @since 0.1.0
+    @Override
+    void close();
 }

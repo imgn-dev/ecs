@@ -37,8 +37,4 @@ public final class MoveSystem extends GeneratedSystem {
             }
         }
     }
-
-    public int tableCount() {
-        return tableCount;
-    }
 }

@@ -514,7 +514,7 @@ class ObserversTest {
 
     @Test
     void drainEmptiesABufferButKeepsItsRange() {
-        var buffer = new CommandBuffer(world);
+        var buffer = CommandBuffer.newBuffer(world);
         buffer.recording(true);
         var first = buffer.create();
         buffer.apply();

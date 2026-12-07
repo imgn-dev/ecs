@@ -43,6 +43,10 @@ public final class Table {
     private final IntIntMap removeTargets = new IntIntMap();
     private long[] entities;
     private int size;
+    // The rows the arrays hold before they grow; each array is longer by the reserve, rows never written, so arrays
+    // allocated next to each other never share a written cache line.
+    private int limit;
+    private final int reserve;
     // The components this table tracks, in the order tracking began, and their latest stamps, indexed by component
     // id, allocated with the first one.
     private int[] tracked = NONE;
@@ -63,6 +67,26 @@ public final class Table {
     /// @throws IndexOutOfBoundsException if a component id is not an index of `descriptors`
     /// @since 0.1.0
     public Table(int id, ComponentDescriptor[] descriptors, int[] components, int capacity) {
+        this(id, descriptors, components, capacity, 0);
+    }
+
+    /// Creates an empty table whose arrays keep a reserve of rows past their capacity, never written; engine-only, for
+    /// buffers written by several threads at once, whose arrays then never share a written cache line.
+    ///
+    /// @param id the table's id in its world
+    /// @param descriptors the world's descriptors, indexed by component id
+    /// @param components the ids of the table's components, strictly ascending
+    /// @param capacity the initial number of rows the arrays hold
+    /// @param reserve the number of rows past the capacity that are never written
+    /// @throws NullPointerException if `descriptors`, one of its elements or `components` is `null`
+    /// @throws IllegalArgumentException if `id` or `reserve` is negative, `capacity` is not positive, or
+    /// `components` is not strictly ascending
+    /// @throws IndexOutOfBoundsException if a component id is not an index of `descriptors`
+    /// @since 0.1.0
+    public Table(int id, ComponentDescriptor[] descriptors, int[] components, int capacity, int reserve) {
+        checkArgument(reserve >= 0, "reserve must not be negative");
+        this.reserve = reserve;
+        limit = capacity;
         checkArgument(id >= 0, "id must not be negative");
         checkArgument(capacity > 0, "capacity must be positive");
         this.id = id;
@@ -89,14 +113,14 @@ public final class Table {
                 var column = firstColumn[component] + c;
                 columnComponent[column] = component;
                 columnKinds[column] = kindCode(descriptor.kind(c));
-                arrays[column] = newColumn(descriptor, c, capacity);
+                arrays[column] = newColumn(descriptor, c, capacity + reserve);
             }
         }
         columns = new Columns(arrays, null, null);
         referenceColumns = IntStream.range(0, columnCount)
                 .filter(column -> arrays[column] instanceof Object[])
                 .toArray();
-        entities = new long[capacity];
+        entities = new long[capacity + reserve];
     }
 
     /// Returns the table's id in its world.
@@ -120,7 +144,7 @@ public final class Table {
     /// @return the capacity
     /// @since 0.1.0
     public int capacity() {
-        return entities.length;
+        return limit;
     }
 
     /// Returns the entity handles, one per row; elements from [#size()] on are not rows.
@@ -280,7 +304,7 @@ public final class Table {
     /// @return the new row
     /// @since 0.1.0
     public int append(long entity) {
-        if (size == entities.length) {
+        if (size == limit) {
             grow();
         }
         entities[size] = entity;
@@ -545,7 +569,17 @@ public final class Table {
     ///
     /// @since 0.1.0
     public void grow() {
-        resize(entities.length * 2);
+        resize(limit * 2);
+    }
+
+    /// Grows every array to hold at least a number of rows, keeping the rows; engine-only.
+    ///
+    /// @param rows the number of rows the arrays must hold before they grow
+    /// @since 0.1.0
+    public void ensureCapacity(int rows) {
+        if (rows > limit) {
+            resize(rows);
+        }
     }
 
     /// Copies one component's cells from a row of another table holding it into a row of this one; engine-only.
@@ -635,7 +669,7 @@ public final class Table {
     /// @since 0.1.0
     public void trim() {
         var capacity = Math.max(size, 1);
-        if (capacity != entities.length) {
+        if (capacity != limit) {
             resize(capacity);
         }
     }
@@ -722,7 +756,9 @@ public final class Table {
     }
 
     // Copies every array to a new capacity under a new holder, so that cached holders no longer match.
-    private void resize(int capacity) {
+    private void resize(int rows) {
+        limit = rows;
+        var capacity = rows + reserve;
         entities = Arrays.copyOf(entities, capacity);
         var arrays = columns.arrays();
         var resized = new Object[arrays.length];

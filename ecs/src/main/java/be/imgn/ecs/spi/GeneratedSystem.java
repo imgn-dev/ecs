@@ -1,7 +1,9 @@
 package be.imgn.ecs.spi;
 
+import static java.util.Objects.checkIndex;
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.ecs.Commands;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
@@ -9,8 +11,13 @@ import org.jspecify.annotations.Nullable;
 ///
 /// The engine hands it each matching table once, through [#addTable(Table)]; [#run(float)] walks them.
 ///
+/// A `@Parallel` system also overrides the four entry points the engine uses when it has workers:
+/// [#newWorkerInstance(EngineContext)], [#openNode(float)], [#prepareChunks(GeneratedSystem)] and
+/// [#run(Table, int, int, Commands)]. Every system instance starts with 128 bytes of padding, so it separates the
+/// objects allocated after it (its component views, stores and queries) from those of the system allocated before.
+///
 /// @since 0.1.0
-public abstract class GeneratedSystem {
+public abstract class GeneratedSystem extends SystemPadding {
 
     private static final int INITIAL_TABLES = 8;
 
@@ -117,9 +124,79 @@ public abstract class GeneratedSystem {
         clock.clampStart(floor);
     }
 
+    /// Returns the number of tables matching this system; engine-only, for chunk planning.
+    ///
+    /// @return the number of matching tables
+    /// @since 0.1.0
+    public final int tableCount() {
+        return tableCount;
+    }
+
+    /// Returns a table matching this system; engine-only, for chunk planning.
+    ///
+    /// @param index the table's index, in the order the engine handed the tables over
+    /// @return the table
+    /// @throws IndexOutOfBoundsException if `index` is not in `[0, tableCount())`
+    /// @since 0.1.0
+    public final Table table(int index) {
+        checkIndex(index, tableCount);
+        return tables[index];
+    }
+
+    /// Creates the instance of a `@Parallel` system a worker runs chunks with; engine-only, on the worker's own
+    /// thread, when the engine is built. It shares this instance's component ids and value slots, and gets its
+    /// stores, queries and inert buffer from the worker's context.
+    ///
+    /// @param context the worker's context
+    /// @return the worker's instance
+    /// @throws UnsupportedOperationException if the system is not `@Parallel`
+    /// @since 0.1.0
+    public GeneratedSystem newWorkerInstance(EngineContext context) {
+        throw notParallel();
+    }
+
+    /// Starts a tick of a `@Parallel` system on its primary instance; engine-only. It runs the interval check,
+    /// begins the run (its start and window), reads the provided values with their null checks and begins the
+    /// queries, keeping all of it in fields the chunks read.
+    ///
+    /// @param delta the time step of the tick
+    /// @return `false` if the system does not run this tick (an interval system that does not fire)
+    /// @throws UnsupportedOperationException if the system is not `@Parallel`
+    /// @since 0.1.0
+    public boolean openNode(float delta) {
+        throw notParallel();
+    }
+
+    /// Copies a tick's state from the primary instance into this worker instance and begins its queries;
+    /// engine-only, after [#openNode(float)] returned `true`.
+    ///
+    /// @param primary the primary instance
+    /// @throws UnsupportedOperationException if the system is not `@Parallel`
+    /// @since 0.1.0
+    public void prepareChunks(GeneratedSystem primary) {
+        throw notParallel();
+    }
+
+    /// Runs one chunk of a `@Parallel` system: the method for every entity of a row range of one table, with the
+    /// state [#openNode(float)] or [#prepareChunks(GeneratedSystem)] kept; engine-only.
+    ///
+    /// @param table a matching table
+    /// @param fromRow the first row, inclusive
+    /// @param toRow the last row, exclusive
+    /// @param chunkCommands the chunk's buffer, passed wherever the method takes `Commands`
+    /// @throws UnsupportedOperationException if the system is not `@Parallel`
+    /// @since 0.1.0
+    public void run(Table table, int fromRow, int toRow, Commands chunkCommands) {
+        throw notParallel();
+    }
+
     /// Runs the system once over every entity of its matching tables.
     ///
     /// @param delta the time step of the tick
     /// @since 0.1.0
     public abstract void run(float delta);
+
+    private UnsupportedOperationException notParallel() {
+        return new UnsupportedOperationException("System " + info + " is not @Parallel");
+    }
 }

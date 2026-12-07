@@ -28,6 +28,9 @@ final class SystemGroupImpl implements SystemGroup {
     private final boolean[] active;
     // The positions of each host's systems, by host binary name, in every phase of the group.
     private final Map<String, int[]> hosts = new HashMap<>();
+    // With workers, how the group ticks when it runs in parallel or holds @Parallel systems; else null, and the loop
+    // below runs it.
+    private @Nullable GroupRunner runner;
 
     SystemGroupImpl(
             String name, WorldImpl world, GeneratedSystem[] systems, @Nullable CommandBuffer[] buffers, int[] flushes) {
@@ -51,6 +54,11 @@ final class SystemGroupImpl implements SystemGroup {
 
     @Override
     public void tick(float delta) {
+        var runner = this.runner;
+        if (runner != null) {
+            runner.tick(delta);
+            return;
+        }
         checkTick(world, delta);
         world.clampIfDue();
         world.ticking(true);
@@ -110,18 +118,39 @@ final class SystemGroupImpl implements SystemGroup {
         return new HostView<>(this, host.getName(), indices, SystemEntry.bean(host, systems[indices[0]]));
     }
 
-    /// Checks a tick, of a group or of one system, in the order both document: the delta, then a running tick, then
-    /// a running observer, then an open cursor.
+    /// Checks a tick, of a group or of one system, in the order both document: the delta, then a closed engine, then
+    /// a running tick, then a running observer, then an open cursor.
     static void checkTick(WorldImpl world, float delta) {
         // One comparison pair rejects negatives, infinities and NaN, which fails every comparison.
         if (!(delta >= 0f && delta <= Float.MAX_VALUE)) {
             throw new IllegalArgumentException("delta must be finite and not negative: " + delta);
         }
+        checkState(!world.closed(), "The engine is closed");
         checkState(!world.ticking(), "A tick of this engine is running");
         checkState(
                 !world.observing(),
                 "A tick cannot be started from an observer; toggle systems through the observer's Commands");
         checkState(world.openCursors() == 0, "A cursor opened between ticks is open: close it before ticking");
+    }
+
+    /// Ticks a `@Parallel` system with workers as a group holding only it, once [#checkTick] passed and the system is
+    /// active: [#tickOne]'s steps, the system running as a one-node tick on the workers, its chunk buffers flushed.
+    static void tickParallel(WorldImpl world, ParallelTick parallel, TickGraph graph, ParallelNode node, float delta) {
+        world.clampIfDue();
+        world.ticking(true);
+        var completed = false;
+        try {
+            parallel.run(graph, delta);
+            var buffers = node.buffers();
+            world.flusher().flush(buffers, 0, buffers.length);
+            completed = true;
+        } finally {
+            if (!completed) {
+                discard(node.buffers());
+            }
+            world.ticking(false);
+            world.advance();
+        }
     }
 
     /// Ticks one system as a group holding only it, once [#checkTick] passed and the system is active: the clamp,
@@ -165,6 +194,11 @@ final class SystemGroupImpl implements SystemGroup {
                 buffer.discard();
             }
         }
+    }
+
+    /// Makes the group tick through a runner, once the engine has workers; at engine build.
+    void runner(GroupRunner runner) {
+        this.runner = runner;
     }
 
     String name() {

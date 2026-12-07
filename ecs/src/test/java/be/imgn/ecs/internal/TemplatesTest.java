@@ -90,7 +90,7 @@ class TemplatesTest {
     }
 
     private static CommandBuffer buffer(WorldImpl world) {
-        var buffer = new CommandBuffer(world);
+        var buffer = CommandBuffer.newBuffer(world);
         buffer.recording(true);
         return buffer;
     }
@@ -490,7 +490,7 @@ class TemplatesTest {
     @Test
     @SuppressWarnings("NullAway")
     void recordingASpawnChecksTheRecordingFlagFirst() {
-        var buffer = new CommandBuffer(world);
+        var buffer = CommandBuffer.newBuffer(world);
 
         assertThatThrownBy(() -> buffer.spawn(null)).isInstanceOf(IllegalStateException.class);
         buffer.recording(true);

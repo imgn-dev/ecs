@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 /// id. The buffer accepts its handles of the current range only, the sequences issued since the range opened; a
 /// range opens when the buffer is created, applied or discarded, and takes a fresh id first when fewer than 2^31
 /// sequences are left under the current one, so a range never spans two ids.
-public final class CommandBuffer {
+public abstract sealed class CommandBuffer extends LeftPadding permits PaddedCommandBuffer {
 
     // An operation's code: the operation in the low OP_BITS bits, the component of an add or a remove above them,
     // so component ids stay below 2^28. Only a creation, a spawn, an add or a remove opens a run, and only adds and
@@ -40,23 +40,36 @@ public final class CommandBuffer {
     private static final int RELATION = 1;
     private static final int OWN = 2;
     private static final int DEAD = 4;
+    // The elements past their capacity a chunk buffer's arrays keep unwritten, 128 bytes or more: chunk buffers are
+    // written by several threads at once, and must never share a written cache line.
+    private static final int RESERVE_INTS = 32;
+    private static final int RESERVE_LONGS = 16;
+    private static final int RESERVE_REFERENCES = 32;
+    private static final int RESERVE_ROWS = 128;
 
     private final WorldImpl world;
     private final BufferIds ids;
     private final Commands commands;
     private final String notRecording;
 
-    private int[] codes = new int[INITIAL_CAPACITY];
-    private long[] operands = new long[INITIAL_CAPACITY];
+    private int[] codes;
+    private long[] operands;
     // The row of an add's value in the buffer's table of its component, the index of an activation operation's
     // target in switches, or of a spawn's template in spawns.
-    private int[] slots = new int[INITIAL_CAPACITY];
+    private int[] slots;
     private int count;
+    // The capacities: the number of elements before the arrays grow, short of their reserve.
+    private int limit;
+    private int switchLimit;
+    private int spawnLimit;
+    private final boolean reserved;
+    // The volume of the chunk buffers of a @Parallel system: an overflowing chunk buffer grows to at least it.
+    private @Nullable ChunkVolume volume;
     // The targets of the activation operations, cleared with the buffer so it keeps no system past its flush.
-    private @Nullable Switch[] switches = new Switch[INITIAL_CAPACITY];
+    private @Nullable Switch[] switches;
     private int switchCount;
     // The templates of the spawns, cleared with the buffer.
-    private @Nullable TemplateState[] spawns = new TemplateState[INITIAL_CAPACITY];
+    private @Nullable TemplateState[] spawns;
     private int spawnCount;
     // Indexed by component id, created on the first add of the component.
     private final @Nullable Table[] tables;
@@ -90,18 +103,55 @@ public final class CommandBuffer {
     private long[] relationTargets = new long[INITIAL_CAPACITY];
     private int relationCount;
 
-    CommandBuffer(WorldImpl world) {
-        this(world, "Commands record only while their system runs");
-    }
-
     /// Creates a buffer whose recording calls throw with a message of its own while it does not record.
-    CommandBuffer(WorldImpl world, String notRecording) {
+    ///
+    /// @param reserved whether every array keeps 128 bytes past its capacity unwritten, for a chunk buffer
+    CommandBuffer(WorldImpl world, String notRecording, boolean reserved) {
         this.world = world;
         this.notRecording = notRecording;
+        this.reserved = reserved;
+        limit = INITIAL_CAPACITY;
+        switchLimit = INITIAL_CAPACITY;
+        spawnLimit = INITIAL_CAPACITY;
+        codes = new int[INITIAL_CAPACITY + ints()];
+        operands = new long[INITIAL_CAPACITY + longs()];
+        slots = new int[INITIAL_CAPACITY + ints()];
+        switches = new Switch[INITIAL_CAPACITY + references()];
+        spawns = new TemplateState[INITIAL_CAPACITY + references()];
         ids = world.bufferIds();
         tables = new Table[world.componentCount()];
         id = ids.issue(this);
         commands = ApiAccess.commands().newCommands(this);
+    }
+
+    /// Creates a member's buffer.
+    static CommandBuffer newBuffer(WorldImpl world) {
+        return newBuffer(world, "Commands record only while their system runs");
+    }
+
+    /// Creates a buffer whose recording calls throw with a message of its own while it does not record.
+    static CommandBuffer newBuffer(WorldImpl world, String notRecording) {
+        return new PaddedCommandBuffer(world, notRecording, false);
+    }
+
+    /// Creates a chunk buffer of a `@Parallel` system, whose arrays keep their last 128 bytes unwritten and which
+    /// grows to at least the system's volume when it overflows.
+    static CommandBuffer newChunkBuffer(WorldImpl world, ChunkVolume volume) {
+        CommandBuffer buffer = new PaddedCommandBuffer(world, "Commands record only while their chunk runs", true);
+        buffer.volume = volume;
+        return buffer;
+    }
+
+    private int ints() {
+        return reserved ? RESERVE_INTS : 0;
+    }
+
+    private int longs() {
+        return reserved ? RESERVE_LONGS : 0;
+    }
+
+    private int references() {
+        return reserved ? RESERVE_REFERENCES : 0;
     }
 
     /// Returns the buffer's API view.
@@ -145,8 +195,8 @@ public final class CommandBuffer {
         requireNonNull(template, "template");
         var state = world.templateState(template);
         var handle = nextHandle();
-        if (spawnCount == spawns.length) {
-            spawns = Arrays.copyOf(spawns, spawnCount * 2);
+        if (spawnCount == spawnLimit) {
+            growSpawns(grown(spawnLimit, volume == null ? 0 : volume.spawns()));
         }
         spawns[spawnCount] = state;
         append(SPAWN, handle, spawnCount++);
@@ -187,8 +237,7 @@ public final class CommandBuffer {
         checkOperand(entity);
         var table = tables[componentId];
         if (table == null) {
-            table = new Table(0, world.descriptors(), new int[] {componentId}, INITIAL_CAPACITY);
-            tables[componentId] = table;
+            table = newTable(componentId, INITIAL_CAPACITY);
         }
         append(componentId << OP_BITS | ADD, entity, table.append(entity));
         return table;
@@ -199,14 +248,18 @@ public final class CommandBuffer {
     /// @param target the handle
     /// @param active `true` to activate, `false` to deactivate
     /// @throws IllegalStateException if the buffer does not record
+    /// @throws IllegalStateException if the engine was closed, checked next
     /// @throws IllegalArgumentException if `target` is a handle of another engine
     public void recordActivation(Activatable target, boolean active) {
         checkRecording();
+        if (world.closed()) {
+            throw new IllegalStateException("The engine is closed: its systems are no longer activated or deactivated");
+        }
         if (!(target instanceof Switch toggle) || toggle.world() != world) {
             throw new IllegalArgumentException(target + " is a handle of another engine");
         }
-        if (switchCount == switches.length) {
-            switches = Arrays.copyOf(switches, switchCount * 2);
+        if (switchCount == switchLimit) {
+            growSwitches(grown(switchLimit, volume == null ? 0 : volume.switches()));
         }
         switches[switchCount] = toggle;
         append(active ? ACTIVATE : DEACTIVATE, 0, switchCount++);
@@ -759,7 +812,7 @@ public final class CommandBuffer {
 
     /// Returns the capacity of the operation arrays.
     int capacity() {
-        return codes.length;
+        return limit;
     }
 
     /// Returns the real handle of a creation of the range the last apply resolved, by its offset in that range;
@@ -827,16 +880,80 @@ public final class CommandBuffer {
     }
 
     private void append(int code, long operand, int slot) {
-        if (count == codes.length) {
-            var capacity = count * 2;
-            codes = Arrays.copyOf(codes, capacity);
-            operands = Arrays.copyOf(operands, capacity);
-            slots = Arrays.copyOf(slots, capacity);
+        if (count == limit) {
+            growOperations(grown(limit, volume == null ? 0 : volume.operations()));
         }
         codes[count] = code;
         operands[count] = operand;
         slots[count] = slot;
         count++;
+    }
+
+    // A full array grows to double its capacity, or to the volume of the chunk buffers of its system if larger.
+    private static int grown(int capacity, int volume) {
+        return Math.max(capacity * 2, volume);
+    }
+
+    private void growOperations(int capacity) {
+        limit = capacity;
+        codes = Arrays.copyOf(codes, capacity + ints());
+        operands = Arrays.copyOf(operands, capacity + longs());
+        slots = Arrays.copyOf(slots, capacity + ints());
+    }
+
+    private void growSwitches(int capacity) {
+        switchLimit = capacity;
+        switches = Arrays.copyOf(switches, capacity + references());
+    }
+
+    private void growSpawns(int capacity) {
+        spawnLimit = capacity;
+        spawns = Arrays.copyOf(spawns, capacity + references());
+    }
+
+    private Table newTable(int componentId, int capacity) {
+        var table = new Table(0, world.descriptors(), new int[] {componentId}, capacity, reserved ? RESERVE_ROWS : 0);
+        tables[componentId] = table;
+        return table;
+    }
+
+    /// Grows the buffer to hold a volume without growing while it records: a chunk buffer, to its system's largest
+    /// volume in one tick. Never shrinks it.
+    void ensureCapacity(ChunkVolume volume) {
+        if (volume.operations() > limit) {
+            growOperations(volume.operations());
+        }
+        if (volume.switches() > switchLimit) {
+            growSwitches(volume.switches());
+        }
+        if (volume.spawns() > spawnLimit) {
+            growSpawns(volume.spawns());
+        }
+        if (volume.operations() > resolved.length) {
+            resolved = Arrays.copyOf(resolved, volume.operations());
+        }
+        var rows = volume.rows();
+        for (var component = 0; component < rows.length; component++) {
+            if (rows[component] != 0) {
+                var table = tables[component];
+                if (table == null) {
+                    newTable(component, rows[component]);
+                } else {
+                    table.ensureCapacity(rows[component]);
+                }
+            }
+        }
+    }
+
+    /// Adds what the buffer holds to a volume: its operations, activations, spawns and recorded values per component.
+    void addTo(ChunkVolume volume) {
+        volume.add(count, switchCount, spawnCount);
+        for (var component = 0; component < tables.length; component++) {
+            var table = tables[component];
+            if (table != null && table.size() != 0) {
+                volume.addRows(component, table.size());
+            }
+        }
     }
 
     private static int bufferId(long provisional) {

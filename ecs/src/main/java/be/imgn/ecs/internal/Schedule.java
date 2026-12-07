@@ -38,6 +38,11 @@ public final class Schedule {
     private final List<SystemInfo> systems;
     private final Map<String, String> phases = new HashMap<>();
     private final Map<String, int[]> orders = new TreeMap<>();
+    // The whole graph of every group, kept for the parallel groups: the release order of every node (systems by
+    // index, then each phase's entry and exit nodes), the edges, and the phase of each keyless node.
+    private int[] release = new int[0];
+    private @Nullable Graph graph;
+    private List<String> nodePhases = List.of();
 
     /// Checks the systems and phases and computes the defined order of every group.
     ///
@@ -123,6 +128,99 @@ public final class Schedule {
             }
         }
         return edges;
+    }
+
+    /// Returns the whole graph of a group, for running it on workers: its systems and its phases' keyless entry and
+    /// exit nodes, in release order, which is a topological order and restricted to systems the defined order; and
+    /// its ordering, phase, provided-value and `@Flush` barrier edges.
+    ///
+    /// @param group the group's binary name
+    /// @return the graph; empty for an unknown group
+    public GroupGraph graph(String group) {
+        var graph = this.graph;
+        var systemCount = systems.size();
+        var local = new int[release.length];
+        Arrays.fill(local, -1);
+        var nodes = new int[release.length];
+        var count = 0;
+        for (var node : release) {
+            if (group.equals(groupOfNode(node, systemCount))) {
+                local[node] = count;
+                nodes[count++] = node < systemCount ? node : -1;
+            }
+        }
+        var edges = new IntPairs();
+        if (graph != null) {
+            for (var node : release) {
+                if (local[node] >= 0) {
+                    for (var successor : graph.successors(node)) {
+                        if (local[successor] >= 0) {
+                            edges.add(local[node], local[successor]);
+                        }
+                    }
+                }
+            }
+        }
+        for (var edge : barriers(group)) {
+            edges.add(local[edge.from()], local[edge.to()]);
+        }
+        var successors = edges.toGraph(count);
+        var start = new int[count + 1];
+        var flat = new int[successors.successors.length];
+        var at = 0;
+        for (var node = 0; node < count; node++) {
+            start[node] = at;
+            for (var successor : successors.successors(node)) {
+                flat[at++] = successor;
+            }
+        }
+        start[count] = at;
+        return new GroupGraph(Arrays.copyOf(nodes, count), start, flat);
+    }
+
+    private @Nullable String groupOfNode(int node, int systemCount) {
+        if (node < systemCount) {
+            return systems.get(node).group();
+        }
+        var phase = nodePhases.get(node - systemCount);
+        var owner = phases.get(phase);
+        return owner == null ? phase : owner;
+    }
+
+    /// A group's whole graph: its nodes in release order, each a system's index into the list of systems the
+    /// schedule was built from, or `-1` for a keyless phase entry or exit node; and their successors, as
+    /// indices into the nodes, in compressed rows.
+    public static final class GroupGraph {
+        private final int[] nodes;
+        private final int[] successorStart;
+        private final int[] successors;
+
+        GroupGraph(int[] nodes, int[] successorStart, int[] successors) {
+            this.nodes = nodes;
+            this.successorStart = successorStart;
+            this.successors = successors;
+        }
+
+        /// Returns the nodes in release order.
+        ///
+        /// @return the nodes; a copy
+        public int[] nodes() {
+            return nodes.clone();
+        }
+
+        /// Returns the start of each node's successors in [#successors()], with one more element at the end.
+        ///
+        /// @return the starts; a copy
+        public int[] successorStart() {
+            return successorStart.clone();
+        }
+
+        /// Returns the successors of every node, by node.
+        ///
+        /// @return the successors; a copy
+        public int[] successors() {
+            return successors.clone();
+        }
     }
 
     /// An edge between two systems.
@@ -421,8 +519,10 @@ public final class Schedule {
             }
             var byGroup = new HashMap<String, IntPairs>();
             var released = 0;
+            var release = new int[nodeCount];
             while (!ready.isEmpty()) {
                 var node = ready.next();
+                release[released] = node;
                 var group = node < systems.size() ? systems.get(node).group() : null;
                 if (group != null) {
                     byGroup.computeIfAbsent(group, key -> new IntPairs()).add(node, 0);
@@ -441,6 +541,9 @@ public final class Schedule {
                 var members = byGroup.get(group);
                 schedule.orders.put(group, members == null ? new int[0] : members.firsts());
             }
+            schedule.release = release;
+            schedule.graph = graph;
+            schedule.nodePhases = List.copyOf(nodePhases);
         }
 
         // Whether node a comes before node b in a cycle's message: systems by key, before every keyless node.

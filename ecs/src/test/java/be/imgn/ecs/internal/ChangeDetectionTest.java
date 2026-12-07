@@ -293,7 +293,7 @@ class ChangeDetectionTest {
         world.track(healthId);
         var overwritten = withHealth(1);
         var readded = withHealth(1);
-        var buffer = new CommandBuffer(world);
+        var buffer = CommandBuffer.newBuffer(world);
         buffer.recording(true);
         var healths = new HealthStore(world.support(), healthId, false, buffer.commands());
         var addedBefore = addedStamp(overwritten, healthId);

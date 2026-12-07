@@ -27,7 +27,7 @@ class CommandBufferTest {
     private final WorldImpl world = Fixtures.world();
 
     private CommandBuffer buffer() {
-        var buffer = new CommandBuffer(world);
+        var buffer = CommandBuffer.newBuffer(world);
         buffer.recording(true);
         return buffer;
     }
@@ -128,7 +128,7 @@ class CommandBufferTest {
         world.bufferIds().next(Integer.MAX_VALUE);
         var buffer = buffer();
         assertThat(buffer.id()).isEqualTo(Integer.MAX_VALUE);
-        assertThatThrownBy(() -> new CommandBuffer(world))
+        assertThatThrownBy(() -> CommandBuffer.newBuffer(world))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("exhausted");
 

@@ -72,8 +72,7 @@ final class Ordering {
             }
             var systems = new ArrayList<SystemNode>();
             var refs = placements.systemsOf(type);
-            for (int index = 0; index < refs.size(); index++) {
-                var system = refs.get(index);
+            for (var system : refs) {
                 var placement = system.placement();
                 // A standalone system has no group and no edges.
                 if (placement == null) {
@@ -84,7 +83,7 @@ final class Ordering {
                 systems.add(new SystemNode(
                         name,
                         type.getQualifiedName().toString(),
-                        index,
+                        system.index(),
                         system.name(),
                         binaryName(context, placement.group()),
                         binaryName(context, placement.phase()),

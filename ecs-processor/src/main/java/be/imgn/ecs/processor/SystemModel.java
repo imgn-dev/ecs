@@ -1,13 +1,7 @@
 package be.imgn.ecs.processor;
 
-import be.imgn.ecs.processor.SystemParameter.CommandsParameter;
 import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
-import be.imgn.ecs.processor.SystemParameter.QueryParameter;
-import be.imgn.ecs.processor.SystemParameter.StoreParameter;
-import be.imgn.ecs.processor.SystemParameter.ValueParameter;
-import be.imgn.ecs.processor.SystemParameter.WorldParameter;
 import java.util.List;
-import java.util.stream.Stream;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import org.jspecify.annotations.Nullable;
@@ -33,7 +27,8 @@ record SystemModel(
         AspectModel aspect,
         float interval,
         List<ConstraintModel> constraints,
-        @Nullable Provision provision) {
+        @Nullable Provision provision)
+        implements MemberModel {
 
     /// Returns whether the system is `@Standalone`: in no group, run only when ticked through its handle.
     boolean standalone() {
@@ -44,78 +39,6 @@ record SystemModel(
     /// and its aspect requires nothing.
     boolean noEntity() {
         return !aspect.hasRequirement();
-    }
-
-    /// Returns the component parameters, in declared order.
-    List<ComponentParameter> components() {
-        return parameters.stream()
-                .filter(ComponentParameter.class::isInstance)
-                .map(ComponentParameter.class::cast)
-                .toList();
-    }
-
-    /// Returns the component parameters the system writes: those that are not `@Read`, in declared order.
-    List<ComponentParameter> written() {
-        return components().stream().filter(parameter -> !parameter.read()).toList();
-    }
-
-    /// Returns the components the method's change filters name that are not component parameters, `@Changed` first,
-    /// without duplicates: the system needs their ids for the stamp tests.
-    List<TypeElement> filterOnly() {
-        var taken = components().stream().map(ComponentParameter::component).toList();
-        return Stream.concat(aspect.changed().stream(), aspect.added().stream())
-                .distinct()
-                .filter(component -> !taken.contains(component))
-                .toList();
-    }
-
-    /// Returns whether the system takes a start, `begin()`, on each run: it writes a component parameter or a
-    /// writable store, or it filters by change, on the method or on a `Query` parameter. Its start is observed by
-    /// nothing otherwise.
-    boolean begins() {
-        return !written().isEmpty()
-                || stores().stream().anyMatch(store -> !store.read())
-                || aspect.filtered()
-                || queries().stream().anyMatch(query -> query.aspect().filtered());
-    }
-
-    /// Returns the store parameters, in declared order.
-    List<StoreParameter> stores() {
-        return parameters.stream()
-                .filter(StoreParameter.class::isInstance)
-                .map(StoreParameter.class::cast)
-                .toList();
-    }
-
-    /// Returns the query parameters, in declared order.
-    List<QueryParameter> queries() {
-        return parameters.stream()
-                .filter(QueryParameter.class::isInstance)
-                .map(QueryParameter.class::cast)
-                .toList();
-    }
-
-    /// Returns the value parameters, in declared order.
-    List<ValueParameter> values() {
-        return parameters.stream()
-                .filter(ValueParameter.class::isInstance)
-                .map(ValueParameter.class::cast)
-                .toList();
-    }
-
-    /// Returns whether a parameter takes the `World`.
-    boolean takesWorld() {
-        return parameters.stream().anyMatch(WorldParameter.class::isInstance);
-    }
-
-    /// Returns whether a parameter takes the system's `Commands`.
-    boolean takesCommands() {
-        return parameters.stream().anyMatch(CommandsParameter.class::isInstance);
-    }
-
-    /// Returns whether the system has a buffer: it takes `Commands` or a store, which the buffer owns.
-    boolean buffered() {
-        return takesCommands() || !stores().isEmpty();
     }
 
     /// Returns whether the aspect is that of the component parameters alone: every one non-null, and no aspect

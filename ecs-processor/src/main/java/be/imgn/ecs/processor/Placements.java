@@ -22,6 +22,9 @@ import org.jspecify.annotations.Nullable;
 /// Reads methods of source and of class files alike.
 final class Placements {
 
+    private static final List<String> OBSERVER_ANNOTATIONS =
+            List.of(Names.ON_ADD, Names.ON_REMOVE, Names.ON_CREATE, Names.ON_DESTROY);
+
     private final ProcessingContext context;
 
     Placements(ProcessingContext context) {
@@ -50,9 +53,29 @@ final class Placements {
         return List.copyOf(annotations.values());
     }
 
-    /// Returns whether a method is a system: it carries a group or a phase annotation, or `@Standalone`.
+    /// Returns whether a method is a system: it carries a group or a phase annotation, or `@Standalone`, and no
+    /// observer
+    /// annotation, which makes it an observer whatever else it carries.
     boolean isSystem(Element method) {
-        return isStandalone(method) || !annotations(method).isEmpty();
+        return !isObserver(method)
+                && (isStandalone(method) || !annotations(method).isEmpty());
+    }
+
+    /// Returns whether a method is an observer: it carries `@OnAdd`, `@OnRemove`, `@OnCreate` or `@OnDestroy`.
+    static boolean isObserver(Element method) {
+        return !observerAnnotations(method).isEmpty();
+    }
+
+    /// Returns the observer annotations of a method, in the order `@OnAdd`, `@OnRemove`, `@OnCreate`, `@OnDestroy`.
+    static List<String> observerAnnotations(Element method) {
+        return OBSERVER_ANNOTATIONS.stream()
+                .filter(name -> MoreElements.isAnnotatedWith(method, name))
+                .toList();
+    }
+
+    /// Returns whether a method is a member of its host: a system or an observer.
+    boolean isMember(Element method) {
+        return isObserver(method) || isSystem(method);
     }
 
     /// Returns whether a method is annotated `@Standalone`.
@@ -109,16 +132,24 @@ final class Placements {
         return types;
     }
 
-    /// Returns the systems a class declares, in declaration order: its methods with exactly one group or phase
-    /// annotation that places them, and its `@Standalone` methods with none, whose placement is `null`. A system's
-    /// position in the list is its declaration index.
+    /// Returns the systems a class declares, in declaration order, observers aside: its methods with exactly one group
+    /// or phase annotation that places them, and its `@Standalone` methods with none, whose placement is `null`. A
+    /// system's declaration index is its position among the class's members, systems and observers alike.
     List<SystemRef> systemsOf(TypeElement type) {
         var systems = new ArrayList<SystemRef>();
+        int index = 0;
         for (var method : ElementFilter.methodsIn(type.getEnclosedElements())) {
+            if (!isMember(method)) {
+                continue;
+            }
+            int declarationIndex = index++;
+            if (isObserver(method)) {
+                continue;
+            }
             var annotations = annotations(method);
             boolean standalone = isStandalone(method);
             if (annotations.isEmpty() && standalone) {
-                systems.add(new SystemRef(method, null));
+                systems.add(new SystemRef(method, null, declarationIndex));
                 continue;
             }
             if (annotations.size() != 1 || standalone) {
@@ -126,7 +157,7 @@ final class Placements {
             }
             var placement = placement(annotations.getFirst());
             if (placement != null) {
-                systems.add(new SystemRef(method, placement));
+                systems.add(new SystemRef(method, placement, declarationIndex));
             }
         }
         return systems;
@@ -148,7 +179,8 @@ final class Placements {
     ///
     /// @param method its method
     /// @param placement where it runs, or `null` for a standalone system
-    record SystemRef(ExecutableElement method, @Nullable Placement placement) {
+    /// @param index its declaration index: its position among the class's members, systems and observers alike
+    record SystemRef(ExecutableElement method, @Nullable Placement placement, int index) {
 
         /// Returns the system's name, its method's.
         String name() {

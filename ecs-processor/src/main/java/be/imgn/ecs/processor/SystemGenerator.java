@@ -112,8 +112,9 @@ final class SystemGenerator {
         return JavaFile.newBuilder(name.packageName(), type.build()).build();
     }
 
-    // The fields and constructor parameters of the system's Commands, stores, queries and value slots.
-    private static void addInputs(Type.Builder type, Method.Builder constructor, SystemModel system) {
+    /// Adds the fields and constructor parameters of a member's `Commands`, stores, queries and value slots, and of the
+    /// slot of the value a system provides.
+    static void addInputs(Type.Builder type, Method.Builder constructor, MemberModel system) {
         if (system.takesCommands()) {
             type.addField(Names.COMMANDS_TYPE, "commands", Modifier.PRIVATE, Modifier.FINAL);
             constructor.addParameter(Names.COMMANDS_TYPE, "commands").addStatement("this.commands = commands");
@@ -147,12 +148,6 @@ final class SystemGenerator {
     private static boolean stamping(SystemModel system) {
         return !system.noEntity()
                 && (!system.written().isEmpty() || system.aspect().filtered());
-    }
-
-    // Whether the run reads the system's last start, for a change filter on the method or on a Query parameter.
-    private static boolean windowed(SystemModel system) {
-        return system.aspect().filtered()
-                || system.queries().stream().anyMatch(query -> query.aspect().filtered());
     }
 
     // The queries become usable before the loop, are reset after each call, and become unusable after the loop, in a
@@ -199,7 +194,7 @@ final class SystemGenerator {
     // The system's start, its last start for a change filter, and the start handed to each writable store.
     private static void begin(Method.Builder run, SystemModel system) {
         run.addStatement("int start = begin()");
-        if (windowed(system)) {
+        if (system.windowed()) {
             run.addStatement("int since = since()");
         }
         var stores = system.stores();
@@ -233,8 +228,8 @@ final class SystemGenerator {
         return Float.toString(value) + "f";
     }
 
-    // Each value a system consumes, read once per run into a local; a non-null reference one checked once.
-    private static void read(Method.Builder run, SystemModel system) {
+    /// Reads each value a member consumes, once per run into a local, and checks a non-null reference one once.
+    static void read(Method.Builder run, MemberModel system) {
         var values = system.values();
         for (int index = 0; index < values.size(); index++) {
             var parameter = values.get(index);
@@ -494,7 +489,7 @@ final class SystemGenerator {
                 loop.addStatement("c$L.$$attach(table, table.column(id$L))", index, index);
             }
         }
-        if (system.parameters().stream().anyMatch(EntityIdParameter.class::isInstance)) {
+        if (system.takesEntityId()) {
             loop.addStatement("$T entities = table.entities()", ArrayTypeName.of(PrimitiveTypeName.LONG));
         }
     }
@@ -535,9 +530,8 @@ final class SystemGenerator {
         }
     }
 
-    // Statements on a component, guarded by its presence local when the parameter is @Nullable.
-    private static void optional(
-            CodeBlock.Builder loop, ComponentParameter parameter, int index, CodeBlock statements) {
+    /// Adds statements on a component, guarded by its presence local when the parameter is `@Nullable`.
+    static void optional(CodeBlock.Builder loop, ComponentParameter parameter, int index, CodeBlock statements) {
         if (parameter.nullable()) {
             loop.beginControlFlow("if (p$L)", index).add(statements).endControlFlow();
         } else {
@@ -545,13 +539,14 @@ final class SystemGenerator {
         }
     }
 
-    // The index of a component parameter among the component parameters, which names its fields and locals.
-    private static int index(SystemModel system, ComponentParameter parameter) {
+    /// Returns the index of a component parameter among the component parameters, which names its fields and locals.
+    static int index(MemberModel system, ComponentParameter parameter) {
         return system.components().indexOf(parameter);
     }
 
-    // The id field of a component a change filter names: its parameter's, or one numbered after the parameters'.
-    private static String id(SystemModel system, TypeElement component) {
+    /// Returns the id field of a component a change filter names: its parameter's, or one numbered after the
+    /// parameters'.
+    static String id(MemberModel system, TypeElement component) {
         var parameters = system.components();
         for (int index = 0; index < parameters.size(); index++) {
             if (parameters.get(index).component().equals(component)) {
@@ -561,7 +556,8 @@ final class SystemGenerator {
         return "id" + (parameters.size() + system.filterOnly().indexOf(component));
     }
 
-    private static Generated generated(Map<TypeElement, Generated> components, ComponentParameter parameter) {
+    /// Returns what was generated for a component parameter's component.
+    static Generated generated(Map<TypeElement, Generated> components, ComponentParameter parameter) {
         return Objects.requireNonNull(components.get(parameter.component()));
     }
 
@@ -571,6 +567,11 @@ final class SystemGenerator {
     }
 
     private static CodeBlock arguments(SystemModel system) {
+        return arguments(system, CodeBlock.of("entities[row]"));
+    }
+
+    /// Returns the arguments of a member's call, the entity handle given as an expression.
+    static CodeBlock arguments(MemberModel system, CodeBlock entity) {
         var arguments = new ArrayList<CodeBlock>();
         int component = 0;
         int store = 0;
@@ -586,7 +587,7 @@ final class SystemGenerator {
                         }
                         case ComponentParameter _ -> CodeBlock.of("c$L", component++);
                         case DeltaParameter _ -> CodeBlock.of("delta");
-                        case EntityIdParameter _ -> CodeBlock.of("entities[row]");
+                        case EntityIdParameter _ -> entity;
                         case WorldParameter _ -> CodeBlock.of("world");
                         case CommandsParameter _ -> CodeBlock.of("commands");
                         case StoreParameter _ -> CodeBlock.of("s$L", store++);

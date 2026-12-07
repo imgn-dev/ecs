@@ -30,6 +30,10 @@ final class Names {
     static final String AFTER_LIST = "be.imgn.ecs.After.List";
     static final String STANDALONE = "be.imgn.ecs.Standalone";
     static final String VALUE_ANNOTATION = "be.imgn.ecs.ValueAnnotation";
+    static final String ON_ADD = "be.imgn.ecs.OnAdd";
+    static final String ON_REMOVE = "be.imgn.ecs.OnRemove";
+    static final String ON_CREATE = "be.imgn.ecs.OnCreate";
+    static final String ON_DESTROY = "be.imgn.ecs.OnDestroy";
     static final String CONDITIONING_ANNOTATION = "be.imgn.inject.ConditioningAnnotation";
     static final String INTERCEPTING_ANNOTATION = "be.imgn.inject.InterceptingAnnotation";
     static final String NULLABLE = "org.jspecify.annotations.Nullable";
@@ -49,8 +53,12 @@ final class Names {
     static final ClassName ENGINE_CONTEXT = ClassName.of("be.imgn.ecs.spi", "EngineContext");
     static final ClassName STORE_SUPPORT = ClassName.of("be.imgn.ecs.spi", "StoreSupport");
     static final ClassName GENERATED_SYSTEM = ClassName.of("be.imgn.ecs.spi", "GeneratedSystem");
+    static final ClassName GENERATED_OBSERVER = ClassName.of("be.imgn.ecs.spi", "GeneratedObserver");
+    static final ClassName EVENT_BATCH = ClassName.of("be.imgn.ecs.spi", "EventBatch");
     static final ClassName SYSTEM_CONTRIBUTION = ClassName.of("be.imgn.ecs.spi", "SystemContribution");
     static final ClassName SYSTEM_INFO = ClassName.of("be.imgn.ecs.spi", "SystemInfo");
+    static final ClassName OBSERVER_INFO = ClassName.of("be.imgn.ecs.spi", "ObserverInfo");
+    static final ClassName OBSERVER_EVENT = ClassName.of("be.imgn.ecs.spi", "ObserverEvent");
     static final ClassName PHASE_DESCRIPTOR = ClassName.of("be.imgn.ecs.spi", "PhaseDescriptor");
     static final ClassName ORDERING_CONSTRAINT = ClassName.of("be.imgn.ecs.spi", "OrderingConstraint");
     static final ClassName TABLE = ClassName.of("be.imgn.ecs.spi", "Table");

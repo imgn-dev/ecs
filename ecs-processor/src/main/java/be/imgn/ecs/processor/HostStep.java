@@ -11,14 +11,13 @@ import be.imgn.gaia.processing.ProcessingContext;
 import be.imgn.gaia.processing.Step;
 import be.imgn.gaia.processing.source.ClassName;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -26,12 +25,13 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
 import org.jspecify.annotations.Nullable;
 
-/// Checks the classes declaring methods annotated with a group or a phase annotation or `@Standalone`, the hosts, and
-/// generates a system class per system method and a contribution per host. Reports `@Flush`, `@Interval`, `@Before` and
-/// `@After` on a method that is not a system, and aspect annotations and change filters outside systems and their
-/// `Query`
-/// parameters. Once the rounds are over, reports the ordering cycles of the hosts it generated systems for, provider
-/// edges included, and the values two unconditional hosts of this compilation both provide.
+/// Checks the classes declaring systems, methods annotated with a group or a phase annotation or `@Standalone`, or
+/// observers, methods annotated `@OnAdd`, `@OnRemove`, `@OnCreate` or `@OnDestroy`: the hosts. Generates a system class
+/// per system method, an observer class per observer method and a contribution per host. Reports `@Flush`,
+/// `@Interval`, `@Before` and `@After` on a method that is neither, and aspect annotations and change filters outside
+/// systems, observers and their `Query` parameters. Once the rounds are over, reports the ordering cycles of the hosts
+/// it generated systems for, provider edges included, and the values two unconditional hosts of this compilation both
+/// provide.
 ///
 /// A host whose components of this compilation are not processed yet, such as one held back for a type another
 /// processor generates, is given back, to be processed in a later round; so is a host one of whose reusable aspects
@@ -65,7 +65,11 @@ record HostStep(
                 Names.AFTER_LIST,
                 Names.STANDALONE,
                 Names.CHANGED,
-                Names.ADDED);
+                Names.ADDED,
+                Names.ON_ADD,
+                Names.ON_REMOVE,
+                Names.ON_CREATE,
+                Names.ON_DESTROY);
     }
 
     @Override
@@ -83,6 +87,9 @@ record HostStep(
             annotated.addAll(elements.withAnnotationsAnnotatedWith(meta));
         }
         annotated.addAll(elements.annotatedWith(Names.STANDALONE));
+        for (var annotation : List.of(Names.ON_ADD, Names.ON_REMOVE, Names.ON_CREATE, Names.ON_DESTROY)) {
+            annotated.addAll(elements.annotatedWith(annotation));
+        }
         for (var element : annotated) {
             if (element.getKind() == ElementKind.METHOD) {
                 hosts.add(MoreElements.enclosingType(element).orElseThrow());
@@ -90,7 +97,7 @@ record HostStep(
         }
         var deferred = new LinkedHashSet<Element>();
         for (var host : hosts) {
-            var methods = systemMethods(host);
+            var methods = members(host);
             var name = host.getQualifiedName().toString();
             var unresolved = unresolvedAspects(methods);
             if (unresolved.isEmpty()) {
@@ -114,7 +121,7 @@ record HostStep(
             if (host == null) {
                 return;
             }
-            for (var element : aspectTargets(systemMethods(host))) {
+            for (var element : aspectTargets(members(host))) {
                 for (var reader : context.annotationsAnnotatedWith(element, Names.ASPECT_ANNOTATION)) {
                     var type = MoreElements.asType(
                             reader.mirror().getAnnotationType().asElement());
@@ -147,7 +154,7 @@ record HostStep(
             methods.addAll(elements.annotatedWith(annotation));
         }
         for (var method : methods) {
-            if (isSystem(method)) {
+            if (isMember(method)) {
                 continue;
             }
             for (var annotation : List.of(Names.FLUSH, Names.INTERVAL, Names.BEFORE, Names.AFTER)) {
@@ -167,6 +174,13 @@ record HostStep(
     private List<ExecutableElement> systemMethods(TypeElement host) {
         return ElementFilter.methodsIn(host.getEnclosedElements()).stream()
                 .filter(this::isSystem)
+                .toList();
+    }
+
+    // The systems and observers of a host, in declaration order.
+    private List<ExecutableElement> members(TypeElement host) {
+        return ElementFilter.methodsIn(host.getEnclosedElements()).stream()
+                .filter(this::isMember)
                 .toList();
     }
 
@@ -196,47 +210,70 @@ record HostStep(
         return unresolved;
     }
 
-    // Returns the host's system methods if it waits for a component, else none.
+    // Returns the host's members if it waits for a component, else none.
     private List<ExecutableElement> processHost(TypeElement host, List<ExecutableElement> methods) {
-        var checker = new SystemChecker(context, this::isTag, values);
-        boolean valid = checker.checkHost(host);
-        var systems = new ArrayList<SystemModel>();
-        var names = new HashSet<String>();
-        for (var method : methods) {
-            if (!names.add(method.getSimpleName().toString())) {
-                context.diagnostics()
-                        .on(method)
-                        .error("A class has one system per name, and " + host.getSimpleName() + " already has a system"
-                                + " named " + method.getSimpleName() + ": rename one of them");
-                valid = false;
-            }
-            var system = checker.check(method);
-            if (system.isPresent()) {
-                systems.add(system.get());
-            } else {
-                valid = false;
-            }
-        }
-        valid &= checkProviders(host, systems);
-        if (!valid) {
+        var members = checkMembers(host, methods);
+        if (members == null) {
             return List.of();
         }
         var resolved = new LinkedHashMap<TypeElement, Generated>();
-        // Both resolutions run, so that every error of the host is reported.
-        var taken = resolveComponents(systems, resolved);
-        var stores = resolveStores(systems);
-        var filters = resolveFilters(systems);
+        // Every resolution runs, so that every error of the host is reported.
+        var taken = resolveComponents(members, resolved);
+        var stores = resolveStores(members);
+        var filters = resolveFilters(members);
         if (taken == Resolution.FAILED || stores == Resolution.FAILED || filters == Resolution.FAILED) {
             return List.of();
         }
         if (taken == Resolution.WAITING || stores == Resolution.WAITING || filters == Resolution.WAITING) {
             return methods;
         }
-        systems.forEach(system -> noteStoreWrites(system, resolved));
-        generate(host, systems, resolved);
+        members.forEach(member -> noteStoreWrites(member, resolved));
+        generate(host, members, resolved);
         ordering.addHost(context, host);
-        recordProviders(host, systems);
+        recordProviders(host, members);
         return List.of();
+    }
+
+    // Checks the host and its members, and returns their models, or null after reporting a problem.
+    private @Nullable List<MemberModel> checkMembers(TypeElement host, List<ExecutableElement> methods) {
+        var checker = new SystemChecker(context, this::isTag, values);
+        boolean hasSystems = methods.stream().anyMatch(this::isSystem);
+        boolean hasObservers = methods.stream().anyMatch(Placements::isObserver);
+        boolean valid = checker.checkHost(
+                host, hasSystems ? (hasObservers ? "systems and observers" : "systems") : "observers");
+        var members = new ArrayList<MemberModel>();
+        var names = new LinkedHashMap<String, ExecutableElement>();
+        for (var method : methods) {
+            var earlier = names.putIfAbsent(method.getSimpleName().toString(), method);
+            if (earlier != null) {
+                reportDuplicate(host, earlier, method);
+                valid = false;
+            }
+            Optional<? extends MemberModel> member =
+                    Placements.isObserver(method) ? checker.checkObserver(method) : checker.check(method);
+            if (member.isPresent()) {
+                members.add(member.get());
+            } else {
+                valid = false;
+            }
+        }
+        var systems = members.stream()
+                .filter(SystemModel.class::isInstance)
+                .map(SystemModel.class::cast)
+                .toList();
+        valid &= checkProviders(host, systems);
+        return valid ? members : null;
+    }
+
+    // A method name identifies one member of its host, systems and observers alike: the later of two is reported.
+    private void reportDuplicate(TypeElement host, ExecutableElement earlier, ExecutableElement method) {
+        boolean observers = Placements.isObserver(earlier) || Placements.isObserver(method);
+        var what = Placements.isObserver(earlier) ? "an observer" : "a system";
+        context.diagnostics()
+                .on(method)
+                .error("A class has one " + (observers ? "system or observer" : "system") + " per name, and "
+                        + host.getSimpleName() + " already has " + what + " named " + method.getSimpleName()
+                        + ": rename one of them");
     }
 
     // A value has one provider per engine, so a host never provides one twice, whatever its conditions. Reports each
@@ -263,12 +300,13 @@ record HostStep(
     }
 
     // The providers of a generated host, for the check across hosts once the rounds are over.
-    private void recordProviders(TypeElement host, List<SystemModel> systems) {
+    private void recordProviders(TypeElement host, List<MemberModel> members) {
         var name = context.elements().getBinaryName(host).toString();
         boolean conditional = !context.annotationsAnnotatedWith(host, Names.CONDITIONING_ANNOTATION)
                 .isEmpty();
-        for (int index = 0; index < systems.size(); index++) {
-            var provision = systems.get(index).provision();
+        for (int index = 0; index < members.size(); index++) {
+            var member = members.get(index);
+            var provision = member.provision();
             if (provision != null) {
                 values.provider(
                         provision.value().binaryName(context.elements()),
@@ -276,7 +314,7 @@ record HostStep(
                                 name,
                                 host.getQualifiedName().toString(),
                                 index,
-                                systems.get(index).method().getSimpleName().toString(),
+                                member.method().getSimpleName().toString(),
                                 conditional));
             }
         }
@@ -321,7 +359,7 @@ record HostStep(
         for (var element : annotated) {
             var enclosing = element.getEnclosingElement();
             var method = element.getKind() == ElementKind.PARAMETER && enclosing != null ? enclosing : element;
-            if (method.getKind() == ElementKind.METHOD && isSystem(method)) {
+            if (method.getKind() == ElementKind.METHOD && isMember(method)) {
                 continue;
             }
             var where = element.getKind() == ElementKind.PARAMETER
@@ -348,11 +386,15 @@ record HostStep(
         return new Placements(context).isSystem(method);
     }
 
+    private boolean isMember(Element method) {
+        return new Placements(context).isMember(method);
+    }
+
     // Resolves the components of the component parameters into what was generated for each, and rejects tags.
-    private Resolution resolveComponents(List<SystemModel> systems, Map<TypeElement, Generated> resolved) {
+    private Resolution resolveComponents(List<MemberModel> members, Map<TypeElement, Generated> resolved) {
         var resolution = Resolution.READY;
         for (var parameter :
-                systems.stream().flatMap(system -> system.components().stream()).toList()) {
+                members.stream().flatMap(member -> member.components().stream()).toList()) {
             var outcome = outcome(parameter);
             if (outcome instanceof Generated generated && generated.tag()) {
                 context.diagnostics()
@@ -371,10 +413,10 @@ record HostStep(
     }
 
     // Checks that the component of every store parameter has its $C$$Store, or will have it.
-    private Resolution resolveStores(List<SystemModel> systems) {
+    private Resolution resolveStores(List<MemberModel> members) {
         var resolution = Resolution.READY;
         for (var parameter :
-                systems.stream().flatMap(system -> system.stores().stream()).toList()) {
+                members.stream().flatMap(member -> member.stores().stream()).toList()) {
             var component = parameter.component();
             if (!context.isFromSource(component)) {
                 if (!hasStore(parameter)) {
@@ -394,22 +436,23 @@ record HostStep(
 
     // Waits for the components of this compilation that the change filters name, so that @Changed naming one that
     // turns out to be a tag is reported when the host is checked again.
-    private Resolution resolveFilters(List<SystemModel> systems) {
+    private Resolution resolveFilters(List<MemberModel> members) {
         var resolution = Resolution.READY;
-        for (var system : systems) {
+        for (var member : members) {
+            var named = new ArrayList<TypeElement>();
             var aspects = new ArrayList<AspectModel>();
-            aspects.add(system.aspect());
-            system.queries().forEach(query -> aspects.add(query.aspect()));
+            aspects.add(member.aspect());
+            member.queries().forEach(query -> aspects.add(query.aspect()));
             for (var aspect : aspects) {
-                for (var component : Stream.concat(aspect.changed().stream(), aspect.added().stream())
-                        .filter(context::isFromSource)
-                        .toList()) {
-                    var outcome = components.outcome(component);
-                    if (outcome instanceof Failed) {
-                        resolution = Resolution.FAILED;
-                    } else if (outcome == null && resolution == Resolution.READY) {
-                        resolution = Resolution.WAITING;
-                    }
+                named.addAll(aspect.changed());
+                named.addAll(aspect.added());
+            }
+            for (var component : named.stream().filter(context::isFromSource).toList()) {
+                var outcome = components.outcome(component);
+                if (outcome instanceof Failed) {
+                    resolution = Resolution.FAILED;
+                } else if (outcome == null && resolution == Resolution.READY) {
+                    resolution = Resolution.WAITING;
                 }
             }
         }
@@ -478,12 +521,12 @@ record HostStep(
 
     // A store write to the current entity's C and the system's writable C parameter both write the same row: a note,
     // never a warning, since such a system may well be correct and builds run with -Werror.
-    private void noteStoreWrites(SystemModel system, Map<TypeElement, Generated> resolved) {
-        for (var store : system.stores()) {
+    private void noteStoreWrites(MemberModel member, Map<TypeElement, Generated> resolved) {
+        for (var store : member.stores()) {
             if (store.read()) {
                 continue;
             }
-            for (var parameter : system.components()) {
+            for (var parameter : member.components()) {
                 if (parameter.read() || !parameter.component().equals(store.component())) {
                     continue;
                 }
@@ -502,11 +545,15 @@ record HostStep(
         }
     }
 
-    private void generate(TypeElement host, List<SystemModel> systems, Map<TypeElement, Generated> resolved) {
-        for (var system : systems) {
-            context.sources().write(SystemGenerator.generate(host, system, resolved), host);
+    private void generate(TypeElement host, List<MemberModel> members, Map<TypeElement, Generated> resolved) {
+        for (var member : members) {
+            var source = switch (member) {
+                case SystemModel system -> SystemGenerator.generate(host, system, resolved);
+                case ObserverModel observer -> ObserverGenerator.generate(host, observer, resolved);
+            };
+            context.sources().write(source, host);
         }
-        context.sources().write(ContributionGenerator.generate(context.elements(), host, systems), host);
+        context.sources().write(ContributionGenerator.generate(context.elements(), host, members), host);
     }
 
     /// Whether the components a host's systems take are all generated, one of this compilation is not processed

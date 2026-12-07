@@ -1,6 +1,6 @@
 package be.imgn.ecs.spi;
 
-public abstract sealed class MemberInfo permits SystemInfo {
+public abstract sealed class MemberInfo permits SystemInfo, ObserverInfo {
     private final String host;
     private final String method;
     private final int declarationIndex;

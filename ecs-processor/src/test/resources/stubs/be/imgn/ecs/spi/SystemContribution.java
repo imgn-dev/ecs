@@ -8,4 +8,8 @@ public abstract class SystemContribution {
     public List<ValueUse> values() {
         return List.of();
     }
+
+    public GeneratedObserver[] observers(EngineContext context) {
+        return new GeneratedObserver[0];
+    }
 }

@@ -1,5 +1,6 @@
 package be.imgn.ecs.processor;
 
+import be.imgn.ecs.processor.ObserverModel.Event;
 import be.imgn.ecs.processor.Placements.Placement;
 import be.imgn.ecs.processor.SystemParameter.CommandsParameter;
 import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
@@ -127,7 +128,10 @@ final class SystemChecker {
     }
 
     /// Checks a host class, and returns whether it is valid.
-    boolean checkHost(TypeElement host) {
+    ///
+    /// @param host the host
+    /// @param members what it declares, for messages: `systems`, `observers` or `systems and observers`
+    boolean checkHost(TypeElement host, String members) {
         var problem = hostProblem(host);
         if (problem != null) {
             diagnostics.on(host).error(problem);
@@ -140,8 +144,9 @@ final class SystemChecker {
         intercepting.forEach(annotation -> diagnostics
                 .on(host)
                 .error("The intercepting annotation " + annotation
-                        + " on the host " + host.getSimpleName() + " would intercept its systems, and interception"
-                        + " allocates on every call: remove it, or move the systems to another class"));
+                        + " on the host " + host.getSimpleName() + " would intercept its " + members + ", and"
+                        + " interception allocates on every call: remove it, or move the " + members
+                        + " to another class"));
         return intercepting.isEmpty();
     }
 
@@ -162,7 +167,7 @@ final class SystemChecker {
 
     /// Checks a system method, and returns its model, or empty after reporting its problems.
     Optional<SystemModel> check(ExecutableElement method) {
-        boolean valid = checkMethod(method);
+        boolean valid = checkMethod(method, "system");
         boolean standalone = Placements.isStandalone(method);
         Placement placement = null;
         if (standalone) {
@@ -194,6 +199,204 @@ final class SystemChecker {
                 interval,
                 constraints,
                 provision.provision()));
+    }
+
+    /// Checks an observer method, and returns its model, or empty after reporting its problems.
+    Optional<ObserverModel> checkObserver(ExecutableElement method) {
+        boolean valid = checkMethod(method, "observer");
+        var annotations = Placements.observerAnnotations(method);
+        var event = event(annotations.getFirst());
+        if (annotations.size() > 1) {
+            diagnostics
+                    .on(method)
+                    .error("An observer reacts to one event, and " + method.getSimpleName() + " has "
+                            + annotations.stream()
+                                    .map(SystemChecker::event)
+                                    .map(Event::display)
+                                    .collect(Collectors.joining(" and "))
+                            + ": keep one, or split " + method.getSimpleName() + " into one observer per event");
+            valid = false;
+        }
+        valid &= checkObserverOnly(method);
+        valid &= checkObserverParameters(method, event);
+        var models = parameters(method);
+        var sources = aspects.read(method);
+        if (!valid || models == null || sources == null) {
+            return Optional.empty();
+        }
+        var observed = observed(method, event, models);
+        if (!observed.valid()) {
+            return Optional.empty();
+        }
+        var aspect = observerAspect(method, models, sources, observed.component());
+        return aspect == null
+                ? Optional.empty()
+                : Optional.of(new ObserverModel(method, event, observed.component(), models, aspect));
+    }
+
+    private static Event event(String annotation) {
+        for (var event : Event.values()) {
+            if (event.annotation().equals(annotation)) {
+                return event;
+            }
+        }
+        throw new IllegalArgumentException(annotation);
+    }
+
+    // What makes a method a system has no meaning on an observer, which no group runs: a group or phase annotation,
+    // @Standalone, @Interval, @Flush, @Before or @After; nor has a value annotation, since only a system provides a
+    // value. Each is reported on its annotation; returns whether there is none.
+    private boolean checkObserverOnly(ExecutableElement method) {
+        var name = method.getSimpleName();
+        var misplaced = new ArrayList<AnnotationMirror>(placements.annotations(method));
+        for (var annotation : List.of(Names.STANDALONE, Names.INTERVAL, Names.FLUSH, Names.BEFORE, Names.AFTER)) {
+            context.annotations(method, annotation).forEach(reader -> misplaced.add(reader.mirror()));
+        }
+        for (var annotation : misplaced) {
+            var simpleName = "@" + annotation.getAnnotationType().asElement().getSimpleName();
+            diagnostics
+                    .on(method)
+                    .annotation(annotation)
+                    .error(simpleName + " applies to systems, and " + name + " is an observer, which runs when the"
+                            + " changes it observes are applied, in no group: remove " + simpleName);
+        }
+        var values = context.annotationsAnnotatedWith(method, Names.VALUE_ANNOTATION);
+        for (var reader : values) {
+            var simpleName =
+                    "@" + reader.mirror().getAnnotationType().asElement().getSimpleName();
+            diagnostics
+                    .on(method)
+                    .annotation(reader.mirror())
+                    .error(simpleName + " would make " + name + " provide a value, and an observer provides none:"
+                            + " move the provision to a system, or remove " + simpleName);
+        }
+        return misplaced.isEmpty() && values.isEmpty();
+    }
+
+    // An observer has no delta, and a removal observer reads its components as they were before the change, so each
+    // is @Read. Returns whether every parameter complies.
+    private boolean checkObserverParameters(ExecutableElement method, Event event) {
+        var valid = true;
+        for (var parameter : method.getParameters()) {
+            if (MoreElements.isAnnotatedWith(parameter, Names.DELTA)) {
+                diagnostics
+                        .on(parameter)
+                        .error("An observer runs when the changes it observes are applied, not per tick, so it has no"
+                                + " delta: remove @Delta " + parameter.getSimpleName());
+                valid = false;
+            } else if ((event == Event.REMOVE || event == Event.DESTROY)
+                    && componentOf(parameter.asType()) != null
+                    && !MoreElements.isAnnotatedWith(parameter, Names.READ)) {
+                diagnostics
+                        .on(parameter)
+                        .error(event.display() + " observers read the values captured before the change, which they"
+                                + " cannot write, and " + parameter.getSimpleName()
+                                + " is not @Read: annotate it @Read");
+                valid = false;
+            }
+        }
+        return valid;
+    }
+
+    // The component an addition or removal observer observes: its annotation's value, or else its first component
+    // parameter, never @Nullable. Null for a creation or destruction observer.
+    private ObservedCheck observed(ExecutableElement method, Event event, List<SystemParameter> models) {
+        if (!event.observesComponent()) {
+            return new ObservedCheck(null, true);
+        }
+        var reader = context.annotation(method, event.annotation()).orElseThrow();
+        var components = models.stream()
+                .filter(ComponentParameter.class::isInstance)
+                .map(ComponentParameter.class::cast)
+                .toList();
+        return reader.raw("value").getValue() instanceof TypeMirror type && type.getKind() != TypeKind.VOID
+                ? named(method, event, reader, type, components)
+                : firstParameter(method, event, reader, components);
+    }
+
+    // The component an observer's annotation names: a component, and no @Nullable parameter of the observer.
+    private ObservedCheck named(
+            ExecutableElement method,
+            Event event,
+            AnnotationReader reader,
+            TypeMirror type,
+            List<ComponentParameter> components) {
+        var component = componentOf(type);
+        if (component == null) {
+            diagnostics
+                    .on(method)
+                    .annotation(reader.mirror())
+                    .attribute("value")
+                    .error(event.display() + " observes a component, and " + display(type) + " is not one: name a"
+                            + " @Component class");
+            return new ObservedCheck(null, false);
+        }
+        var valid = true;
+        for (var parameter : components) {
+            if (parameter.nullable() && parameter.component().equals(component)) {
+                diagnostics
+                        .on(parameter.parameter())
+                        .error(method.getSimpleName() + " observes " + component.getSimpleName() + ", which every"
+                                + " entity it sees has, so "
+                                + parameter.parameter().getSimpleName() + " is never"
+                                + " null: remove @Nullable");
+                valid = false;
+            }
+        }
+        return new ObservedCheck(valid ? component : null, valid);
+    }
+
+    // The component an observer's first component parameter takes, which is never @Nullable, when its annotation
+    // names none.
+    private ObservedCheck firstParameter(
+            ExecutableElement method, Event event, AnnotationReader reader, List<ComponentParameter> components) {
+        var name = method.getSimpleName();
+        if (components.isEmpty()) {
+            diagnostics
+                    .on(method)
+                    .annotation(reader.mirror())
+                    .error(event.display() + " observes its first component parameter, or the component its value"
+                            + " names, and " + name + " has neither: add a component parameter, or name the"
+                            + " component, " + event.display() + "(C.class)");
+            return new ObservedCheck(null, false);
+        }
+        var first = components.getFirst();
+        if (first.nullable()) {
+            diagnostics
+                    .on(first.parameter())
+                    .error(event.display() + " observes " + first.component().getSimpleName() + ", the type of "
+                            + name + "'s first component parameter "
+                            + first.parameter().getSimpleName()
+                            + ", which is therefore never null: remove @Nullable, or name the observed component, "
+                            + event.display() + "(C.class)");
+            return new ObservedCheck(null, false);
+        }
+        return new ObservedCheck(first.component(), true);
+    }
+
+    // The aspect of an observer: its observed component first, then its non-null component parameters, its aspect
+    // annotations and its change filters; null after reporting a parameter the aspect excludes or makes required, or
+    // an aspect that can never match. An observer has no kind rule: it runs on events, whatever its aspect.
+    private @Nullable AspectModel observerAspect(
+            ExecutableElement method,
+            List<SystemParameter> models,
+            AspectReader.Sources sources,
+            @Nullable TypeElement observed) {
+        var components = models.stream()
+                .filter(ComponentParameter.class::isInstance)
+                .map(ComponentParameter.class::cast)
+                .toList();
+        var all = new LinkedHashMap<String, TypeElement>();
+        if (observed != null) {
+            all.put(observed.getQualifiedName().toString(), observed);
+        }
+        var taken = new HashSet<String>();
+        var valid = requireComponents(components, sources, all, taken, "observer");
+        sources.with().forEach(all::putIfAbsent);
+        filters(sources).forEach(all::putIfAbsent);
+        valid &= checkChangedTags(method, sources);
+        valid &= checkPossible(method, "the observer " + method.getSimpleName(), all, sources, taken);
+        return valid ? aspect(all, sources) : null;
     }
 
     // The value a system provides, from its value annotation, if any: one, with a return type of exactly its type, and
@@ -421,6 +624,28 @@ final class SystemChecker {
                 .toList();
         var all = new LinkedHashMap<String, TypeElement>();
         var taken = new HashSet<String>();
+        var valid = requireComponents(components, sources, all, taken, "system");
+        sources.with().forEach(all::putIfAbsent);
+        filters(sources).forEach(all::putIfAbsent);
+        valid &= checkChangedTags(method, sources);
+        var name = "the system " + method.getSimpleName();
+        valid &= checkPossible(method, name, all, sources, taken);
+        var aspect = aspect(all, sources);
+        if (!aspect.hasRequirement()) {
+            valid &= checkNoEntity(method, components, aspect);
+        }
+        return valid ? aspect : null;
+    }
+
+    // Adds the non-null component parameters to the required components and the names of all of them to taken;
+    // reports a parameter the aspect excludes, and a @Nullable one it requires. Returns whether there is none. The kind
+    // is "system" or "observer", for messages.
+    private boolean requireComponents(
+            List<ComponentParameter> components,
+            AspectReader.Sources sources,
+            Map<String, TypeElement> all,
+            Set<String> taken,
+            String kind) {
         var valid = true;
         for (var parameter : components) {
             var name = parameter.component().getQualifiedName().toString();
@@ -433,8 +658,8 @@ final class SystemChecker {
                 diagnostics
                         .on(parameter.parameter())
                         .error(parameter.parameter().getSimpleName() + " takes " + simpleName
-                                + ", which the aspect excludes, so the system could never run: remove the parameter or"
-                                + " the exclusion");
+                                + ", which the aspect excludes, so the " + kind + " could never run: remove the"
+                                + " parameter or the exclusion");
                 valid = false;
             } else if (parameter.nullable() && sources.with().containsKey(name)) {
                 diagnostics
@@ -450,16 +675,7 @@ final class SystemChecker {
                 valid = false;
             }
         }
-        sources.with().forEach(all::putIfAbsent);
-        filters(sources).forEach(all::putIfAbsent);
-        valid &= checkChangedTags(method, sources);
-        var name = "the system " + method.getSimpleName();
-        valid &= checkPossible(method, name, all, sources, taken);
-        var aspect = aspect(all, sources);
-        if (!aspect.hasRequirement()) {
-            valid &= checkNoEntity(method, components, aspect);
-        }
-        return valid ? aspect : null;
+        return valid;
     }
 
     // The kind rule: a system with no non-null component parameter and no requirement runs once per tick, with no
@@ -579,33 +795,39 @@ final class SystemChecker {
         return valid ? aspect : null;
     }
 
-    private boolean checkMethod(ExecutableElement method) {
+    // The checks systems and observers share; kind is "system" or "observer", for messages.
+    private boolean checkMethod(ExecutableElement method, String kind) {
         var problems = new ArrayList<String>();
         var modifiers = method.getModifiers();
+        var article = "observer".equals(kind) ? "An " : "A ";
         if (modifiers.contains(Modifier.STATIC)) {
-            problems.add("A system method cannot be static: it runs on its host");
+            problems.add(article + kind + " method cannot be static: it runs on its host");
         }
         if (modifiers.contains(Modifier.PRIVATE)) {
-            problems.add("A system method cannot be private, since the generated system calls it");
+            problems.add(article + kind + " method cannot be private, since the generated " + kind + " calls it");
         }
         if (modifiers.contains(Modifier.ABSTRACT)) {
-            problems.add("A system method cannot be abstract");
+            problems.add(article + kind + " method cannot be abstract");
         }
         if (!method.getTypeParameters().isEmpty()) {
-            problems.add("A system method cannot be generic");
+            problems.add(article + kind + " method cannot be generic");
         }
-        if (method.getReturnType().getKind() != TypeKind.VOID
-                && context.annotationsAnnotatedWith(method, Names.VALUE_ANNOTATION)
-                        .isEmpty()) {
-            problems.add("A system method returns void, unless it provides a value: return void, or annotate "
-                    + method.getSimpleName() + " with the value annotation of the value it returns");
+        if (method.getReturnType().getKind() != TypeKind.VOID) {
+            if ("observer".equals(kind)) {
+                problems.add("An observer method returns void, and " + method.getSimpleName() + " returns "
+                        + display(method.getReturnType()) + ": return void");
+            } else if (context.annotationsAnnotatedWith(method, Names.VALUE_ANNOTATION)
+                    .isEmpty()) {
+                problems.add("A system method returns void, unless it provides a value: return void, or annotate "
+                        + method.getSimpleName() + " with the value annotation of the value it returns");
+            }
         }
         if (method.getThrownTypes().stream().anyMatch(this::isChecked)) {
-            problems.add("A system method cannot declare checked exceptions");
+            problems.add(article + kind + " method cannot declare checked exceptions");
         }
         context.annotationsAnnotatedWith(method, Names.INTERCEPTING_ANNOTATION)
                 .forEach(annotation -> problems.add("The intercepting annotation " + annotation.mirror()
-                        + " would intercept the system " + method.getSimpleName()
+                        + " would intercept the " + kind + " " + method.getSimpleName()
                         + ", and interception allocates on every call: remove it"));
         problems.forEach(problem -> diagnostics.on(method).error(problem));
         return problems.isEmpty();
@@ -885,4 +1107,10 @@ final class SystemChecker {
     /// @param provision the value it provides, or `null`
     /// @param valid whether no problem was reported
     private record ProvisionCheck(SystemModel.@Nullable Provision provision, boolean valid) {}
+
+    /// The component an observer observes, if any, and whether it is valid.
+    ///
+    /// @param component the observed component, or `null`
+    /// @param valid whether no problem was reported
+    private record ObservedCheck(@Nullable TypeElement component, boolean valid) {}
 }

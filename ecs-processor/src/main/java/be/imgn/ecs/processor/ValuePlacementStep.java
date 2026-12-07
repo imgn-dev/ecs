@@ -8,8 +8,9 @@ import java.util.Set;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 
-/// Rejects a value annotation on an element other than a system method, which provides the value, or a parameter of
-/// one, which consumes it: a field, a type, a constructor's parameter, a method that is not a system or its parameter.
+/// Rejects a value annotation on an element other than a system method, which provides the value, or a parameter of a
+/// system or an observer, which consumes it: a field, a type, a constructor's parameter, a method that is neither a
+/// system nor an observer or its parameter. One on an observer method is reported with the observer.
 ///
 /// @param context the processing context
 record ValuePlacementStep(ProcessingContext context) implements Step {
@@ -30,7 +31,7 @@ record ValuePlacementStep(ProcessingContext context) implements Step {
         for (var element : elements.withAnnotationsAnnotatedWith(Names.VALUE_ANNOTATION)) {
             var enclosing = element.getEnclosingElement();
             var method = element.getKind() == ElementKind.PARAMETER && enclosing != null ? enclosing : element;
-            if (method.getKind() == ElementKind.METHOD && placements.isSystem(method)) {
+            if (method.getKind() == ElementKind.METHOD && placements.isMember(method)) {
                 continue;
             }
             var where = switch (element.getKind()) {

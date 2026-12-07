@@ -107,7 +107,6 @@ final class TemplateBuilder implements Template.Builder {
             }
         }
         var components = ids.stream().toArray();
-        var target = world.tables().forComponents(ids);
         var row = new Table(0, world.descriptors(), components, 1);
         row.append(0L);
         var relationIds = new int[relations];
@@ -124,6 +123,12 @@ final class TemplateBuilder implements Template.Builder {
                 k++;
             }
         }
+        // A target alive when `with` copied it may have died since, in a kept or derived builder; checked before the
+        // target table is resolved, so a refused build creates no table.
+        for (var id : relationIds) {
+            world.checkReferences(row, 0, id);
+        }
+        var target = world.tables().forComponents(ids);
         // Spawning copies the row cell by cell into the target without comparing their layouts, so check them once.
         for (var id = 0; id < present.length; id++) {
             if (row.contains(id) != target.contains(id)) {

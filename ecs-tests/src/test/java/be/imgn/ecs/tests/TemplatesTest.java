@@ -13,6 +13,7 @@ import be.imgn.ecs.tests.components.Enemy;
 import be.imgn.ecs.tests.components.Health;
 import be.imgn.ecs.tests.components.Position;
 import be.imgn.ecs.tests.components.Velocity;
+import be.imgn.ecs.tests.relations.components.Holder;
 import be.imgn.ecs.tests.templates.Logbook;
 import be.imgn.ecs.tests.templates.Recipes;
 import be.imgn.ecs.tests.templates.Templating;
@@ -117,6 +118,26 @@ class TemplatesTest {
             assertThat(cursor).isNotNull();
         }
         assertThat(world.entityCount()).isEqualTo(count);
+    }
+
+    @Test
+    void withRefusesAProvisionalHandleInAnAccessorReferenceAndKeepsTheBuilderAsItWas() {
+        long provisional;
+        try (var cursor = world.query(Aspect.with(Turret.class)).cursor()) {
+            provisional = world.commands().create();
+            assertThat(cursor).isNotNull();
+        }
+        var owner = world.create();
+        var kept = world.newValue(Holder.class);
+        kept.holder(owner);
+        var refused = world.newValue(Holder.class);
+        refused.holder(provisional);
+        var builder = world.template().with(kept);
+
+        assertThatThrownBy(() -> builder.with(refused))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("provisional handle");
+        assertThat(read(Holder.class, world.spawn(builder.build())).holder()).isEqualTo(owner);
     }
 
     @Test

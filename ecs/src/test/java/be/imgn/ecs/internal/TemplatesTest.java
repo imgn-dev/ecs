@@ -9,9 +9,14 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.ecs.$PostRender$$Phase;
+import be.imgn.ecs.$PostUpdate$$Phase;
+import be.imgn.ecs.$PreRender$$Phase;
+import be.imgn.ecs.$PreUpdate$$Phase;
 import be.imgn.ecs.Aspect;
 import be.imgn.ecs.EngineConfig;
 import be.imgn.ecs.Template;
+import be.imgn.ecs.Update;
 import be.imgn.ecs.components.Bond;
 import be.imgn.ecs.components.Enemy;
 import be.imgn.ecs.components.EnemyDescriptor;
@@ -33,8 +38,10 @@ import be.imgn.ecs.spi.GeneratedObserver;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.ObserverEvent;
 import be.imgn.ecs.spi.ObserverInfo;
+import be.imgn.ecs.spi.PhaseDescriptor;
 import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.ecs.spi.Table;
+import be.imgn.ecs.systems.ScriptedSystem;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,6 +54,8 @@ import org.junit.jupiter.api.Test;
 class TemplatesTest {
 
     private static final String HOST = "test.Host";
+    private static final Set<PhaseDescriptor> SHIPPED = Set.of(
+            new $PreUpdate$$Phase(), new $PostUpdate$$Phase(), new $PreRender$$Phase(), new $PostRender$$Phase());
 
     private final WorldImpl world = world();
     private final List<String> log = new ArrayList<>();
@@ -165,11 +174,27 @@ class TemplatesTest {
     /// Builds an engine whose only members log the events: creations, and the additions of Health, Position and
     /// Leash.
     private static EngineImpl observed(WorldImpl world, List<String> log) {
-        List<GeneratedObserver> observers = List.of(
+        return observed(world, log, false);
+    }
+
+    /// Builds the same engine, with, when asked, observers logging the removals of Health, with the captured points,
+    /// and of Leash.
+    private static EngineImpl observed(WorldImpl world, List<String> log, boolean removals) {
+        var observers = new ArrayList<GeneratedObserver>(List.of(
                 new Logger(new ObserverInfo(HOST, "created", 0, ObserverEvent.CREATE, null), log, world),
                 logger(world, log, "health", 1, Health.class),
                 logger(world, log, "position", 2, Position.class),
-                logger(world, log, "leash", 3, Leash.class));
+                logger(world, log, "leash", 3, Leash.class)));
+        if (removals) {
+            var health = Health.class.getName();
+            var leash = Leash.class.getName();
+            observers.add(new Logger(
+                    new ObserverInfo(HOST, "healthLost", 4, ObserverEvent.REMOVE, health)
+                            .withCaptured(new String[] {health}),
+                    log,
+                    world));
+            observers.add(new Logger(new ObserverInfo(HOST, "leashLost", 5, ObserverEvent.REMOVE, leash), log, world));
+        }
         var contribution = new ObserversTest.Hosted(
                 context -> new GeneratedSystem[0], context -> observers.toArray(GeneratedObserver[]::new));
         return new EngineImpl(
@@ -402,6 +427,31 @@ class TemplatesTest {
         assertThat(table.longs(table.column(id(Ref.class)))[world.rowOf(entity)])
                 .isEqualTo(owner);
         assertThat(target(world, entity, Leash.class)).isEqualTo(owner);
+    }
+
+    @Test
+    void buildRefusesARelationshipTargetThatDiedSinceWithCreatingNoTable() {
+        var ship = world.create();
+        var base = world.template()
+                .with(link(new Leash(), ship))
+                .with(health(1, 0, ""))
+                .build();
+        var kept = world.template().with(link(new Bond(), ship)).with(world.newValue(Velocity.class));
+        world.destroy(ship);
+        var tables = world.tables().count();
+
+        var derived = base.derive().with(position(world, 0f, 0f));
+        assertThatThrownBy(derived::build)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("is not alive");
+        assertThatThrownBy(kept::build)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("is not alive");
+
+        assertThat(world.tables().count()).isEqualTo(tables);
+        var alive = world.create();
+        assertThat(target(world, world.spawn(kept.with(link(new Bond(), alive)).build()), Bond.class))
+                .isEqualTo(alive);
     }
 
     @Test
@@ -746,15 +796,19 @@ class TemplatesTest {
 
     // --- Coalesced runs against one-at-a-time application ---
 
-    private static Outcome outcome(Run run) {
+    // Spawns the template under targets[0] and records the run on it; targets[1] is alive, targets[2] is dead. With
+    // removals, observers also log Health's removals with the captured points, and Leash's.
+    private static Outcome outcome(boolean removals, Run run) {
         var world = world();
         var log = new ArrayList<String>();
-        observed(world, log);
+        observed(world, log, removals);
         world.track(id(world, Health.class));
         world.track(id(world, Position.class));
         world.track(id(world, Leash.class));
         world.track(id(world, Bond.class));
-        var targets = new long[] {world.create(), world.create()};
+        var dead = world.create();
+        world.destroy(dead);
+        var targets = new long[] {world.create(), world.create(), dead};
         var template = world.template()
                 .with(link(new Leash(), targets[0]))
                 .with(health(30, 0, ""))
@@ -766,6 +820,18 @@ class TemplatesTest {
         flush(world, buffer);
         var spawned = buffer.resolvedHandle(0);
         var state = new ArrayList<String>();
+        if (world.isAlive(spawned)) {
+            entityState(world, spawned, state);
+        } else {
+            state.add("destroyed");
+        }
+        state.add("sources0:" + sources(world, Leash.class, targets[0]));
+        state.add("sources1:" + sources(world, Leash.class, targets[1]));
+        state.add("bonds:" + sources(world, Bond.class, targets[1]));
+        return new Outcome(log, state);
+    }
+
+    private static void entityState(WorldImpl world, long spawned, List<String> state) {
         state.add("table:" + componentsOf(world, world.tableOf(spawned)));
         if (world.has(spawned, Health.class)) {
             state.add("points:" + points(world, spawned));
@@ -779,10 +845,6 @@ class TemplatesTest {
                         + changedStamp(world, spawned, component));
             }
         }
-        state.add("sources0:" + sources(world, Leash.class, targets[0]));
-        state.add("sources1:" + sources(world, Leash.class, targets[1]));
-        state.add("bonds:" + sources(world, Bond.class, targets[1]));
-        return new Outcome(log, state);
     }
 
     private static String componentsOf(WorldImpl world, Table table) {
@@ -808,8 +870,12 @@ class TemplatesTest {
     }
 
     private static void assertEquivalent(Run... operations) {
-        var together = outcome(separated(true, operations));
-        var oneByOne = outcome(separated(false, operations));
+        assertEquivalent(false, operations);
+    }
+
+    private static void assertEquivalent(boolean removals, Run... operations) {
+        var together = outcome(removals, separated(true, operations));
+        var oneByOne = outcome(removals, separated(false, operations));
 
         assertThat(together.state()).isEqualTo(oneByOne.state());
         assertThat(together.log()).isEqualTo(oneByOne.log());
@@ -839,6 +905,126 @@ class TemplatesTest {
                 (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, health(12, 0, "")));
     }
 
+    @Test
+    void aRunRemovingTheTemplatesOwnRelationshipAppliesAsOneByOne() {
+        assertEquivalent(
+                (world, buffer, entity, targets) -> buffer.recordRemove(entity, id(world, Leash.class)),
+                (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, position(world, 2f, 3f)));
+    }
+
+    @Test
+    void aRunHoldingAnObservedRemovalAppliesOneByOneAndItsObserverCapturesTheOverwrittenValue() {
+        var outcome = outcome(
+                true,
+                separated(
+                        true,
+                        (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, health(40, 0, "")),
+                        (world, buffer, entity, targets) -> buffer.recordRemove(entity, id(world, Health.class)),
+                        (world, buffer, entity, targets) -> buffer.recordRemove(entity, id(world, Leash.class)),
+                        (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, position(world, 4f, 4f))));
+
+        assertThat(outcome.log()).anyMatch(entry -> entry.startsWith("healthLost:") && entry.endsWith(":40"));
+        assertThat(outcome.log()).anyMatch(entry -> entry.startsWith("leashLost:"));
+        assertEquivalent(
+                true,
+                (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, health(40, 0, "")),
+                (world, buffer, entity, targets) -> buffer.recordRemove(entity, id(world, Health.class)),
+                (world, buffer, entity, targets) -> buffer.recordRemove(entity, id(world, Leash.class)),
+                (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, position(world, 4f, 4f)));
+    }
+
+    @Test
+    void aPerSpawnDestroySourceAddWithADeadTargetUnderALiveTemplateAppliesAsOneByOne() {
+        var outcome = outcome(
+                true,
+                separated(
+                        true,
+                        (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, position(world, 1f, 1f)),
+                        (world, buffer, entity, targets) ->
+                                recordAdd(world, buffer, entity, link(new Bond(), targets[2])),
+                        (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, health(9, 0, ""))));
+
+        assertThat(outcome.state()).contains("destroyed");
+        assertEquivalent(
+                true,
+                (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, position(world, 1f, 1f)),
+                (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, link(new Bond(), targets[2])),
+                (world, buffer, entity, targets) -> recordAdd(world, buffer, entity, health(9, 0, "")));
+    }
+
+    // --- Templates and the members of an engine built after them ---
+
+    private EngineImpl engine(GeneratedSystem system, GeneratedObserver observer) {
+        var contribution = new ObserversTest.Hosted(
+                context -> new GeneratedSystem[] {system}, context -> new GeneratedObserver[] {observer});
+        return new EngineImpl(
+                world, new LinkedHashSet<>(List.of(contribution)), SHIPPED, Set.of(), EngineConfig.defaults());
+    }
+
+    @Test
+    void templateTablesMatchNoSystemOrObserverOfALaterEngineAndGetNoStampColumnsFromIt() {
+        var template = goblin();
+        var health = Health.class.getName();
+        var system = new ScriptedSystem(
+                new SystemInfo(HOST, "scan", 0, Update.class.getName(), health)
+                        .withChanges(new String[] {health}, new String[0]),
+                new ArrayList<>());
+        engine(system, logger(world, log, "health", 1, Health.class));
+
+        var row = state(template).row();
+        var target = state(template).target();
+        var matched = new ArrayList<Table>();
+        for (var t = 0; t < system.tableCount(); t++) {
+            matched.add(system.table(t));
+        }
+        assertThat(matched).contains(target).doesNotContain(row);
+        assertThat(row.tracksAny()).isFalse();
+        assertThat(target.tracks(id(Health.class))).isTrue();
+        var entity = world.spawn(template);
+        assertThat(log).contains("health:" + entity + ":30");
+        assertThat(changedStamp(world, entity, Health.class)).isEqualTo(world.counter());
+    }
+
+    @Test
+    void aSystemAndAnObserverCannotUseTemplatesAndTheirRefusalsCreateAndMatchNoTable() {
+        var base = goblin();
+        var kept = world.template().with(health(5, 0, "")).with(world.newValue(Velocity.class));
+        var armed = new boolean[1];
+        var refusals = new int[1];
+        Runnable attempts = () -> {
+            if (!armed[0]) {
+                return;
+            }
+            assertThatThrownBy(world::template).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(base::derive).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(kept::build).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> world.spawn(base)).isInstanceOf(IllegalStateException.class);
+            refusals[0]++;
+        };
+        var system = new ScriptedSystem(
+                new SystemInfo(HOST, "scan", 0, Update.class.getName(), Health.class.getName()), new ArrayList<>());
+        system.step(attempts::run);
+        var engine = engine(
+                system,
+                new Probe(new ObserverInfo(HOST, "probe", 1, ObserverEvent.ADD, Position.class.getName()), attempts));
+        var entity = world.create();
+        world.add(entity, health(1, 0, ""));
+        world.add(entity, position(world, 0f, 0f));
+        world.remove(entity, Position.class);
+        var tables = world.tables().count();
+        var matched = system.tableCount();
+        var entities = world.entityCount();
+
+        armed[0] = true;
+        engine.systems(Update.class).tick(1f);
+        world.add(entity, position(world, 0f, 0f));
+
+        assertThat(refusals[0]).isEqualTo(2);
+        assertThat(world.tables().count()).isEqualTo(tables);
+        assertThat(system.tableCount()).isEqualTo(matched);
+        assertThat(world.entityCount()).isEqualTo(entities);
+    }
+
     // --- Table.copyRow ---
 
     @Test
@@ -866,7 +1052,23 @@ class TemplatesTest {
     /// The events logged and the entity's state after a run.
     private record Outcome(List<String> log, List<String> state) {}
 
-    /// An observer logging its method and each entity, with its Health points when the batch's table holds them.
+    /// An observer running an action on each batch.
+    static final class Probe extends GeneratedObserver {
+        private final Runnable action;
+
+        Probe(ObserverInfo info, Runnable action) {
+            super(info, new Object());
+            this.action = action;
+        }
+
+        @Override
+        public void dispatch(EventBatch batch) {
+            action.run();
+        }
+    }
+
+    /// An observer logging its method and each entity, with its Health points when it observes Health and the
+    /// batch's table holds them.
     static final class Logger extends GeneratedObserver {
         private final List<String> log;
         private final int health;
@@ -886,7 +1088,7 @@ class TemplatesTest {
                 }
                 var table = batch.table(i);
                 var column = table.column(health);
-                var value = "health".equals(info().method()) && column >= 0
+                var value = info().method().startsWith("health") && column >= 0
                         ? ":" + table.ints(column + 1)[batch.row(i)]
                         : "";
                 log.add(info().method() + ":" + batch.entity(i) + value);

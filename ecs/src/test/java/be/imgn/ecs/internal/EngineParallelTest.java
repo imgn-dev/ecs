@@ -16,6 +16,7 @@ import be.imgn.ecs.Render;
 import be.imgn.ecs.Update;
 import be.imgn.ecs.components.Enemy;
 import be.imgn.ecs.components.Frozen;
+import be.imgn.ecs.components.Health;
 import be.imgn.ecs.components.Position;
 import be.imgn.ecs.components.PositionStore;
 import be.imgn.ecs.spi.EngineContext;
@@ -345,6 +346,34 @@ class EngineParallelTest {
         update.tick(1f);
         update.tick(1f);
         assertThat(seen).containsExactly(20_000, 30_000);
+    }
+
+    @Test
+    void chunkBuffersRecordSpawnsAndGrowTheirSpawnsToTheSystemsVolume() {
+        var info = parallel(new SystemInfo(HOST, "step", 0, UPDATE, POSITION));
+        var engine = engine(EngineConfig.defaults().workers(factory, 3), context ->
+                new GeneratedSystem[] {ParallelSystem.create(info, host, context)});
+        populate(10_000);
+        var template = world.template().with(Fixtures.health(30, 0, "")).build();
+        var spawned = world.query(Aspect.with(Health.class));
+        var threads = ConcurrentHashMap.<Thread>newKeySet();
+        host.row((position, entity, delta, commands, positions, query) -> {
+            commands.spawn(template);
+            threads.add(Thread.currentThread());
+        });
+        var update = engine.systems(Update.class);
+
+        update.tick(1f);
+        assertThat(spawned.count()).isEqualTo(10_000);
+        update.tick(1f);
+
+        assertThat(spawned.count()).isEqualTo(20_000);
+        assertThat(threads).hasSizeGreaterThan(1);
+        try (var cursor = spawned.cursor()) {
+            while (cursor.next()) {
+                assertThat(Fixtures.points(world, cursor.entity())).isEqualTo(30);
+            }
+        }
     }
 
     @Test

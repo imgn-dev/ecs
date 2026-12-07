@@ -48,7 +48,8 @@ public final class Template {
 
     /// Returns a builder holding a copy of this template's values, to build a new, independent template from: its
     /// `with` and `tag` add or replace components, and this template is unchanged. Removing a component is not
-    /// provided: build another template.
+    /// provided: build another template. The copied relationships keep their targets, checked again by
+    /// [Builder#build()].
     ///
     /// @return a new builder
     /// @throws IllegalStateException if an observer is running, or if a tick is running
@@ -97,11 +98,13 @@ public final class Template {
 
         /// Builds an immutable template of the values added so far, resolving and caching its target table,
         /// created and matched now if the world has none yet. An empty template is legal: spawning it creates
-        /// an entity without components.
+        /// an entity without components. Every relationship target must still be alive, as `with` requires:
+        /// a builder from [Template#derive()] or kept since its `with` may hold a target destroyed since.
         ///
         /// @return a new template
         /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened
         /// between ticks is open
+        /// @throws IllegalArgumentException if a relationship's target is no longer alive
         /// @since 0.1.0
         Template build();
     }

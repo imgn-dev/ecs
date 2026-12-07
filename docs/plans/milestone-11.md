@@ -27,6 +27,49 @@ off `ecs-design`, each a worktree under `.claude/worktrees/`, squashed and merge
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-11-plan-check.md) found one blocker, fixed here; these points override the steps
+below:
+
+- **Parked slots** are read and written through an array-element `VarHandle` with volatile access (`setVolatile` /
+  `getVolatile`), on both sides of the park handshake, in ticks and between ticks. The liveness test also runs with the
+  spin bound set to 0 (a package-private seam), so the park path is exercised.
+- **Unpadded build:** the padding superclasses live in their own source roots, `src/padded/java` by default and
+  `src/unpadded/java` under `-Punpadded`; the profile excludes the JOL layout test.
+- **Core count:** the build runs in a Linux VM where `nproc` is 10 and no core types are visible; C = 10 and the gated
+  P are 1, 2, 4 and 8. This deviation from "C is read on the host" is recorded in `parallel-scheduler.md`.
+- **Scheduler state** is one engine-wide `ParallelTick`, with a current-graph reference written before the opening
+  release and arrays sized to the largest graph; one-node ticks share it.
+- **Sequential runner untouched:** a separate runner is chosen at engine build when there are workers and a
+  `@Parallel` node; otherwise `SystemGroupImpl`'s loop stays byte-identical.
+- **Wake and join:** publishing k roots wakes k − 1 workers. A worker parking inside a tick leaves the tick first and
+  re-joins by CAS when it wakes. Both are recorded as milestone amendments in step 5.
+- **Padding coverage:** the `Cursor` state of per-participant cursors is padded too.
+- **Liveness test:** 1 ms gaps only every 1,000th tick, to keep `verify` short.
+- **Limit fields:** `Table` and `CommandBuffer` compare against `.length` today; moving to a limit field changes every
+  append, and the non-regression run covers it.
+- **More unit tests:**
+  - R = 0 calls `openNode` once and never `prepareChunks`;
+  - chunk boundaries are fixed for a given R and P;
+  - `Queries.end` runs after a chunk throws;
+  - the layout check covers a generated system class.
+  - The benchmarks' allocation tests use a recording `ThreadFactory` to get the worker thread ids.
+- **Chunk claiming** reads the counter first and increments only below the chunk count.
+- **Fixtures for the three-worker `ecs-tests` run** declare every shared state they touch (recorders, `World` reads,
+  stores kept in host fields).
+- **Buffer allocation:** per-chunk buffers are allocated on the loop thread, unlike vision §7.11's "each worker
+  allocates its own". This is recorded in `parallel-scheduler.md`.
+- **Benchmark plan, cut to about 4–5 hours with every gated cell kept:**
+  - Padded and unpadded forks alternate inside the main runs, three each; the padded forks also serve the scaling and
+    false-sharing gates.
+  - P = 1 is measured once per workload and shape and reused for every P.
+  - Report-only cells run with one fork: idiomatic loops, P = 10, `breakEven` at P = 1 and 4 only, unpadded
+    baselines, `OrderBenchmark` and the p99 figures.
+  - No JMH allocation profiling.
+  - Earlier milestones' benchmarks run once, with only `IterationBenchmark` on the alternating protocol, and only
+    cells within their error are rerun.
+
 ## Contract between generated code and the runtime
 
 Steps 1 and 2 run in parallel, so they share these signatures exactly. Everything else is the owning step's choice.

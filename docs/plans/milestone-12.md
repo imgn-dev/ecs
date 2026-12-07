@@ -28,6 +28,34 @@ off `ecs-design`, each a worktree under `.claude/worktrees/`, squashed and merge
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-12-plan-check.md) found no blocker; these points override the steps below:
+
+- **Existing components that stop compiling:** step 2's reactor-passing merge sweeps every reactor component and
+  processor fixture that the new serialization checks reject: `Inventory` in `ecs-tests` and `ecs-benchmarks`,
+  `public Object thing` and generic `T value` fixtures, and any reference-member component Milestones 6–11 add. Each is
+  marked `serialized = false` or `transient` as its intent dictates; this follows the new rule and weakens no test.
+- **Load events:** create and add events (the set of loaded entities) are captured before the dead-target policies
+  run, as Milestone 10's flush does, so a `REMOVE` source keeps its events and a `DESTROY_SOURCE` destroy follows them.
+- **Rollback:**
+  - The mark also restores `EntityRecords.alive`.
+  - Every count and index read from the stream is bounds-checked, throwing `SnapshotFormatException`.
+  - Any `Throwable` before the commit rolls back, then is rethrown.
+- **Empty-world records:** after reading, every index below the high-water mark is placed, free or retired, and every
+  handle in a table section matches its record's generation; otherwise `SnapshotFormatException`.
+- **`SnapshotInput.readEnum(int column)`** takes the descriptor's column index (`SerializedField.column`, transient
+  columns counted), and `component(...)`'s arrays are indexed the same way.
+- **Remapping** covers only serialized `ENTITY_REF` columns.
+- **Descriptor check:** at registration, the catalogue checks each descriptor's `serializedFields()` against its
+  columns: index in range, ascending, kind matching `kind(column)`, and `ENTITY_REF` exactly where `entityRef(column)`
+  is set.
+- **End-to-end hosts:** those in `be.imgn.ecs.tests.snapshots` use only components of their own, and the throwing
+  `@OnAdd` sits behind a switch. Moving `Textures` off `@Update` is recorded as a deviation.
+- **Generated systems unchanged:** a generated-source test checks that a fixture's system sources are the same as
+  before the milestone.
+- **Step 5:** `serialization.md`'s "declaration order" becomes "layout order".
+
 ## Contract between generated code and the runtime
 
 Steps 1 and 2 run in parallel, so they share these signatures exactly. Everything else is the owning step's choice.

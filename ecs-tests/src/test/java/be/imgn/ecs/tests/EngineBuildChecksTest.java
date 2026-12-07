@@ -111,6 +111,41 @@ class EngineBuildChecksTest {
     }
 
     @Test
+    void aMethodTargetRecompiledAsStandaloneFails() {
+        var base = base();
+        var target = compile("target", List.of(base), target("@Arena void fire() {}"));
+        var user = compile("user", List.of(base, target), user("""
+                @Arena @Before(value = fixture.target.Target.class, method = "fire") void act() {}
+                """));
+        var recompiled = compile("recompiled", List.of(base), target("@be.imgn.ecs.Standalone void fire() {}"));
+
+        assertFailsEngineBuild(
+                List.of(base, user, recompiled),
+                "System fixture.user.User#act's @Before(fixture.target.Target, method = \"fire\") names"
+                        + " fixture.target.Target#fire, which is @Standalone: standalone systems are not ordering"
+                        + " targets");
+    }
+
+    @Test
+    void aHostLevelTargetRecompiledWithOnlyStandaloneSystemsFails() {
+        var base = base();
+        var target = compile("target", List.of(base), target("@Arena void fire() {}"));
+        var user = compile("user", List.of(base, target), user("""
+                @Arena @After(fixture.target.Target.class) void act() {}
+                """));
+        var recompiled = compile(
+                "recompiled",
+                List.of(base),
+                target("@be.imgn.ecs.Standalone void fire() {} @be.imgn.ecs.Standalone void aim() {}"));
+
+        assertFailsEngineBuild(
+                List.of(base, user, recompiled),
+                "System fixture.user.User#act's @After(fixture.target.Target) names no system of"
+                        + " fixture.target.Target in group fixture.Arena and phase fixture.Arena: name a host with"
+                        + " systems in group fixture.Arena");
+    }
+
+    @Test
     void aPhaseRecompiledWithoutTheProcessorFails() {
         var base = base();
         var phase = compile("phase", List.of(base), warmup("group = Arena.class, before = Arena.class"));

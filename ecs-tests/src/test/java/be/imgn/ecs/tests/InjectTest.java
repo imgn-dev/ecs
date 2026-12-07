@@ -7,6 +7,13 @@ import be.imgn.ecs.World;
 import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.tests.Readings.PositionReading;
+import be.imgn.ecs.tests.activation.$Beacon$$Systems;
+import be.imgn.ecs.tests.activation.$Lamp$$Systems;
+import be.imgn.ecs.tests.activation.$Operator$$Systems;
+import be.imgn.ecs.tests.activation.$Pulse$$Systems;
+import be.imgn.ecs.tests.activation.$ShuffleA$$Systems;
+import be.imgn.ecs.tests.activation.$ShuffleB$$Systems;
+import be.imgn.ecs.tests.activation.$ShuffleC$$Systems;
 import be.imgn.ecs.tests.components.$Brain$$Component;
 import be.imgn.ecs.tests.components.$Burning$$Component;
 import be.imgn.ecs.tests.components.$Charge$$Component;
@@ -111,6 +118,13 @@ class InjectTest {
             $Tender$$Systems.class,
             $Warden$$Systems.class,
             $Welcome$$Systems.class,
+            $Beacon$$Systems.class,
+            $Lamp$$Systems.class,
+            $Operator$$Systems.class,
+            $Pulse$$Systems.class,
+            $ShuffleA$$Systems.class,
+            $ShuffleB$$Systems.class,
+            $ShuffleC$$Systems.class,
             $Batcher$$Systems.class,
             $Chores$$Systems.class,
             $Metronome$$Systems.class,

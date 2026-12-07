@@ -14,6 +14,14 @@ import be.imgn.ecs.tests.Readings.HealthReading;
 import be.imgn.ecs.tests.Readings.PositionReading;
 import be.imgn.ecs.tests.Readings.ShieldReading;
 import be.imgn.ecs.tests.Readings.StaminaReading;
+import be.imgn.ecs.tests.activation.Beacon;
+import be.imgn.ecs.tests.activation.Elsewhere;
+import be.imgn.ecs.tests.activation.Lamp;
+import be.imgn.ecs.tests.activation.Log;
+import be.imgn.ecs.tests.activation.Operator;
+import be.imgn.ecs.tests.activation.Pulse;
+import be.imgn.ecs.tests.activation.Relayed;
+import be.imgn.ecs.tests.activation.Switched;
 import be.imgn.ecs.tests.components.Brain;
 import be.imgn.ecs.tests.components.Burning;
 import be.imgn.ecs.tests.components.Crate;
@@ -223,6 +231,63 @@ class ZeroAllocationTest {
                 total += CRATES * (2 * tick - tick / 2);
             }
             assertThat(rhythm.total()).isEqualTo(total);
+        }
+    }
+
+    // Handles and host handles toggled between ticks, systems toggling them through Commands, and own ticks of grouped
+    // and standalone systems, interval ones included; every handle is looked up before the measured window.
+    @Test
+    void handlesActivationAndOwnTicksAllocateNothing() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var log = injector.getInstance(Log.class);
+            var relayed = engine.systems(Relayed.class);
+            var switched = engine.systems(Switched.class);
+            var shine = engine.system(Lamp.class, "shine");
+            var flash = engine.system(Lamp.class, "flash");
+            var obey = engine.system(Operator.class, "obey");
+            var solo = engine.system(Operator.class, "solo");
+            var sometimes = engine.system(Operator.class, "sometimes");
+            var beat = engine.system(Pulse.class, "beat");
+            var lamp = switched.host(Lamp.class);
+            var beacon = engine.systems(Elsewhere.class).host(Beacon.class);
+            injector.getInstance(Operator.class).action(commands -> {
+                commands.deactivate(obey);
+                commands.activate(obey);
+                commands.deactivate(beacon);
+                commands.activate(beacon);
+            });
+
+            var allocated = allocatedBytes(() -> {
+                log.clear();
+                shine.deactivate();
+                shine.activate();
+                lamp.deactivate();
+                lamp.activate();
+                relayed.tick(DELTA);
+                switched.tick(DELTA);
+                solo.tick(DELTA);
+                flash.tick(DELTA);
+                shine.tick(DELTA);
+                sometimes.tick(STEADY_DELTA);
+                beat.tick(STEADY_DELTA);
+            });
+
+            assertThat(allocated).isZero();
+            // Not vacuous: the last run, an even one, ran every system, the interval ones included.
+            assertThat(log.entries())
+                    .containsExactly(
+                            "Operator.order",
+                            "Operator.obey",
+                            "Lamp.warm",
+                            "Lamp.shine",
+                            "Operator.solo",
+                            "Lamp.flash",
+                            "Lamp.shine",
+                            "Operator.sometimes",
+                            "Pulse.beat");
+            assertThat(obey.isActive()).isTrue();
+            assertThat(beacon.isActive()).isTrue();
         }
     }
 

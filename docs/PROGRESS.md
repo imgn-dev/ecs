@@ -13,10 +13,10 @@ amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 | 6 | done | done | done | done | done | running | done | done | to do |
 | 7 | done | done | done | done | done | running | done | done | to do |
 | 8 | done | done | done | done | done | running | done | done | to do |
-| 9 | done | done | done | done | done | running | running | to do | to do |
-| 10 | done | done | done | none needed | running | running | to do | to do | to do |
-| 11 | done | done | done | done | to do | to do | to do | to do | to do |
-| 12 | done | done | done | done | to do | to do | to do | to do | to do |
+| 9 | done | done | done | done | done | running | done | done | to do |
+| 10 | done | done | done | none needed | done | running | done | done | to do |
+| 11 | done | done | done | done | done | to do | running | to do | to do |
+| 12 | done | done | done | done | done | to do | running | to do | to do |
 | 13 | done | done | done | done (legacy-path cleanup after the benchmarks merge) | to do | to do | to do | to do | to do |
 | 14 (guide) | to do | to do | — | — | — | — | to do | to do | to do |
 

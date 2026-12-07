@@ -261,3 +261,34 @@ Every end-to-end test of the milestone, in `be.imgn.ecs.tests.relations`, with t
 - Every allocation test reads exactly 0 bytes.
 - Every benchmark meets its threshold, and the non-regression ratios hold.
 - An implementation review by a separate agent, its blockers and majors fixed.
+
+## Processor notes for the runtime
+
+What `m9-processor` generates; `m9-runtime` matches it exactly.
+
+- **Types it names:** `be.imgn.ecs.EntityRef`, `Relation` (its `onTargetDestroyed()` read by constant name),
+  `OnTargetDestroyed` (`REMOVE`, `DESTROY_SOURCE`, `NONE`), `RelationStore<C>` with the contract's protected
+  four-argument constructor, `ComponentDescriptor`'s second constructor and `StoreSupport.checkReference(Commands,
+  long)`. The stubs in `ecs-processor/src/test/resources/stubs` declare exactly these.
+- **Layout:** members keep Milestone 1's layout order (per type, fields by name then accessor pairs by getter name). An
+  `@EntityRef` member's line ends with ` ref`: `F target LONG long ref`, `A holder LONG long ref`.
+- **Descriptor:** a component with an `@EntityRef` member calls
+  `super(C.class, new ColumnKind[] {...}, new boolean[] {...}, target, OnTargetDestroyed.X)`, with `target` the
+  target's layout index and `X` the policy for a relationship, and `-1, null` for a component that is not one
+  (`Owner`, `Holder`). Every other component keeps `super(C.class, ColumnKind...)`. For `Targets`
+  (`lockedFor`, then `target`): `new boolean[] {false, true}, 1, OnTargetDestroyed.REMOVE`.
+- **`$C$$Impl` of a relationship:** `$store()`, `$storeChanged()` and `$copyInChanged` leave the target out; `$copyIn`,
+  `$copyOut`, `$copyTo` and `$load()` keep it; `static void $copyInBack(C value, Table table, int first, int row)`
+  copies every member but the target. Other components get no `$copyInBack`.
+- **`$C$$Store`:** a relationship's extends `RelationStore<C>` (constructor unchanged), and every other component's
+  extends `Store<C>`. `write` copies through `$copyInBack` on an untracked table and `$copyInChanged` on a tracked one.
+  `add(Commands, long)` and `add(long)` of a relationship throw
+  `IllegalArgumentException("A relationship is added with a value: " + C.class.getName())` after their null, writable,
+  access and structural checks. `add(Commands, long, C)` of any component with `@EntityRef` members, inside the copy's
+  `try`: `int row = buffer.size() - 1; $copyIn(value, buffer, 0, row);` then, per reference member `k` in layout order,
+  `long rk = buffer.longs(k)[row]; if (rk < 0L) { support().checkReference(commands, rk); }`; a throw drops the value
+  through `unrecord`. `add(long, C)` is unchanged and leaves the reference checks to `support().addValue`.
+- **Parameters:** `RelationStore<C>` and `@Read RelationStore<C>` of systems and observers are created and held as
+  `$C$$Store`, like `Store<C>`; `Store<C>` and `RelationStore<C>` for one `C` in one method are a compile error.
+- **Not the processor's:** the Checkstyle hook property for `@EntityRef` fields in `ecs` (`ChildOf`), and `ChildOf`
+  itself, which `m9-runtime` adds after merging this branch.

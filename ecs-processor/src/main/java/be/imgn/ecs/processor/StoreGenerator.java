@@ -17,7 +17,9 @@ import javax.lang.model.element.Modifier;
 /// or applies its adds without copying anything. A read through a cursor copies the cursor's row through a `$C$$Impl`
 /// view, attached again only when the cursor's columns differ from the last ones read. A write to a table that tracks
 /// the component compares the value with the row and stamps a change: with the start of the system that owns the
-/// store, which it carries, or with the world's counter for a store without an owner.
+/// store, which it carries, or with the world's counter for a store without an owner. Recording a value with entity
+/// references checks each handle once copied into the buffer. A relationship's store is a `RelationStore`: its adds
+/// take a value, and its write leaves the target as it is.
 final class StoreGenerator {
 
     private StoreGenerator() {}
@@ -26,7 +28,8 @@ final class StoreGenerator {
     static JavaFile generate(ComponentModel model) {
         var type = Type.newClassBuilder(model.store())
                 .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-                .superclass(ParameterizedTypeName.of(Names.STORE_TYPE, model.type()))
+                .superclass(ParameterizedTypeName.of(
+                        model.relation() == null ? Names.STORE_TYPE : Names.RELATION_STORE_TYPE, model.type()))
                 .addField(Field.newBuilder(Names.COLUMNS, "cursorColumns", Modifier.PRIVATE)
                         .addAnnotation(Names.NULLABLE_TYPE)
                         .build());
@@ -66,12 +69,7 @@ final class StoreGenerator {
                         .addStatement("checkStructural()")
                         .addStatement("support().addValue(entity, componentId(), value)")
                         .build())
-                .addMethod(method("add")
-                        .addParameter(PrimitiveTypeName.LONG, "entity")
-                        .addStatement("checkWritable()")
-                        .addStatement("checkStructural()")
-                        .addStatement("support().addDefault(entity, componentId())")
-                        .build())
+                .addMethod(immediateDefault(model))
                 .addMethod(method("remove")
                         .addParameter(PrimitiveTypeName.LONG, "entity")
                         .addStatement("checkWritable()")
@@ -158,7 +156,10 @@ final class StoreGenerator {
         return write.addStatement("int row = (int) location")
                 .addStatement("int[] changed = table.changedStamps(componentId())")
                 .beginControlFlow("if (changed == null)")
-                .addStatement("$T.$$copyIn(from, table, column, row)", model.impl())
+                .addStatement(
+                        "$T.$L(from, table, column, row)",
+                        model.impl(),
+                        model.relation() == null ? "$copyIn" : "$copyInBack")
                 .nextControlFlow("else if ($T.$$copyInChanged(from, table, column, row))", model.impl())
                 .addStatement("int stamp = owned() ? this.stamp : support().counter()")
                 .addStatement("changed[row] = stamp")
@@ -205,11 +206,27 @@ final class StoreGenerator {
             return add.addStatement("support().record(commands, entity, componentId())")
                     .build();
         }
-        return add.addStatement("var buffer = support().record(commands, entity, componentId())")
+        add.addStatement("var buffer = support().record(commands, entity, componentId())")
                 .addStatement("var copied = false")
-                .beginControlFlow("try")
-                .addStatement("$T.$$copyIn(value, buffer, 0, buffer.size() - 1)", model.impl())
-                .addStatement("copied = true")
+                .beginControlFlow("try");
+        if (!model.hasEntityRefs()) {
+            add.addStatement("$T.$$copyIn(value, buffer, 0, buffer.size() - 1)", model.impl());
+        } else {
+            // Each handle is checked once copied, so a getter is read once: a provisional one (bit 63) must be in
+            // range.
+            add.addStatement("int row = buffer.size() - 1")
+                    .addStatement("$T.$$copyIn(value, buffer, 0, row)", model.impl());
+            for (var member : model.members()) {
+                if (member.entityRef()) {
+                    var cell = "r" + member.index();
+                    add.addStatement("long $L = buffer.longs($L)[row]", cell, member.index())
+                            .beginControlFlow("if ($L < 0L)", cell)
+                            .addStatement("support().checkReference(commands, $L)", cell)
+                            .endControlFlow();
+                }
+            }
+        }
+        return add.addStatement("copied = true")
                 .nextControlFlow("finally")
                 .beginControlFlow("if (!copied)")
                 .addStatement("support().unrecord(commands)")
@@ -227,6 +244,9 @@ final class StoreGenerator {
                 .addStatement("requireNonNull(commands, $S)", "commands")
                 .addStatement("checkWritable()")
                 .addStatement("checkAccess()");
+        if (model.relation() != null) {
+            return add.addCode(valueless(model)).build();
+        }
         if (model.isTag()) {
             return add.addStatement("support().record(commands, entity, componentId())")
                     .build();
@@ -237,6 +257,26 @@ final class StoreGenerator {
                         model.impl(),
                         model.impl())
                 .build();
+    }
+
+    // The immediate add of the default value; a relationship has no default target, so it is added with a value only.
+    private static Method immediateDefault(ComponentModel model) {
+        var add = method("add")
+                .addParameter(PrimitiveTypeName.LONG, "entity")
+                .addStatement("checkWritable()")
+                .addStatement("checkStructural()");
+        return model.relation() != null
+                ? add.addCode(valueless(model)).build()
+                : add.addStatement("support().addDefault(entity, componentId())")
+                        .build();
+    }
+
+    private static CodeBlock valueless(ComponentModel model) {
+        return CodeBlock.of(
+                "throw new $T($S + $T.class.getName());\n",
+                IllegalArgumentException.class,
+                "A relationship is added with a value: ",
+                model.type());
     }
 
     private static Method.Builder method(String name) {

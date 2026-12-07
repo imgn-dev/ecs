@@ -18,6 +18,7 @@ import be.imgn.gaia.processing.ProcessingContext;
 import be.imgn.gaia.processing.Visibility;
 import be.imgn.gaia.processing.source.ClassName;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -841,7 +842,7 @@ final class SystemChecker {
     private final class Parameters {
 
         private final Set<String> components = new HashSet<>();
-        private final Set<String> stores = new HashSet<>();
+        private final Map<String, Boolean> stores = new HashMap<>();
         private boolean delta;
         private boolean entityId;
         private boolean world;
@@ -890,7 +891,8 @@ final class SystemChecker {
                     && (annotated
                             || MoreTypes.isType(type, Names.WORLD)
                             || MoreTypes.isType(type, Names.COMMANDS)
-                            || MoreTypes.isType(type, Names.STORE))) {
+                            || MoreTypes.isType(type, Names.STORE)
+                            || MoreTypes.isType(type, Names.RELATION_STORE))) {
                 report(
                         parameter,
                         "@Nullable applies to component parameters, null on the entities without the component, and "
@@ -983,8 +985,9 @@ final class SystemChecker {
             if (MoreTypes.isType(type, Names.COMMANDS)) {
                 return commands(parameter, read);
             }
-            if (MoreTypes.isType(type, Names.STORE)) {
-                return store(parameter, (DeclaredType) type, read);
+            boolean relationStore = MoreTypes.isType(type, Names.RELATION_STORE);
+            if (relationStore || MoreTypes.isType(type, Names.STORE)) {
+                return store(parameter, (DeclaredType) type, read, relationStore);
             }
             var component = componentOf(type);
             return component == null
@@ -1025,32 +1028,45 @@ final class SystemChecker {
             return once(parameter, first, "Commands", new CommandsParameter());
         }
 
-        private @Nullable SystemParameter store(VariableElement parameter, DeclaredType type, boolean read) {
+        // A Store<C> or, for a relationship, a RelationStore<C>; a method takes one store per component.
+        private @Nullable SystemParameter store(
+                VariableElement parameter, DeclaredType type, boolean read, boolean relationStore) {
             var arguments = type.getTypeArguments();
             var argument = arguments.isEmpty() ? null : arguments.getFirst();
             var component = argument == null ? null : componentOf(argument);
+            var kind = relationStore ? "RelationStore" : "Store";
             if (component == null) {
-                return report(parameter, storeProblem(parameter, argument));
+                return report(parameter, storeProblem(parameter, argument, kind));
             }
             var name = component.getQualifiedName().toString();
-            if (!stores.add(name)) {
+            if (relationStore && !MoreElements.isAnnotatedWith(component, Names.RELATION)) {
                 return report(
                         parameter,
-                        "Store<" + name + "> appears twice among the parameters of a system, @Read or not: one"
-                                + " store reaches every entity's " + component.getSimpleName());
+                        "A RelationStore holds a relationship, a @Relation component, and " + name
+                                + " is not one: use Store<" + component.getSimpleName() + ">");
+            }
+            var earlier = stores.putIfAbsent(name, relationStore);
+            if (earlier != null) {
+                return report(
+                        parameter,
+                        earlier == relationStore
+                                ? kind + "<" + name + "> appears twice among the parameters of a system, @Read or"
+                                        + " not: one store reaches every entity's " + component.getSimpleName()
+                                : "Store<" + name + "> and RelationStore<" + name + "> both appear among the"
+                                        + " parameters of a system: keep the RelationStore, which is a Store too");
             }
             return new StoreParameter(component, parameter, read);
         }
 
         // Why a store's type argument, if any, names no component.
-        private static String storeProblem(VariableElement parameter, @Nullable TypeMirror argument) {
+        private static String storeProblem(VariableElement parameter, @Nullable TypeMirror argument, String kind) {
             if (argument == null) {
-                return "The raw Store " + parameter.getSimpleName() + " names no component: use Store<C>";
+                return "The raw " + kind + " " + parameter.getSimpleName() + " names no component: use " + kind + "<C>";
             }
             return argument.getKind() == TypeKind.WILDCARD
                     ? "The store " + parameter.getSimpleName() + " has the wildcard " + argument
-                            + " for its component: name the component, Store<C>"
-                    : "A Store holds a component, and " + display(argument) + " is not a component";
+                            + " for its component: name the component, " + kind + "<C>"
+                    : "A " + kind + " holds a component, and " + display(argument) + " is not a component";
         }
 
         private @Nullable SystemParameter component(

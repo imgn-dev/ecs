@@ -28,7 +28,8 @@ import org.jspecify.annotations.Nullable;
 /// between any instance of the component and a row, `$copyIn` and `$copyOut`, and `$copyTo`, the copy of the
 /// attached row into any instance, through which a store reads the row of a cursor. A data component also gets the
 /// comparisons change detection stamps by: `$snapshot`, `$storeChanged` and `$accessorsChanged` for systems, and
-/// `$copyInChanged` for stores.
+/// `$copyInChanged` for stores. A relationship's target is written by adds only: `$store`, `$storeChanged` and
+/// `$copyInChanged` leave it out, and a relationship gets `$copyInBack`, the store's write without it.
 final class ImplGenerator {
 
     private static final String ROW = "$row";
@@ -80,10 +81,7 @@ final class ImplGenerator {
         if (!model.isTag()) {
             type.addMethod(snapshot(model)).addMethod(storeChanged(model)).addMethod(accessorsChanged(model));
         }
-        type.addMethod(copyIn(model));
-        if (!model.isTag()) {
-            type.addMethod(copyInChanged(model));
-        }
+        addCopiesIn(type, model);
         type.addMethod(copyOut(model)).addMethod(copyTo(model));
         for (var member : model.members()) {
             if (member.column().view()) {
@@ -155,6 +153,17 @@ final class ImplGenerator {
                 methodType);
     }
 
+    // $copyIn, and for a relationship $copyInBack; for a data component $copyInChanged.
+    private void addCopiesIn(Type.Builder type, ComponentModel model) {
+        type.addMethod(copyIn(model));
+        if (model.relation() != null) {
+            type.addMethod(copyInBack(model));
+        }
+        if (!model.isTag()) {
+            type.addMethod(copyInChanged(model));
+        }
+    }
+
     // JEP 513: the columns are assigned before super(...), so that setters the component's constructor calls work.
     private static Method constructor(ComponentModel model) {
         var constructor = Method.newConstructorBuilder().addModifiers(Modifier.PUBLIC);
@@ -224,7 +233,7 @@ final class ImplGenerator {
     private Method store(ComponentModel model) {
         var store = Method.newBuilder("$store").addModifiers(Modifier.PUBLIC);
         for (var member : model.members()) {
-            if (member instanceof FieldMember field) {
+            if (member instanceof FieldMember field && !model.isTarget(field)) {
                 var value = field.handle()
                         ? get(field, receiver(field.declaring(), "this", null), true)
                         : CodeBlock.of("$L", field.name());
@@ -245,19 +254,31 @@ final class ImplGenerator {
     }
 
     private Method copyIn(ComponentModel model) {
+        return copyIn(model, "$copyIn", true);
+    }
+
+    private Method copyIn(ComponentModel model, String name, boolean target) {
         var body = CodeBlock.newBuilder();
         boolean throwing = false;
         for (var member : model.members()) {
+            if (!target && model.isTarget(member)) {
+                continue;
+            }
             throwing |= throwing(member);
             body.addStatement("$L = $L", cell(member), valueOf(model, member));
         }
-        var copyIn = Method.newBuilder("$copyIn")
+        var copyIn = Method.newBuilder(name)
                 .addModifiers(Modifier.STATIC)
                 .addParameter(ClassName.of(model.element()), "value")
                 .addParameter(Names.TABLE, "table")
                 .addParameter(PrimitiveTypeName.INT, "first")
                 .addParameter(PrimitiveTypeName.INT, "row");
         return withBody(copyIn, body.build(), throwing);
+    }
+
+    // $copyIn without the target of a relationship, which a store's write leaves as it is: only adds set it.
+    private Method copyInBack(ComponentModel model) {
+        return copyIn(model, "$copyInBack", false);
     }
 
     // $copyIn that compares each member's bits with its cell first, writes only the members that differ, and tells
@@ -267,10 +288,16 @@ final class ImplGenerator {
         var body = CodeBlock.newBuilder().addStatement("var $L = false", CHANGED);
         boolean throwing = false;
         for (var member : model.members()) {
+            if (model.isTarget(member)) {
+                continue;
+            }
             throwing |= throwing(member);
             body.addStatement("var $L = $L", "$v" + member.index(), valueOf(model, member));
         }
         for (var member : model.members()) {
+            if (model.isTarget(member)) {
+                continue;
+            }
             var cells = "$c" + member.index();
             var value = "$v" + member.index();
             body.addStatement(
@@ -333,6 +360,9 @@ final class ImplGenerator {
     private CodeBlock storeChangedBody(ComponentModel model) {
         var body = CodeBlock.newBuilder().addStatement("var $L = false", CHANGED);
         for (var member : model.members()) {
+            if (model.isTarget(member)) {
+                continue;
+            }
             var cell = CodeBlock.of("$L[$L]", column(member), ROW);
             if (member instanceof FieldMember field) {
                 var value = field.handle()

@@ -14,7 +14,9 @@ import javax.lang.model.type.TypeMirror;
 /// @param type its type as a member of the component
 /// @param column its column
 /// @param handle whether generated code reaches the field through a `VarHandle` rather than directly
-record FieldMember(int index, VariableElement field, TypeMirror type, Column column, boolean handle) implements Member {
+/// @param entityRef whether the field is marked `@EntityRef`
+record FieldMember(int index, VariableElement field, TypeMirror type, Column column, boolean handle, boolean entityRef)
+        implements Member {
 
     @Override
     public String name() {

@@ -9,6 +9,7 @@ import be.imgn.gaia.processing.source.ParameterizedTypeName;
 import be.imgn.gaia.processing.source.PrimitiveTypeName;
 import be.imgn.gaia.processing.source.Type;
 import be.imgn.gaia.processing.source.WildcardTypeName;
+import java.util.List;
 import javax.lang.model.element.Modifier;
 
 /// Generates `$C$$Component`, the descriptor of a component that inject contributes to the runtime's set of
@@ -25,7 +26,11 @@ final class DescriptorGenerator {
                         CodeBlock.of("$T.$L", Names.COLUMN_KIND, member.column().kind()))
                 .toList();
         var constructorArguments = CodeBlock.newBuilder().add("$T.class", model.type());
-        kinds.forEach(kind -> constructorArguments.add(", $L", kind));
+        if (model.hasEntityRefs()) {
+            constructorArguments.add(", $L", referenceArguments(model, kinds));
+        } else {
+            kinds.forEach(kind -> constructorArguments.add(", $L", kind));
+        }
         var type = Type.newClassBuilder(model.descriptor())
                 .addAnnotation(Annotation.newBuilder(Names.INTO_SET)
                         .addMember("value", "$T.class", Names.COMPONENT_DESCRIPTOR)
@@ -70,6 +75,24 @@ final class DescriptorGenerator {
                         .build())
                 .build();
         return JavaFile.newBuilder(model.descriptor().packageName(), type).build();
+    }
+
+    // The arguments of the constructor of a component with entity references: its column kinds, which columns hold
+    // handles, and its relationship's target and policy, -1 and null for a component that is not a relationship.
+    private static CodeBlock referenceArguments(ComponentModel model, List<CodeBlock> kinds) {
+        var flags = model.members().stream()
+                .map(member -> CodeBlock.of("$L", member.entityRef()))
+                .toList();
+        var relation = model.relation();
+        return CodeBlock.of(
+                "new $T[] {$L}, new boolean[] {$L}, $L, $L",
+                Names.COLUMN_KIND,
+                CodeBlock.join(kinds, ", "),
+                CodeBlock.join(flags, ", "),
+                relation == null ? -1 : relation.target(),
+                relation == null
+                        ? CodeBlock.of("null")
+                        : CodeBlock.of("$T.$L", Names.ON_TARGET_DESTROYED, relation.onTargetDestroyed()));
     }
 
     // A constructor called with zero values may reject them: the world creates a default value when it is built, so

@@ -14,6 +14,9 @@ final class Names {
     static final String WORLD = "be.imgn.ecs.World";
     static final String COMMANDS = "be.imgn.ecs.Commands";
     static final String STORE = "be.imgn.ecs.Store";
+    static final String RELATION_STORE = "be.imgn.ecs.RelationStore";
+    static final String ENTITY_REF = "be.imgn.ecs.EntityRef";
+    static final String RELATION = "be.imgn.ecs.Relation";
     static final String FLUSH = "be.imgn.ecs.Flush";
     static final String QUERY = "be.imgn.ecs.Query";
     static final String WITH = "be.imgn.ecs.With";
@@ -41,6 +44,8 @@ final class Names {
     static final ClassName WORLD_TYPE = ClassName.bestGuess(WORLD);
     static final ClassName COMMANDS_TYPE = ClassName.bestGuess(COMMANDS);
     static final ClassName STORE_TYPE = ClassName.bestGuess(STORE);
+    static final ClassName RELATION_STORE_TYPE = ClassName.bestGuess(RELATION_STORE);
+    static final ClassName ON_TARGET_DESTROYED = ClassName.of("be.imgn.ecs", "OnTargetDestroyed");
     static final ClassName NULLABLE_TYPE = ClassName.bestGuess(NULLABLE);
     static final ClassName QUERY_TYPE = ClassName.bestGuess(QUERY);
     static final ClassName CURSOR_TYPE = ClassName.of("be.imgn.ecs", "Cursor");

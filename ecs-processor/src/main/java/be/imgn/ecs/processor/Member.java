@@ -27,4 +27,8 @@ sealed interface Member permits FieldMember, AccessorMember {
 
     /// Returns the shape of the member in the layout constant: `F` for a field, `A` for an accessor pair.
     String shape();
+
+    /// Returns whether the member holds an entity handle, marked `@EntityRef`: its column is flagged in the layout and
+    /// the descriptor, and the runtime checks and remaps its handles.
+    boolean entityRef();
 }

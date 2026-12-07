@@ -11,6 +11,15 @@ public abstract class ComponentDescriptor {
         this.columns = columns.clone();
     }
 
+    protected ComponentDescriptor(
+            Class<?> type,
+            ColumnKind[] columns,
+            boolean[] entityRefs,
+            int relationTarget,
+            be.imgn.ecs.OnTargetDestroyed onTargetDestroyed) {
+        this(type, columns);
+    }
+
     public final Class<?> type() {
         return type;
     }

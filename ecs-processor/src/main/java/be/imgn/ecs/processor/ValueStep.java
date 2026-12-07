@@ -34,7 +34,8 @@ import org.jspecify.annotations.Nullable;
 /// @param values the value annotations of this compilation, which this step records those with errors in
 record ValueStep(ProcessingContext context, ValueRegistry values) implements Step {
 
-    private static final List<String> NOT_VALUES = List.of(Names.STORE, Names.QUERY, Names.WORLD, Names.COMMANDS);
+    private static final List<String> NOT_VALUES =
+            List.of(Names.STORE, Names.RELATION_STORE, Names.QUERY, Names.WORLD, Names.COMMANDS);
 
     @Override
     public Set<String> annotations() {

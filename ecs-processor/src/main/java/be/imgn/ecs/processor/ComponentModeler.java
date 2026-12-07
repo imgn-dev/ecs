@@ -1,5 +1,6 @@
 package be.imgn.ecs.processor;
 
+import be.imgn.ecs.processor.ComponentModel.Relation;
 import be.imgn.gaia.processing.Diagnostics;
 import be.imgn.gaia.processing.MoreElements;
 import be.imgn.gaia.processing.ProcessingContext;
@@ -69,9 +70,12 @@ final class ComponentModeler {
         var members = members(component, layoutTypes, errors);
         checkMembers(component, members, errors);
         var arguments = constructorArguments(component, errors);
+        var relation = relation(component, members, errors);
+        // An @EntityRef member's line ends with a ref token, so that a module compiled against another sees the flag.
         var layout = members.stream()
                 .map(member -> member.shape() + " " + member.name() + " "
-                        + member.column().kind() + " " + TypeNames.layoutName(member.type()))
+                        + member.column().kind() + " " + TypeNames.layoutName(member.type())
+                        + (member.entityRef() ? " ref" : ""))
                 .collect(Collectors.joining("\n"));
         if (constantLength(layout) > MAX_CONSTANT_LENGTH) {
             errors.report(
@@ -82,7 +86,7 @@ final class ComponentModeler {
         if (errors.count > 0) {
             return Optional.empty();
         }
-        return Optional.of(new ComponentModel(component, members, arguments, layout));
+        return Optional.of(new ComponentModel(component, members, arguments, layout, relation));
     }
 
     private static @Nullable String kindProblem(TypeElement component) {
@@ -359,7 +363,8 @@ final class ComponentModeler {
                     "The field " + describe(field) + " needs a VarHandle, and its class " + declaring.getQualifiedName()
                             + " cannot be named from package " + packageName);
         }
-        return new FieldMember(index, field, type, column(type, handle), handle);
+        boolean entityRef = entityRef(field, errors);
+        return new FieldMember(index, field, type, column(type, handle), handle, entityRef);
     }
 
     private AccessorMember accessor(TypeElement component, Pair pair, int index, Errors errors) {
@@ -373,8 +378,10 @@ final class ComponentModeler {
                     .findFirst()
                     .ifPresent(method -> errors.report(method, handleProblem(component, method)));
         }
+        entityRef(pair.setter(), errors);
+        boolean entityRef = entityRef(pair.getter(), errors);
         return new AccessorMember(
-                index, pair.getter(), pair.setter(), pair.type(), column(pair.type(), false), handles);
+                index, pair.getter(), pair.setter(), pair.type(), column(pair.type(), false), handles, entityRef);
     }
 
     private String handleProblem(TypeElement component, ExecutableElement method) {
@@ -426,6 +433,62 @@ final class ComponentModeler {
         var creation = TypeNames.wildcardForm(type, types);
         boolean view = !handle && !TypeNames.isReifiable(type);
         return new Column(kind, view ? TypeNames.name(type) : creation, creation, view);
+    }
+
+    // Whether a member is marked @EntityRef, and valid as one. The reference step reports a misplaced @EntityRef of
+    // this compilation on the element itself; one inherited from a class file is reported here, on the component.
+    private boolean entityRef(Element member, Errors errors) {
+        if (!MoreElements.isAnnotatedWith(member, Names.ENTITY_REF)) {
+            return false;
+        }
+        var problem = ReferenceStep.problem(member);
+        if (problem == null) {
+            return true;
+        }
+        errors.reportUnlessFromSource(member, problem);
+        return false;
+    }
+
+    // The relationship a @Relation component is: a class, with exactly one @EntityRef member, a field, its target.
+    private @Nullable Relation relation(TypeElement component, List<Member> members, Errors errors) {
+        var annotation = context.annotation(component, Names.RELATION);
+        if (annotation.isEmpty()) {
+            return null;
+        }
+        var references = members.stream().filter(Member::entityRef).toList();
+        var problem = relationProblem(component, references);
+        if (problem != null) {
+            // An accessor target is reported on its getter; the other problems are the component's.
+            var target = references.size() == 1 ? references.getFirst() : null;
+            errors.report(
+                    target instanceof AccessorMember && component.getKind() != ElementKind.INTERFACE
+                            ? target.element()
+                            : component,
+                    problem);
+            return null;
+        }
+        return new Relation(references.getFirst().index(), annotation.get().enumConstant("onTargetDestroyed"));
+    }
+
+    private static @Nullable String relationProblem(TypeElement component, List<Member> references) {
+        var name = component.getSimpleName();
+        String problem = null;
+        if (component.getKind() == ElementKind.INTERFACE) {
+            problem = "A relationship's target is a long field, which the runtime writes, so a relationship is a"
+                    + " class, and " + name + " is an interface";
+        } else if (references.isEmpty()) {
+            problem = "The relationship " + name + " has no @EntityRef member: mark its target, a long field, with"
+                    + " @EntityRef";
+        } else if (references.size() > 1) {
+            problem = "The relationship " + name + " has " + references.size() + " @EntityRef members, "
+                    + references.stream().map(Member::name).collect(Collectors.joining(", "))
+                    + ", and a relationship has one target: keep @EntityRef on the target, and move the other"
+                    + " references to another component";
+        } else if (references.getFirst() instanceof AccessorMember target) {
+            problem = "The target of the relationship " + name + ", " + target.name() + ", is an accessor pair, and a"
+                    + " target is a long field, which the runtime writes alone: make " + target.name() + " a field";
+        }
+        return problem;
     }
 
     private void checkMembers(TypeElement component, List<Member> members, Errors errors) {
@@ -563,6 +626,15 @@ final class ComponentModeler {
             if (context.isFromSource(element)) {
                 diagnostics.on(element).error(message);
             } else {
+                diagnostics.on(component).error(message);
+            }
+        }
+
+        // For a problem another step reports on an element of this compilation: counted, and reported on the
+        // component only when the element comes from a class file.
+        void reportUnlessFromSource(Element element, String message) {
+            count++;
+            if (!context.isFromSource(element)) {
                 diagnostics.on(component).error(message);
             }
         }

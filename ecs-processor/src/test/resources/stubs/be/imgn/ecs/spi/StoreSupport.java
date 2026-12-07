@@ -29,6 +29,12 @@ public abstract class StoreSupport {
 
     public abstract boolean ticking();
 
+    public abstract void checkReference(Commands commands, long handle);
+
+    public abstract long firstSource(int componentId, long target);
+
+    public abstract long nextSource(int componentId, long source);
+
     public final int counter() {
         return 0;
     }

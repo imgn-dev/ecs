@@ -470,6 +470,121 @@ class ChangeDetectionTest {
     }
 
     @Test
+    void theClampRaisesAWorldQuerysLastStart() {
+        var query = world.query(Aspect.with().changed(Health.class));
+        var state = ApiAccess.queries().state(query);
+        var counter = CLAMP_PERIOD + 1000;
+        world.seedCounter(counter, 0);
+
+        world.clampIfDue();
+
+        assertThat(state.lastStart()).isEqualTo(counter - CLAMP_AGE - 1);
+    }
+
+    @Test
+    void anIdleQueryNeverMissesAChangeAcrossTheClampAndSeesAnOlderOneOnceMore() {
+        var older = withHealth(1);
+        var newer = withHealth(2);
+        var query = world.query(Aspect.with().changed(Health.class));
+        var built = world.counter();
+        world.seedCounter(built + CLAMP_PERIOD + 10, built);
+        world.store(Health.class).write(newer, health(5, 0, ""));
+
+        assertThat(pass(query)).containsExactlyInAnyOrder(older, newer);
+        assertThat(pass(query)).isEmpty();
+    }
+
+    @Test
+    void buildingAFilteredWorldQueryClampsBeforeItAdvances() {
+        var entity = withHealth(1);
+        world.track(healthId);
+        var counter = CLAMP_PERIOD + 20;
+        world.seedCounter(counter, 0);
+
+        world.query(Aspect.with().changed(Health.class));
+
+        assertThat(changedStamp(entity, healthId)).isEqualTo(counter - CLAMP_AGE);
+        assertThat(world.counter()).isEqualTo(counter + 1);
+    }
+
+    @Test
+    void theLastCursorCloseClampsThenAppliesWorldCommandsAtANewCounter() {
+        var entity = withHealth(1);
+        world.track(healthId);
+        var commands = world.commands();
+        var query = world.query(Aspect.with(Health.class));
+        var counter = CLAMP_PERIOD + 30;
+        world.seedCounter(counter, 0);
+        var positioned = world.create();
+
+        try (var cursor = query.cursor()) {
+            assertThat(cursor.next()).isTrue();
+            world.store(Health.class).add(commands, positioned, health(3, 0, ""));
+            assertThat(world.counter()).as("recorded, not applied").isEqualTo(counter);
+        }
+
+        assertThat(world.counter()).isEqualTo(counter + 1);
+        assertThat(changedStamp(entity, healthId)).as("clamped").isEqualTo(counter - CLAMP_AGE);
+        assertThat(addedStamp(positioned, healthId)).as("stamped by the flush").isEqualTo(counter + 1);
+    }
+
+    @Test
+    void aMidGroupFlushAdvancesBetweenItsSystemAndTheNext() {
+        world.track(healthId);
+        var entity = world.create();
+        var flushing = new SystemInfo(Host.class.getName(), "a", nextIndex++, SIMULATION, true, HEALTH)
+                .withAspect(new String[] {HEALTH}, NONE, NONE);
+        var next = info(SIMULATION, "b");
+        var contribution = new Contribution(context -> {
+            var commands = context.commands(flushing);
+            var healths = new HealthStore(context.stores(), healthId, false, commands);
+            var a = new Probe(flushing);
+            a.step((p, start) -> healths.add(commands, entity, health(5, 0, "")));
+            probes.add(a);
+            probes.add(new Probe(next));
+            return probes.toArray(GeneratedSystem[]::new);
+        });
+        var engine = new EngineImpl(
+                world, new LinkedHashSet<>(List.of(contribution)), Set.of(), Set.of(), EngineConfig.defaults());
+
+        engine.systems(Simulation.class).tick(1f);
+
+        var start = probes.get(0).lastStart();
+        assertThat(addedStamp(entity, healthId)).isEqualTo(start + 1);
+        assertThat(probes.get(1).lastStart()).isEqualTo(start + 2);
+    }
+
+    @Test
+    void aTickRejectedFromARunningSystemLeavesStampsAndCounterAsTheyAre() {
+        var group = engine(info(SIMULATION, "a")).systems(Simulation.class);
+        var entity = withHealth(1);
+        world.track(healthId);
+        group.tick(1f);
+        var rejected = new ArrayList<Throwable>();
+        var during = new int[3];
+        probes.getFirst().step((probe, start) -> {
+            world.seedCounter(start + CLAMP_PERIOD + 50, start);
+            during[0] = changedStamp(entity, healthId);
+            var counter = world.counter();
+            rejected.add(catchThrowable(() -> group.tick(1f)));
+            during[1] = changedStamp(entity, healthId);
+            during[2] = world.counter() - counter;
+        });
+
+        group.tick(1f);
+
+        assertThat(rejected).singleElement().isInstanceOf(IllegalStateException.class);
+        assertThat(during[1]).as("not clamped").isEqualTo(during[0]);
+        assertThat(during[2]).as("not advanced").isZero();
+        probes.getFirst().step((probe, start) -> {});
+        var counter = world.counter();
+
+        group.tick(1f);
+
+        assertThat(changedStamp(entity, healthId)).isEqualTo(counter - CLAMP_AGE);
+    }
+
+    @Test
     void aWorldQueryPassSeesTheChangesSinceThePreviousPassOnce() {
         var entity = withHealth(1);
         var other = withHealth(2);

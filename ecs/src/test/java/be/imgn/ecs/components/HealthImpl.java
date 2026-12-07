@@ -89,19 +89,20 @@ public final class HealthImpl extends Health {
 
     static boolean $copyInChanged(Health value, Table table, int first, int row) {
         var changed = false;
-        var armors = table.ints(first);
         var armor = (int) ARMOR.get(value);
+        var point = value.points;
+        var title = (String) TITLE.get(value);
+        var armors = table.ints(first);
         if (armors[row] != armor) {
             armors[row] = armor;
             changed = true;
         }
         var points = table.ints(first + 1);
-        if (points[row] != value.points) {
-            points[row] = value.points;
+        if (points[row] != point) {
+            points[row] = point;
             changed = true;
         }
         var titles = table.references(first + 2);
-        var title = (String) TITLE.get(value);
         if (!same(titles[row], title)) {
             titles[row] = title;
             changed = true;

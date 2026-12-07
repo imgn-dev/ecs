@@ -184,20 +184,20 @@ class ComponentGenerationTest {
 
                     static boolean $copyInChanged(Mob value, Table table, int first, int row) {
                         var $changed = false;
-                        var $c0 = table.ints(first);
                         var $v0 = (int) $h0.get((Body) value);
+                        var $v1 = value.name;
+                        var $v2 = value.x();
+                        var $c0 = table.ints(first);
                         if ($c0[row] != $v0) {
                             $c0[row] = $v0;
                             $changed = true;
                         }
                         var $c1 = table.references(first + 1);
-                        var $v1 = value.name;
                         if ($c1[row] != $v1) {
                             $c1[row] = $v1;
                             $changed = true;
                         }
                         var $c2 = table.floats(first + 2);
-                        var $v2 = value.x();
                         if (Float.floatToRawIntBits($c2[row]) != Float.floatToRawIntBits($v2)) {
                             $c2[row] = $v2;
                             $changed = true;
@@ -370,8 +370,11 @@ class ComponentGenerationTest {
                         }
                     """)
                 .contains("""
-                            var $c10 = table.references(first + 10);
                             var $v10 = value.thing;
+                            var $c0 = table.booleans(first);
+                    """)
+                .contains("""
+                            var $c10 = table.references(first + 10);
                             if ($c10[row] != $v10) {
                                 $c10[row] = $v10;
                                 $changed = true;

@@ -294,6 +294,27 @@ class ChangeDetectionTest {
     }
 
     @Test
+    void aStoreWriteWhoseGetterThrowsLeavesTheRowAsItWas() {
+        var entity = world.create();
+        var position = world.newValue(Position.class);
+        position.x(1f);
+        position.y(2f);
+        world.add(entity, position);
+        var moved = world.query(Aspect.with().changed(Position.class));
+        var positions = world.store(Position.class);
+        var broken = new BrokenPosition();
+
+        assertThatThrownBy(() -> positions.write(entity, broken))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("broken getter");
+
+        positions.read(entity, position);
+        assertThat(position.x()).as("no member written").isEqualTo(1f);
+        assertThat(position.y()).isEqualTo(2f);
+        assertThat(moved.count()).isZero();
+    }
+
+    @Test
     void aReaderTickedAtAnotherRateSeesEveryChangeSinceItLastRan() {
         var injuries = injector.getInstance(Injuries.class);
         var bars = injector.getInstance(HealthBars.class);
@@ -731,5 +752,24 @@ class ChangeDetectionTest {
         var hunter = world.newValue(Hunter.class);
         world.store(Hunter.class).read(entity, hunter);
         return hunter;
+    }
+
+    /// A hand-written position whose ordinate getter throws.
+    private static final class BrokenPosition implements Position {
+        @Override
+        public float x() {
+            return 5f;
+        }
+
+        @Override
+        public void x(float x) {}
+
+        @Override
+        public float y() {
+            throw new IllegalStateException("broken getter");
+        }
+
+        @Override
+        public void y(float y) {}
     }
 }

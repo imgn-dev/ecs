@@ -49,6 +49,8 @@ public final class Cursor implements AutoCloseable {
     private final int slot;
     // A query with change filters skips rows and tables; the others keep the unfiltered path.
     private final boolean filtered;
+    // A filtered cursor's stamp columns of its table, filled once per table, one slot per listed component.
+    private final int[][][] stamps;
     private boolean open;
     private int index;
     private @Nullable Table table;
@@ -57,11 +59,15 @@ public final class Cursor implements AutoCloseable {
     // A cursor off any row has row -1 and size 0, so one unsigned compare of row against size tells it is on a row.
     private int row = -1;
     private int size;
+    // The fast path's bound: the table's size for an unfiltered cursor, always 0 for a filtered one, whose every
+    // next() takes the slow path that tests the change filters; so next() tests no flag per call.
+    private int limit;
 
     private Cursor(QueryState query, int slot) {
         this.query = query;
         this.slot = slot;
         filtered = query.filtered();
+        stamps = query.newStampColumns();
     }
 
     /// Moves to the next matching entity.
@@ -73,28 +79,24 @@ public final class Cursor implements AutoCloseable {
     /// tick), or if applying [World#commands()] when the last open cursor returns throws it
     /// @since 0.1.0
     public boolean next() {
-        if (filtered) {
-            return nextFiltered();
-        }
-        if (++row < size) {
+        if (++row < limit) {
             return true;
         }
-        return advance();
+        return filtered ? nextFiltered() : advance();
     }
 
-    // Skips the rows that do not pass the change filters; advance skips the tables that cannot.
+    // From the row next() stepped to, skips the rows that do not pass the change filters; advance skips the tables
+    // that cannot, and puts the cursor on a table's first row, which the loop tests next.
     private boolean nextFiltered() {
         while (true) {
-            while (++row < size) {
-                if (query.passes(requirePositioned(table), row)) {
+            for (; row < size; row++) {
+                if (query.passes(stamps, row)) {
                     return true;
                 }
             }
             if (!advance()) {
                 return false;
             }
-            // advance put the cursor on the table's first row, which the loop tests after stepping back.
-            row--;
         }
     }
 
@@ -144,6 +146,11 @@ public final class Cursor implements AutoCloseable {
                 entities = next.entities();
                 size = n;
                 row = 0;
+                if (filtered) {
+                    query.stampColumns(next, stamps);
+                } else {
+                    limit = n;
+                }
                 return true;
             }
         }
@@ -170,6 +177,7 @@ public final class Cursor implements AutoCloseable {
         entities = NO_ENTITIES;
         row = -1;
         size = 0;
+        limit = 0;
     }
 
     private void checkPositioned() {

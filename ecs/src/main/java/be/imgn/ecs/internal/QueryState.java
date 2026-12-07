@@ -1,5 +1,7 @@
 package be.imgn.ecs.internal;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.ecs.Cursor;
 import be.imgn.ecs.Query;
 import be.imgn.ecs.spi.Stamps;
@@ -50,6 +52,8 @@ public final class QueryState implements TableListener {
     // A world query's: the end of its last pass's window, and its open cursors, pooled and dedicated.
     private int lastStart;
     private int openCount;
+    // The stamp columns count() tests a table with; filled per table.
+    private final int[][][] countStamps;
 
     QueryState(WorldImpl world, AspectMasks masks, boolean parameter, int poolDepth) {
         this(world, masks, parameter, poolDepth, new int[0][], new int[0][]);
@@ -77,6 +81,7 @@ public final class QueryState implements TableListener {
             pool[slot] = CURSORS.newCursor(this, slot);
         }
         fullPool = (int) ((1L << poolDepth) - 1);
+        countStamps = newStampColumns();
     }
 
     /// Returns the API view.
@@ -151,8 +156,9 @@ public final class QueryState implements TableListener {
         for (var t = 0; t < tableCount; t++) {
             var table = tables[t];
             if (!skips(table)) {
+                stampColumns(table, countStamps);
                 for (var row = 0; row < table.size(); row++) {
-                    if (passes(table, row)) {
+                    if (passes(countStamps, row)) {
                         count++;
                     }
                 }
@@ -220,12 +226,68 @@ public final class QueryState implements TableListener {
         return false;
     }
 
-    /// Tells whether a row passes the change filters in the current window.
+    /// Allocates a holder of stamp columns for a scan of the matched tables: one slot per listed component of
+    /// each group, changed groups first, then added groups. [#stampColumns(Table, int[][][])] fills it once per
+    /// table, so the rows are tested without reading the table's holder again. Empty for a query without change
+    /// filters.
+    ///
+    /// @return the holder
+    public int[][][] newStampColumns() {
+        var holder = new int[changedGroups.length + addedGroups.length][][];
+        for (var g = 0; g < changedGroups.length; g++) {
+            holder[g] = new int[changedGroups[g].length][];
+        }
+        for (var g = 0; g < addedGroups.length; g++) {
+            holder[changedGroups.length + g] = new int[addedGroups[g].length][];
+        }
+        return holder;
+    }
+
+    /// Fills a holder from [#newStampColumns()] with a matched table's stamp columns. Every listed component is
+    /// required and tracked in every table holding it, so a matched table has all of them.
     ///
     /// @param table a matched table
-    /// @param row a row of it
+    /// @param into the holder
+    public void stampColumns(Table table, int[][][] into) {
+        for (var g = 0; g < changedGroups.length; g++) {
+            var group = changedGroups[g];
+            for (var i = 0; i < group.length; i++) {
+                into[g][i] = requireNonNull(table.changedStamps(group[i]), "untracked change filter");
+            }
+        }
+        for (var g = 0; g < addedGroups.length; g++) {
+            var group = addedGroups[g];
+            for (var i = 0; i < group.length; i++) {
+                into[changedGroups.length + g][i] = requireNonNull(table.addedStamps(group[i]), "untracked filter");
+            }
+        }
+    }
+
+    /// Tells whether a row passes the change filters in the current window, from a holder filled for its table.
+    ///
+    /// @param stamps the holder, filled with the row's table
+    /// @param row a row of that table
     /// @return `true` if the row passes every group
-    public boolean passes(Table table, int row) {
+    public boolean passes(int[][][] stamps, int row) {
+        var since = this.since;
+        var until = this.until;
+        for (var group : stamps) {
+            var fresh = false;
+            for (var column : group) {
+                if (Stamps.within(column[row], since, until)) {
+                    fresh = true;
+                    break;
+                }
+            }
+            if (!fresh) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Whether one row passes the change filters, reading the table's columns: for contains.
+    private boolean passes(Table table, int row) {
         for (var group : changedGroups) {
             if (!within(group, table, row, true)) {
                 return false;
@@ -260,6 +322,11 @@ public final class QueryState implements TableListener {
     /// Sets a world query's last start, when it is built: the counter's value then.
     void built(int counter) {
         lastStart = counter;
+    }
+
+    /// Returns a world query's last start, for tests of the clamp.
+    int lastStart() {
+        return lastStart;
     }
 
     /// Raises a world query's last start to a floor if it is older, for the world's clamp.

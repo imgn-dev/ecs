@@ -77,12 +77,12 @@ public final class PositionImpl implements Position {
     static boolean $copyInChanged(Position value, Table table, int first, int row) {
         var changed = false;
         var x = value.x();
+        var y = value.y();
         var xs = table.floats(first);
         if (Float.floatToRawIntBits(xs[row]) != Float.floatToRawIntBits(x)) {
             xs[row] = x;
             changed = true;
         }
-        var y = value.y();
         var ys = table.floats(first + 1);
         if (Float.floatToRawIntBits(ys[row]) != Float.floatToRawIntBits(y)) {
             ys[row] = y;

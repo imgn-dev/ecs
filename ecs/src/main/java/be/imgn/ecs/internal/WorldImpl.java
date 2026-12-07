@@ -195,6 +195,7 @@ public final class WorldImpl implements World {
                 true);
         var state = new QueryState(this, masks, false, cursorPoolDepth, changed, added);
         if (state.filtered()) {
+            clampIfDue();
             trackAll(changed);
             trackAll(added);
             changeQueries.add(state);
@@ -325,8 +326,9 @@ public final class WorldImpl implements World {
     /// Runs the clamp if the counter advanced 2^30 times since the last one: every stamp and latest stamp older than
     /// F = counter - 2^29 becomes F, and every last start of a system or a world query older than F - 1 becomes
     /// F - 1, never-run systems excepted, and likewise every observer's. Called where no system or observer
-    /// runs: at the start of a tick, once its checks passed, at the start of a world query's pass, and at the start
-    /// of a structural call between ticks once the engine has observers. Allocates nothing.
+    /// runs, before the counter advances there: at the start of a tick, once its checks passed, at the start of a
+    /// world query's pass and at its build, before `World.commands()` is applied when the last cursor closes, and
+    /// at the start of a structural call between ticks once the engine has observers. Allocates nothing.
     void clampIfDue() {
         var counter = counter();
         if (Integer.compareUnsigned(counter - lastClamp, CLAMP_PERIOD) < 0) {
@@ -495,6 +497,7 @@ public final class WorldImpl implements World {
         buffer.recording(false);
         var applied = false;
         try {
+            clampIfDue();
             flusher.flush(commands, 0, 1);
             applied = true;
         } finally {

@@ -261,12 +261,16 @@ final class ImplGenerator {
     }
 
     // $copyIn that compares each member's bits with its cell first, writes only the members that differ, and tells
-    // whether any did: a store's write to a table that tracks the component stamps only a change.
+    // whether any did: a store's write to a table that tracks the component stamps only a change. Every member is read
+    // before any cell is written, so a getter that throws leaves the row as it was, unchanged and unstamped.
     private Method copyInChanged(ComponentModel model) {
         var body = CodeBlock.newBuilder().addStatement("var $L = false", CHANGED);
         boolean throwing = false;
         for (var member : model.members()) {
             throwing |= throwing(member);
+            body.addStatement("var $L = $L", "$v" + member.index(), valueOf(model, member));
+        }
+        for (var member : model.members()) {
             var cells = "$c" + member.index();
             var value = "$v" + member.index();
             body.addStatement(
@@ -274,7 +278,6 @@ final class ImplGenerator {
                             cells,
                             member.column().kind().accessor(),
                             index(member))
-                    .addStatement("var $L = $L", value, valueOf(model, member))
                     .beginControlFlow(
                             "if ($L)", differs(member, CodeBlock.of("$L[row]", cells), CodeBlock.of("$L", value)))
                     .addStatement("$L[row] = $L", cells, value)

@@ -1,5 +1,6 @@
 package be.imgn.ecs.benchmarks.iteration;
 
+import static be.imgn.ecs.benchmarks.Harness.NO_HOST;
 import static be.imgn.ecs.benchmarks.Harness.baseline;
 
 import be.imgn.ecs.spi.GeneratedSystem;
@@ -10,7 +11,7 @@ final class Sequence extends GeneratedSystem {
     private final GeneratedSystem[] loops;
 
     Sequence(GeneratedSystem... loops) {
-        super(baseline(Sequence.class.getName(), "run"));
+        super(baseline(Sequence.class.getName(), "run"), NO_HOST);
         this.loops = loops.clone();
     }
 

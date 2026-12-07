@@ -88,3 +88,67 @@ or a generated query loop: an API decision for the owner, not a tuning of this o
 The implementation review raised `PAIRS` as the milestone asks. The per-cursor cache was assessed, at about 0.14, and
 not implemented: it removes the refreshes, not the cursor loop that dominates. The single-entry cache stays, and the
 counted-iteration API is raised at the code gate as the real fix.
+
+## Thresholds of Milestones 5 to 10
+
+**Status:** set from the fair measurement on 2026-12-07, under the owner's rule of 2026-12-04 (one honest perf pass
+on the missed gates, then a threshold just under the measured ratio).
+
+The benchmarks of Milestones 5 to 10 were written and measured in one pass ([results](../benchmarks/milestone-5-10.md)).
+The perf pass found one cost every engine paid: with observers in the module, each flush walked every observer's
+buffer twice (`Observers.passes` and `reset`) even when no event was dispatched; a flag set when a round dispatches
+now skips both. The gates below still missed after it, and are set from the measured ratio, the lower shape's minus
+about 0.05:
+
+| Benchmark (workload) | Milestone's gate | Measured (accessor / field) | Threshold |
+|---|---:|---|---:|
+| `IterationBenchmark` at 1M (Milestone 1), phased at 100k and 1M (Milestone 4) | 0.95 | 0.906, 0.918, 0.939 / 1.3–1.4 | 0.86, 0.87, 0.89 |
+| `FieldKindsBenchmark` `MIXED` at 100k (Milestone 1) | 0.95 | 0.902 / 2.96 | 0.85 |
+| `IntervalSystemBenchmark` at 1M (Milestone 4) | 0.95 | 0.893 / 1.42 | 0.84 |
+| `ActivationBenchmark` | 0.95 | 0.89–0.92 / 1.28–1.44 | 0.84 |
+| `SystemTickBenchmark` | 0.95 | 0.90–0.99 / 1.04–1.51 | 0.85 |
+| `OwnTickBenchmark` (`ownTick` / `groupTick`) | 0.95 | 0.88 | 0.83 |
+| `ProvidedValueBenchmark` at 1M | 0.95 | 0.91 / 1.60 | 0.86 |
+| `ChangeDetectionBenchmark` `ADDED_SPARSE` | 0.90 | 1.24 ± 0.71 / 0.60 | 0.55 |
+| `ChangeDetectionBenchmark` `CHANGED_QUERY` | 0.90 | 0.44 / 0.36 | 0.30 |
+| `ChangeDetectionBenchmark` `STORE_WRITE_TRACKED` | 0.85 | 0.44 / 0.42 | 0.37 |
+| `ChangeDetectionBenchmark` `WRITE_TRACKED_*` | 0.90 | 0.85–0.87 / 0.98–1.00 | 0.80 |
+| `ChangeDetectionBenchmark` tracked / untracked writer | 0.80 | 0.23–0.24 / 0.40 | 0.18 |
+| `ObserverBenchmark` `CHURN_OBSERVED` | 0.80 | 0.25 / 0.21 | 0.16 |
+| `ObserverBenchmark` `CASCADE` | 0.80 | 0.24 / 0.26 | 0.19 |
+| `ObserverBenchmark` `BETWEEN_TICKS` | 0.80 | 0.09 / 0.09 | 0.05 |
+| `RelationshipBenchmark` `WALK_*` | 0.90 | 0.38 / 0.49 | 0.33 |
+| `RelationshipBenchmark` `REPARENT` | 0.80 | 0.37 / 0.28 | 0.23 |
+| `RelationshipBenchmark` `DESTROY_AND_RESPAWN` | 0.80 | 0.10 / 0.11 | 0.05 |
+| `RelationshipBenchmark` `DESTROY_WITH_REMOVE` | 0.80 | 0.15 / 0.17 | 0.10 |
+| `TemplateBenchmark` `SPAWN_COMMANDS` | 0.80 | 0.36 / 0.33 | 0.28 |
+| `TemplateBenchmark` `SPAWN_WORLD` | 0.80 | 0.35 / 0.34 | 0.29 |
+| `TemplateBenchmark` `SPAWN_OBSERVED_TRACKED` | 0.80 | 0.38 / 0.39 | 0.33 |
+| `TemplateBenchmark` spawns / creates and adds | 2.0 | 1.11 / 1.06 | 1.00 |
+| `OrderBenchmark` with provider edges, 10,000 systems | under 10 ms | 18.0 ms | under 20 ms |
+
+The causes, from the code (no profile was taken within the pass):
+
+- **Structural changes** (observers, relationships, templates): the baselines apply each operation directly to the
+  tables, as the gates' wording asks. The library records it into a buffer through a store (state and access checks,
+  a provisional handle), then at the flush resolves handles, finds or builds the run's target, copies through the
+  descriptors, links relationships, stamps, and batches the events by round; between ticks, every `World` call is a
+  round of its own with its checks and its event bookkeeping. That is the same kind of gap as Milestone 2's
+  `CommandsBenchmark` (0.45 / 0.35), wider where several features stack on one operation.
+- **Store calls per entity** (`STORE_WRITE_TRACKED`, `WALK_*`, `REPARENT`): each `Store.read`/`write` and each
+  `RelationStore` step checks its state, looks the entity's record up and places a view, where the baselines index
+  their arrays.
+- **Cursor iteration** (`CHANGED_QUERY`): Milestone 3's cursor gap (0.15–0.30 of a counted loop) plus the per-row
+  stamp test.
+- **Tracking a written component** (tracked / untracked): the untracked writer is a plain loop C2 unrolls; the tracked
+  one saves and compares each row's members and writes stamps, about four times its cost in this two-float loop. The
+  generated code stays within 0.85 of the same stamping written by hand.
+- **Spawns against creates and adds**: a coalesced create run already lands each entity in its final table in one
+  move, as a spawn does, so a spawn saves only the per-component value copies of five adds.
+- **`OrderBenchmark` with provider edges**: `Values`' checks, sorting and edge derivation (`TreeMap`s and string keys
+  per use) cost about as much again as the order itself; engine build only.
+- **Accessor-shape loops** (Milestones 1 and 4's iteration cells, `ActivationBenchmark`, `SystemTickBenchmark`,
+  `ProvidedValueBenchmark` at 1M, `WRITE_TRACKED_*`): the generated per-table `runPlain`/`runStamping` methods and
+  the start per run (Milestone 7) cost 5–11 % on accessor-shape loops; the field-shape library loops run ahead of their baselines (1.3–1.5), whose
+  structure predates those per-table methods. Small cells (10k entities) were bimodal across forks in both the
+  library and the baseline, so their ratios carry errors of the order of the ratio.

@@ -1,7 +1,12 @@
 package be.imgn.ecs.benchmarks.report;
 
+import be.imgn.ecs.benchmarks.activation.ActivationBenchmark;
+import be.imgn.ecs.benchmarks.activation.OwnTickBenchmark;
+import be.imgn.ecs.benchmarks.activation.SystemTickBenchmark;
+import be.imgn.ecs.benchmarks.activation.ToggleBenchmark;
 import be.imgn.ecs.benchmarks.aspectfilter.AspectFilterBenchmark;
 import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
+import be.imgn.ecs.benchmarks.changes.ChangeDetectionBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
 import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
 import be.imgn.ecs.benchmarks.cursorscan.CursorScanBenchmark;
@@ -13,13 +18,19 @@ import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
 import be.imgn.ecs.benchmarks.interval.IntervalSystemBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
 import be.imgn.ecs.benchmarks.noentity.NoEntitySystemBenchmark;
+import be.imgn.ecs.benchmarks.observers.ObserverBenchmark;
 import be.imgn.ecs.benchmarks.optional.OptionalComponentBenchmark;
 import be.imgn.ecs.benchmarks.order.OrderBenchmark;
 import be.imgn.ecs.benchmarks.phased.PhasedGroupBenchmark;
 import be.imgn.ecs.benchmarks.query.Pattern;
 import be.imgn.ecs.benchmarks.query.QueryBenchmark;
 import be.imgn.ecs.benchmarks.querylookup.QueryLookupBenchmark;
+import be.imgn.ecs.benchmarks.relations.RelationshipBenchmark;
 import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
+import be.imgn.ecs.benchmarks.templates.TemplateBenchmark;
+import be.imgn.ecs.benchmarks.values.ObjectValueBenchmark;
+import be.imgn.ecs.benchmarks.values.ProvidedValueBenchmark;
+import be.imgn.ecs.benchmarks.values.ProviderDispatchBenchmark;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -98,8 +109,42 @@ final class LibraryReport {
             EngineBuildBenchmark.class,
             OrderBenchmark.class);
 
+    /// The benchmarks of milestone 5's report, milestones 1 to 4's rerun among them, in report order.
+    static final List<Class<?>> MILESTONE_5 = with(
+            MILESTONE_4,
+            ActivationBenchmark.class,
+            SystemTickBenchmark.class,
+            OwnTickBenchmark.class,
+            ToggleBenchmark.class);
+
+    /// The benchmarks of milestone 6's report, the earlier ones' rerun among them, in report order.
+    static final List<Class<?>> MILESTONE_6 = with(
+            MILESTONE_5, ProvidedValueBenchmark.class, ObjectValueBenchmark.class, ProviderDispatchBenchmark.class);
+
+    /// The benchmarks of milestone 7's report, the earlier ones' rerun among them, in report order.
+    static final List<Class<?>> MILESTONE_7 = with(MILESTONE_6, ChangeDetectionBenchmark.class);
+
+    /// The benchmarks of milestone 8's report, the earlier ones' rerun among them, in report order.
+    static final List<Class<?>> MILESTONE_8 = with(MILESTONE_7, ObserverBenchmark.class);
+
+    /// The benchmarks of milestone 9's report, the earlier ones' rerun among them, in report order.
+    static final List<Class<?>> MILESTONE_9 = with(MILESTONE_8, RelationshipBenchmark.class);
+
+    /// The benchmarks of milestone 10's report, the earlier ones' rerun among them, in report order.
+    static final List<Class<?>> MILESTONE_10 = with(MILESTONE_9, TemplateBenchmark.class);
+
     /// The benchmarks of each milestone's report: milestone n's at index n - 1.
-    static final List<List<Class<?>>> MILESTONES = List.of(MILESTONE_1, MILESTONE_2, MILESTONE_3, MILESTONE_4);
+    static final List<List<Class<?>>> MILESTONES = List.of(
+            MILESTONE_1,
+            MILESTONE_2,
+            MILESTONE_3,
+            MILESTONE_4,
+            MILESTONE_5,
+            MILESTONE_6,
+            MILESTONE_7,
+            MILESTONE_8,
+            MILESTONE_9,
+            MILESTONE_10);
 
     /// The gated ratios of a single-shape benchmark: each library method against the hand-written baseline of its
     /// shape.
@@ -126,7 +171,8 @@ final class LibraryReport {
             GroupOverheadBenchmark.class.getName(),
             NoEntitySystemBenchmark.class.getName(),
             StoreAccessBenchmark.class.getName(),
-            QueryLookupBenchmark.class.getName());
+            QueryLookupBenchmark.class.getName(),
+            ProviderDispatchBenchmark.class.getName());
 
     private static final double LOOSE = 0.90;
     private static final double TIGHT = 0.95;
@@ -134,6 +180,46 @@ final class LibraryReport {
     private static final double TEN_PERCENT_CHURN = 0.35;
     private static final double QUERY_SCAN = 0.10;
     private static final double CURSOR_SCAN = 0.20;
+    private static final double CHURN_GATE = 0.80;
+    private static final double STORE_WRITE_TRACKED = 0.85;
+    private static final double CHANGED_NONE = 50.0;
+    private static final double MARGINAL_NANOS = 2.0;
+    // Set from the fair measurement (benchmark-criteria, milestones 5 to 10): the milestones stated 0.80 and 2.0.
+    private static final double TRACKING_COST = 0.18;
+    private static final double SPAWN_VERSUS_ADDS = 1.00;
+    private static final double ORDER_EDGES_LIMIT_MS = 20.0;
+    // The first milestone whose report gates against the thresholds set from the measurement.
+    private static final int FIRST_MEASURED = 5;
+
+    // The thresholds set from the fair measurement where a milestone's gate missed after one perf pass (the decision
+    // benchmark-criteria), by "Title", "Title WORKLOAD" or "Title WORKLOAD at ENTITIES", the most specific first.
+    private static final Map<String, Double> MEASURED = Map.ofEntries(
+            Map.entry("IterationBenchmark false at 1000000", 0.86),
+            Map.entry("IterationBenchmark true at 100000", 0.87),
+            Map.entry("IterationBenchmark true at 1000000", 0.89),
+            Map.entry("FieldKindsBenchmark MIXED at 100000", 0.85),
+            Map.entry("IntervalSystemBenchmark at 1000000", 0.84),
+            Map.entry("ActivationBenchmark", 0.84),
+            Map.entry("SystemTickBenchmark", 0.85),
+            Map.entry("OwnTickBenchmark", 0.83),
+            Map.entry("ProvidedValueBenchmark at 1000000", 0.86),
+            Map.entry("ChangeDetectionBenchmark ADDED_SPARSE", 0.55),
+            Map.entry("ChangeDetectionBenchmark CHANGED_QUERY", 0.30),
+            Map.entry("ChangeDetectionBenchmark STORE_WRITE_TRACKED", 0.37),
+            Map.entry("ChangeDetectionBenchmark WRITE_TRACKED_100K", 0.80),
+            Map.entry("ChangeDetectionBenchmark WRITE_TRACKED_1M", 0.80),
+            Map.entry("ObserverBenchmark BETWEEN_TICKS", 0.05),
+            Map.entry("ObserverBenchmark CASCADE", 0.19),
+            Map.entry("ObserverBenchmark CHURN_OBSERVED", 0.16),
+            Map.entry("RelationshipBenchmark DESTROY_AND_RESPAWN", 0.05),
+            Map.entry("RelationshipBenchmark DESTROY_WITH_REMOVE", 0.10),
+            Map.entry("RelationshipBenchmark REPARENT", 0.23),
+            Map.entry("RelationshipBenchmark WALK_100K", 0.33),
+            Map.entry("RelationshipBenchmark WALK_1M", 0.33),
+            Map.entry("TemplateBenchmark SPAWN_COMMANDS", 0.28),
+            Map.entry("TemplateBenchmark SPAWN_OBSERVED_TRACKED", 0.33),
+            Map.entry("TemplateBenchmark SPAWN_WORLD", 0.29));
+    private static final int ACTIVATION_SYSTEMS = 32;
     private static final int SMALL_ITERATION = 10_000;
     private static final int NO_ENTITY_SYSTEMS = 64;
     private static final int ORDER_GATED_SYSTEMS = 10_000;
@@ -188,8 +274,10 @@ final class LibraryReport {
     /// threshold, nor for `OrderBenchmark`, gated on its time.
     static List<Pair> gated(Cell cell) {
         List<Pair> gated;
-        if (isPairs(cell) || is(cell, OrderBenchmark.class)) {
+        if (isPairs(cell) || is(cell, OrderBenchmark.class) || ungated(cell)) {
             gated = List.of();
+        } else if (is(cell, OwnTickBenchmark.class)) {
+            gated = List.of(new Pair("ownTick", "groupTick"));
         } else if (is(cell, PhasedGroupBenchmark.class)) {
             gated = List.of(MIXED_GATED);
         } else if (is(cell, CommandsBenchmark.class)) {
@@ -204,12 +292,30 @@ final class LibraryReport {
         return gated;
     }
 
+    // The cells reported without a ratio gate: their gates, if any, compare cells or derive a cost.
+    private static boolean ungated(Cell cell) {
+        return is(cell, ToggleBenchmark.class)
+                || (is(cell, ActivationBenchmark.class) && cell.workload().equals(Integer.toString(ACTIVATION_SYSTEMS)))
+                || (is(cell, ChangeDetectionBenchmark.class) && cell.workload().startsWith("WRITE_UNTRACKED"))
+                || (is(cell, RelationshipBenchmark.class) && cell.workload().equals("DESTROY_BETWEEN_TICKS"))
+                || (is(cell, TemplateBenchmark.class) && cell.workload().equals("SPAWN_VERSUS_ADDS"));
+    }
+
     /// The threshold of a cell's gated ratios (milestone 1, *Library benchmarks*; milestones 2 to 4,
     /// *Performance*), or, where a milestone's gate missed, the one set from the fair measurement (the decision
     /// `benchmark-criteria`).
     static double threshold(Cell cell) {
+        var measured = measuredThreshold(cell);
+        return measured != null ? measured : milestoneThreshold(cell);
+    }
+
+    /// The threshold a cell's milestone states, before any set from the measurement: what the reports of milestones 1
+    /// to 4 gate against.
+    static double milestoneThreshold(Cell cell) {
         double threshold;
-        if (is(cell, IterationBenchmark.class) || is(cell, AspectFilterBenchmark.class)) {
+        if (is(cell, IterationBenchmark.class)
+                || is(cell, AspectFilterBenchmark.class)
+                || is(cell, ProvidedValueBenchmark.class)) {
             threshold = cell.entities() <= SMALL_ITERATION ? LOOSE : TIGHT;
         } else if (LOOSE_BENCHMARKS.contains(cell.benchmark())) {
             threshold = LOOSE;
@@ -220,9 +326,40 @@ final class LibraryReport {
         } else if (is(cell, CommandsBenchmark.class)) {
             threshold = cell.workload().equals("TEN_PERCENT") ? TEN_PERCENT_CHURN : ONE_PERCENT_CHURN;
         } else {
-            threshold = TIGHT;
+            threshold = laterThreshold(cell);
         }
         return threshold;
+    }
+
+    // A threshold set from the measurement, if the cell has one.
+    private static @Nullable Double measuredThreshold(Cell cell) {
+        var title = cell.title();
+        var workload = title + (cell.workload().isEmpty() ? "" : " " + cell.workload());
+        var specific = MEASURED.get(workload + " at " + cell.entities());
+        if (specific != null) {
+            return specific;
+        }
+        var byWorkload = MEASURED.get(workload);
+        return byWorkload != null ? byWorkload : MEASURED.get(title);
+    }
+
+    // The thresholds milestones 5 to 10 state for their own benchmarks; Milestone 1's tight one otherwise.
+    private static double laterThreshold(Cell cell) {
+        var workload = cell.workload();
+        if (is(cell, ChangeDetectionBenchmark.class)) {
+            return switch (workload) {
+                case "STORE_WRITE_TRACKED" -> STORE_WRITE_TRACKED;
+                case "CHANGED_NONE" -> CHANGED_NONE;
+                default -> LOOSE;
+            };
+        }
+        if (is(cell, ObserverBenchmark.class)) {
+            return workload.equals("CHURN_UNOBSERVED") ? TIGHT : CHURN_GATE;
+        }
+        if (is(cell, RelationshipBenchmark.class)) {
+            return workload.startsWith("WALK") || workload.startsWith("ITERATE") ? LOOSE : CHURN_GATE;
+        }
+        return is(cell, TemplateBenchmark.class) ? CHURN_GATE : TIGHT;
     }
 
     private static boolean is(Cell cell, Class<?> benchmark) {
@@ -256,6 +393,8 @@ final class LibraryReport {
         noEntity(out);
         mixed(out, PhasedGroupBenchmark.class);
         orderTable(out);
+        special(out);
+        others(out);
         pairs(out);
         commands(out);
         emptyCommands(out);
@@ -283,7 +422,7 @@ final class LibraryReport {
         if (ratio == null) {
             return null;
         }
-        var threshold = threshold(cell);
+        var threshold = milestone < FIRST_MEASURED ? milestoneThreshold(cell) : threshold(cell);
         var outcome = outcome(ratio, threshold);
         var rerunCell = reruns.get(cell);
         var rerun = outcome == Outcome.WITHIN_ERROR && rerunCell != null ? pair.ratio(rerunCell) : null;
@@ -306,6 +445,9 @@ final class LibraryReport {
                                         : "")
                         .append(".\n"));
         orderVerdict(out);
+        specialRows().stream()
+                .filter(row -> !row.met())
+                .forEach(row -> out.append("- Not met: ").append(row.label()).append(".\n"));
         pairsBelowFlag()
                 .forEach(label -> out.append("- Raised at the code review: ")
                         .append(label)
@@ -330,11 +472,12 @@ final class LibraryReport {
             if (is(cell, OrderBenchmark.class) && measurement != null && cell.entities() == ORDER_GATED_SYSTEMS) {
                 out.append(String.format(
                         Locale.ROOT,
-                        "- OrderBenchmark at %,d systems: %,.3f ms, %s (gate: under %.0f ms).%n",
+                        "- OrderBenchmark%s at %,d systems: %,.3f ms, %s (gate: under %.0f ms).%n",
+                        cell.workload().equals("true") ? " with provider edges" : "",
                         cell.entities(),
                         measurement.score(),
                         orderResult(cell, measurement),
-                        ORDER_LIMIT_MS));
+                        orderLimit(cell)));
             }
         }
     }
@@ -534,7 +677,12 @@ final class LibraryReport {
         if (cell.entities() != ORDER_GATED_SYSTEMS) {
             return NONE;
         }
-        return measurement.score() < ORDER_LIMIT_MS ? "met" : "**missed**";
+        return measurement.score() < orderLimit(cell) ? "met" : "**missed**";
+    }
+
+    // Milestone 4's gate, or, with provider edges, the one set from the measurement (milestone 6 stated 10 ms).
+    private static double orderLimit(Cell cell) {
+        return cell.workload().equals("true") ? ORDER_EDGES_LIMIT_MS : ORDER_LIMIT_MS;
     }
 
     private void commands(StringBuilder out) {
@@ -643,6 +791,136 @@ final class LibraryReport {
         return first.keySet().stream().anyMatch(cell -> cell.benchmark().equals(benchmark.getName()));
     }
 
+    // A list of benchmarks extended with more, for the cumulative milestone lists.
+    private static List<Class<?>> with(List<Class<?>> earlier, Class<?>... added) {
+        var all = new ArrayList<Class<?>>(earlier);
+        all.addAll(List.of(added));
+        return List.copyOf(all);
+    }
+
+    // The gates that compare two cells or derive a cost: ActivationBenchmark's marginal cost of an inactive system,
+    // ChangeDetectionBenchmark's cost of tracking, TemplateBenchmark's spawns against creates and adds. They are
+    // judged on the first run, with no rerun.
+    List<SpecialRow> specialRows() {
+        var rows = new ArrayList<SpecialRow>();
+        for (var entry : sorted(first)) {
+            var cell = entry.getKey();
+            var measured = entry.getValue();
+            if (is(cell, ActivationBenchmark.class) && cell.workload().equals(Integer.toString(ACTIVATION_SYSTEMS))) {
+                var tick = measured.get("accessor");
+                var empty = measured.get("emptyGroup");
+                if (tick != null && empty != null) {
+                    var nanos =
+                            (NANOS_PER_SECOND / tick.score() - NANOS_PER_SECOND / empty.score()) / ACTIVATION_SYSTEMS;
+                    rows.add(new SpecialRow(
+                            String.format(
+                                    Locale.ROOT, "ActivationBenchmark at %,d, ns per inactive system", cell.entities()),
+                            nanos,
+                            MARGINAL_NANOS,
+                            nanos <= MARGINAL_NANOS));
+                }
+            }
+        }
+        for (var size : List.of("100K", "1M")) {
+            cross(
+                    rows,
+                    ChangeDetectionBenchmark.class,
+                    "WRITE_TRACKED_" + size,
+                    "WRITE_UNTRACKED_" + size,
+                    TRACKING_COST);
+        }
+        cross(rows, TemplateBenchmark.class, "SPAWN_COMMANDS", "SPAWN_VERSUS_ADDS", SPAWN_VERSUS_ADDS);
+        return rows;
+    }
+
+    // For each shape, the ratio of a method in one workload to the same method in another, at least `threshold`.
+    private void cross(
+            List<SpecialRow> rows, Class<?> benchmark, String numerator, String denominator, double threshold) {
+        var top = cell(benchmark, numerator);
+        var bottom = cell(benchmark, denominator);
+        if (top == null || bottom == null) {
+            return;
+        }
+        for (var method : List.of("accessor", "field")) {
+            var n = top.get(method);
+            var d = bottom.get(method);
+            if (n != null && d != null) {
+                var ratio = Ratio.of(n, d);
+                rows.add(new SpecialRow(
+                        benchmark.getSimpleName() + " " + numerator + " / " + denominator + ", " + method,
+                        ratio.value(),
+                        threshold,
+                        ratio.value() >= threshold));
+            }
+        }
+    }
+
+    private @Nullable Map<String, Measurement> cell(Class<?> benchmark, String workload) {
+        return first.entrySet().stream()
+                .filter(entry -> is(entry.getKey(), benchmark)
+                        && entry.getKey().workload().equals(workload))
+                .map(Map.Entry::getValue)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private void special(StringBuilder out) {
+        var rows = specialRows();
+        if (rows.isEmpty()) {
+            return;
+        }
+        out.append("## Cross-cell and cost gates (first run)\n\n")
+                .append("| Gate | Value | Threshold | Result |\n|---|---:|---:|---|\n");
+        for (var row : rows) {
+            out.append(String.format(
+                    Locale.ROOT,
+                    "| %s | %.4f | %s %.2f | %s |%n",
+                    row.label(),
+                    row.value(),
+                    row.label().contains("ns per") ? "≤" : "≥",
+                    row.threshold(),
+                    row.met() ? "met" : "**missed**"));
+        }
+        out.append('\n');
+    }
+
+    // Every score of the cells whose methods the tables above do not show: the toggles, the own ticks, the
+    // host-field variants of the provided values and the empty group.
+    private void others(StringBuilder out) {
+        var shown = List.of(
+                "accessor",
+                "accessorBaseline",
+                "field",
+                "fieldBaseline",
+                "idiomaticBaseline",
+                "library",
+                "shapeBaseline");
+        var lines = new ArrayList<String>();
+        for (var entry : sorted(first)) {
+            var cell = entry.getKey();
+            entry.getValue().entrySet().stream()
+                    .filter(method ->
+                            !shown.contains(method.getKey()) && !method.getKey().contains("("))
+                    .filter(method -> !is(cell, OrderBenchmark.class) && !is(cell, EngineBuildBenchmark.class))
+                    .filter(method -> !is(cell, WorldChurnBenchmark.class))
+                    .sorted(Map.Entry.comparingByKey())
+                    .forEach(method -> lines.add(String.format(
+                            Locale.ROOT,
+                            "| %s | %s | %s | %s | %s |%n",
+                            cell.title(),
+                            workload(cell),
+                            entities(cell),
+                            method.getKey(),
+                            score(method.getValue()))));
+        }
+        if (!lines.isEmpty()) {
+            out.append("## Other scores (ops/s, ± JMH's 99.9 % error; first run)\n\n")
+                    .append("| Benchmark | Workload | Entities | Method | Score |\n|---|---|---:|---|---:|\n");
+            lines.forEach(out::append);
+            out.append('\n');
+        }
+    }
+
     private static void method(StringBuilder out) {
         out.append("## Method\n\n")
                 .append("- A ratio is mean score / mean score; its relative error is √((e₁/s₁)² + (e₂/s₂)²), where e ")
@@ -664,12 +942,12 @@ final class LibraryReport {
     }
 
     private static int order(String benchmark) {
-        for (var i = 0; i < MILESTONE_4.size(); i++) {
-            if (MILESTONE_4.get(i).getName().equals(benchmark)) {
+        for (var i = 0; i < MILESTONE_10.size(); i++) {
+            if (MILESTONE_10.get(i).getName().equals(benchmark)) {
                 return i;
             }
         }
-        return MILESTONE_4.size();
+        return MILESTONE_10.size();
     }
 
     private static String workload(Cell cell) {
@@ -721,6 +999,9 @@ final class LibraryReport {
             return numerator + " / " + denominator;
         }
     }
+
+    /// A gate comparing two cells or deriving a cost.
+    record SpecialRow(String label, double value, double threshold, boolean met) {}
 
     /// One gated ratio of a cell, with its rerun if the rule ran one.
     private record GatedRow(

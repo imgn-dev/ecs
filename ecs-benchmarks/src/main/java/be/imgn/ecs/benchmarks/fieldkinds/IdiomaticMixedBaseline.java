@@ -1,5 +1,6 @@
 package be.imgn.ecs.benchmarks.fieldkinds;
 
+import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
 
@@ -18,7 +19,7 @@ final class IdiomaticMixedBaseline extends GeneratedSystem {
     private final int mixed;
 
     IdiomaticMixedBaseline(SystemInfo info, int mixed) {
-        super(info);
+        super(info, Harness.NO_HOST);
         this.mixed = mixed;
     }
 

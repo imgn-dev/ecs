@@ -2,8 +2,13 @@ package be.imgn.ecs.benchmarks;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.ecs.benchmarks.activation.ActivationBenchmark;
+import be.imgn.ecs.benchmarks.activation.OwnTickBenchmark;
+import be.imgn.ecs.benchmarks.activation.SystemTickBenchmark;
+import be.imgn.ecs.benchmarks.activation.ToggleBenchmark;
 import be.imgn.ecs.benchmarks.aspectfilter.AspectFilterBenchmark;
 import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
+import be.imgn.ecs.benchmarks.changes.ChangeDetectionBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
 import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
 import be.imgn.ecs.benchmarks.cursorscan.CursorScanBenchmark;
@@ -15,15 +20,22 @@ import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
 import be.imgn.ecs.benchmarks.interval.IntervalSystemBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
 import be.imgn.ecs.benchmarks.noentity.NoEntitySystemBenchmark;
+import be.imgn.ecs.benchmarks.observers.ObserverBenchmark;
 import be.imgn.ecs.benchmarks.optional.OptionalComponentBenchmark;
 import be.imgn.ecs.benchmarks.order.OrderBenchmark;
 import be.imgn.ecs.benchmarks.phased.PhasedGroupBenchmark;
 import be.imgn.ecs.benchmarks.query.QueryBenchmark;
 import be.imgn.ecs.benchmarks.querylookup.QueryLookupBenchmark;
+import be.imgn.ecs.benchmarks.relations.RelationshipBenchmark;
 import be.imgn.ecs.benchmarks.spike.ComponentModelSpike;
 import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
+import be.imgn.ecs.benchmarks.templates.TemplateBenchmark;
+import be.imgn.ecs.benchmarks.values.ObjectValueBenchmark;
+import be.imgn.ecs.benchmarks.values.ProvidedValueBenchmark;
+import be.imgn.ecs.benchmarks.values.ProviderDispatchBenchmark;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -41,6 +53,13 @@ import org.openjdk.jmh.runner.options.VerboseMode;
 class JmhSmokeTest {
 
     private static final String ENTITIES = "entities";
+
+    // The one workload smoke-run of the benchmarks whose larger workloads would make the check slow.
+    private static final Map<Class<?>, String> SMOKE_WORKLOADS = Map.of(
+            ChangeDetectionBenchmark.class, "WRITE_TRACKED_100K",
+            RelationshipBenchmark.class, "WALK_100K",
+            ObserverBenchmark.class, "CHURN_OBSERVED",
+            TemplateBenchmark.class, "SPAWN_COMMANDS");
 
     static Stream<Class<?>> benchmarks() {
         return Stream.of(
@@ -63,6 +82,17 @@ class JmhSmokeTest {
                 CursorScanBenchmark.class,
                 EmptyCommandsBenchmark.class,
                 EngineBuildBenchmark.class,
+                ActivationBenchmark.class,
+                SystemTickBenchmark.class,
+                OwnTickBenchmark.class,
+                ToggleBenchmark.class,
+                ProvidedValueBenchmark.class,
+                ObjectValueBenchmark.class,
+                ProviderDispatchBenchmark.class,
+                ChangeDetectionBenchmark.class,
+                ObserverBenchmark.class,
+                RelationshipBenchmark.class,
+                TemplateBenchmark.class,
                 ComponentModelSpike.class);
     }
 
@@ -80,6 +110,11 @@ class JmhSmokeTest {
         if (Arrays.stream(benchmark.getDeclaredFields())
                 .anyMatch(field -> field.getName().equals(ENTITIES))) {
             options.param(ENTITIES, smallest(benchmark));
+        }
+
+        var workload = SMOKE_WORKLOADS.get(benchmark);
+        if (workload != null) {
+            options.param("workload", workload);
         }
 
         var results = new Runner(options.build()).run();

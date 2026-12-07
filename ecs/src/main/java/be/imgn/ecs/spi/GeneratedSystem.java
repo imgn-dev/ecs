@@ -5,7 +5,6 @@ import static java.util.Objects.requireNonNull;
 
 import be.imgn.ecs.Commands;
 import java.util.Arrays;
-import org.jspecify.annotations.Nullable;
 
 /// A system, generated as `$Host$$method$$System`: the loop calling the host's method for every matching entity.
 ///
@@ -32,18 +31,8 @@ public abstract class GeneratedSystem extends SystemPadding {
     protected int tableCount;
 
     private final SystemInfo info;
-    private final @Nullable Object host;
+    private final Object host;
     private final StartClock clock = new StartClock();
-
-    /// Creates a system without its host, as code generated before handles did.
-    ///
-    /// @param info the system's metadata
-    /// @throws NullPointerException if `info` is `null`
-    /// @since 0.1.0
-    protected GeneratedSystem(SystemInfo info) {
-        this.info = requireNonNull(info, "info");
-        host = null;
-    }
 
     /// Creates a system.
     ///
@@ -66,9 +55,9 @@ public abstract class GeneratedSystem extends SystemPadding {
 
     /// Returns the host instance the system's method is called on; read once, when the engine is built.
     ///
-    /// @return the host instance, or `null` for a system created without it
+    /// @return the host instance
     /// @since 0.1.0
-    public final @Nullable Object host() {
+    public final Object host() {
         return host;
     }
 

@@ -1,5 +1,6 @@
 package be.imgn.ecs.benchmarks.optional;
 
+import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
 
@@ -10,7 +11,7 @@ final class IdiomaticBaseline extends GeneratedSystem {
     private final int velocity;
 
     IdiomaticBaseline(SystemInfo info, int position, int velocity) {
-        super(info);
+        super(info, Harness.NO_HOST);
         this.position = position;
         this.velocity = velocity;
     }

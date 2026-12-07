@@ -1,5 +1,6 @@
 package be.imgn.ecs.benchmarks.querylookup;
 
+import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
 import org.jspecify.annotations.Nullable;
@@ -14,7 +15,7 @@ final class IdiomaticBaseline extends GeneratedSystem {
     private long total;
 
     IdiomaticBaseline(SystemInfo info) {
-        super(info);
+        super(info, Harness.NO_HOST);
     }
 
     void set(Lookup matching, Operation operation, long[] handles) {

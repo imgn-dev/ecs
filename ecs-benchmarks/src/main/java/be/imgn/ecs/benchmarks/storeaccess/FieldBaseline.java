@@ -2,6 +2,7 @@ package be.imgn.ecs.benchmarks.storeaccess;
 
 import static be.imgn.ecs.benchmarks.storeaccess.AccessorHost.PULL;
 
+import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.benchmarks.components.PositionFields;
 import be.imgn.ecs.benchmarks.components.PositionFieldsBaseline;
 import be.imgn.ecs.benchmarks.components.TargetFields;
@@ -20,7 +21,7 @@ final class FieldBaseline extends GeneratedSystem {
     private FieldStore store;
 
     FieldBaseline(SystemInfo info, int position, int target) {
-        super(info);
+        super(info, Harness.NO_HOST);
         this.position = position;
         this.target = target;
         store = new FieldStore(new Records(tables, 0), position);

@@ -6,7 +6,7 @@ minors.
 
 | # | Severity | Finding | Resolution |
 |---|---|---|---|
-| 1 | major | `GeneratedSystem(SystemInfo)` was not removed and `host()` stays `@Nullable`: hand-written `ecs-benchmarks` baselines still call `super(info)`, so a system without host builds and fails only at lookup. | Pending: removed once the Milestone 4 benchmarks (which add hand-written subclasses) merge; the baselines then move to `super(info, host)` and `host` becomes non-null. |
+| 1 | major | `GeneratedSystem(SystemInfo)` was not removed and `host()` stays `@Nullable`: hand-written `ecs-benchmarks` baselines still call `super(info)`, so a system without host builds and fails only at lookup. | Fixed: every hand-written baseline passes a host (`Harness.NO_HOST` where it has none), the one-argument constructor is gone, `host` is non-null and the lookup has no null branch. |
 | 2 | minor | `EcsProcessor`'s doc and the misplaced-annotation errors listed only group and phase annotations. | Both mention `@Standalone`: "has no group, phase or @Standalone annotation". |
 | 3 | minor | A `HostStep` doc paragraph was not reflowed. | Reflowed. |
 | 4 | minor | `Engine.system` did not document the IAE for a bean that is not an instance of `host`. | Documented. |

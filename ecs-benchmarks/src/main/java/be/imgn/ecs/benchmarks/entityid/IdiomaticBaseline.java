@@ -1,6 +1,7 @@
 package be.imgn.ecs.benchmarks.entityid;
 
 import be.imgn.ecs.World;
+import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
 
@@ -11,7 +12,7 @@ final class IdiomaticBaseline extends GeneratedSystem {
     private final int target;
 
     IdiomaticBaseline(SystemInfo info, World world, int target) {
-        super(info);
+        super(info, Harness.NO_HOST);
         this.world = world;
         this.target = target;
     }

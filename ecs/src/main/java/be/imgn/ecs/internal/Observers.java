@@ -67,6 +67,9 @@ final class Observers implements TableListener {
     private final Recorded creations = new Recorded();
 
     private boolean pending;
+    // Whether a round dispatched events since the last reset: only then can an observer's buffer hold commands, so
+    // a flush with no event skips the passes and the resets, whatever the number of observers.
+    private boolean dispatched;
     private int round = 1;
 
     /// Builds the observers of an engine and their side tables, once every component they track is tracked.
@@ -238,6 +241,7 @@ final class Observers implements TableListener {
         if (!pending) {
             return;
         }
+        dispatched = true;
         for (var k = 0; k < removeObservers.length; k++) {
             dispatch(removeObservers[k], requireCapture(removeCaptures[removeComponents[k]]).batch);
         }
@@ -308,6 +312,9 @@ final class Observers implements TableListener {
     /// @throws IllegalStateException if more than [#MAX_PASSES] passes would be needed, or if a provisional handle
     /// does not resolve
     void passes() {
+        if (!dispatched) {
+            return;
+        }
         for (var pass = 0; ; pass++) {
             var applied = false;
             for (var o = 0; o < observers.length; o++) {
@@ -342,6 +349,10 @@ final class Observers implements TableListener {
 
     /// Closes the ranges of the observers' buffers, once a flush's last pass ended.
     void reset() {
+        if (!dispatched) {
+            return;
+        }
+        dispatched = false;
         for (var buffer : buffers) {
             if (buffer != null) {
                 buffer.reset();
@@ -352,6 +363,7 @@ final class Observers implements TableListener {
     /// Discards everything of a failed flush or call: the pending events, the observers' buffers and the guard.
     void fail() {
         clear();
+        dispatched = false;
         for (var buffer : buffers) {
             if (buffer != null) {
                 buffer.recording(false);

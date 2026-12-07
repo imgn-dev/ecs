@@ -3,17 +3,17 @@ package be.imgn.ecs.benchmarks.order;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /// The synthetic group is valid and its order honours every phase and constraint, so the benchmark times a full
 /// computation.
 class OrderBenchmarkTest {
 
     @ParameterizedTest
-    @ValueSource(ints = {1_000, 10_000})
-    void theOrderHonoursPhasesAndConstraints(int count) {
+    @CsvSource({"1000, false", "10000, false", "1000, true", "10000, true"})
+    void theOrderHonoursPhasesAndConstraints(int count, boolean providerEdges) {
         var benchmark = new OrderBenchmark();
-        benchmark.setUp(count);
+        benchmark.setUp(count, providerEdges);
 
         var order = benchmark.order().order(OrderBenchmark.GROUP);
 

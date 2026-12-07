@@ -3,6 +3,7 @@ package be.imgn.ecs.benchmarks.storeaccess;
 import static be.imgn.ecs.benchmarks.storeaccess.AccessorHost.PULL;
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
 import java.util.HashMap;
@@ -16,7 +17,7 @@ final class IdiomaticBaseline extends GeneratedSystem {
     private int[] targetRows = new int[0];
 
     IdiomaticBaseline(SystemInfo info, int position, int target) {
-        super(info);
+        super(info, Harness.NO_HOST);
         this.position = position;
         this.target = target;
     }

@@ -2,8 +2,11 @@ package be.imgn.ecs.benchmarks.report;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.ecs.benchmarks.activation.ActivationBenchmark;
+import be.imgn.ecs.benchmarks.activation.OwnTickBenchmark;
 import be.imgn.ecs.benchmarks.aspectfilter.AspectFilterBenchmark;
 import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
+import be.imgn.ecs.benchmarks.changes.ChangeDetectionBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
 import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
 import be.imgn.ecs.benchmarks.cursorscan.CursorScanBenchmark;
@@ -14,13 +17,17 @@ import be.imgn.ecs.benchmarks.groupoverhead.GroupOverheadBenchmark;
 import be.imgn.ecs.benchmarks.interval.IntervalSystemBenchmark;
 import be.imgn.ecs.benchmarks.iteration.IterationBenchmark;
 import be.imgn.ecs.benchmarks.noentity.NoEntitySystemBenchmark;
+import be.imgn.ecs.benchmarks.observers.ObserverBenchmark;
 import be.imgn.ecs.benchmarks.optional.OptionalComponentBenchmark;
 import be.imgn.ecs.benchmarks.order.OrderBenchmark;
 import be.imgn.ecs.benchmarks.phased.PhasedGroupBenchmark;
 import be.imgn.ecs.benchmarks.query.QueryBenchmark;
 import be.imgn.ecs.benchmarks.querylookup.QueryLookupBenchmark;
+import be.imgn.ecs.benchmarks.relations.RelationshipBenchmark;
 import be.imgn.ecs.benchmarks.report.LibraryReport.Outcome;
 import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
+import be.imgn.ecs.benchmarks.templates.TemplateBenchmark;
+import be.imgn.ecs.benchmarks.values.ProvidedValueBenchmark;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -48,7 +55,8 @@ class LibraryReportTest {
                 .isEqualTo(0.90);
         assertThat(LibraryReport.threshold(new Cell(GroupOverheadBenchmark.class.getName(), "", 100)))
                 .isEqualTo(0.90);
-        assertThat(LibraryReport.threshold(MIXED)).isEqualTo(0.95);
+        assertThat(LibraryReport.milestoneThreshold(MIXED)).isEqualTo(0.95);
+        assertThat(LibraryReport.threshold(MIXED)).isEqualTo(0.85);
     }
 
     @Test
@@ -239,6 +247,62 @@ class LibraryReportTest {
                 .contains("| 100,000 | 96.0 ± 1.0 | 100.0 ± 1.0 | 120.0 ± 1.2 | 0.8000 ± 0.0113 |")
                 .contains("| 10,000 | 4.500 ± 0.045 | met |")
                 .contains("| 1,000 | 0.500 ± 0.005 | – |");
+    }
+
+    @Test
+    void milestonesFiveToTenGateTheirBenchmarks() {
+        var activation = new Cell(ActivationBenchmark.class.getName(), "16", 10_000);
+        var inactive = new Cell(ActivationBenchmark.class.getName(), "32", 10_000);
+        var value = new Cell(ProvidedValueBenchmark.class.getName(), "", 10_000);
+        var none = new Cell(ChangeDetectionBenchmark.class.getName(), "CHANGED_NONE", 0);
+        var store = new Cell(ChangeDetectionBenchmark.class.getName(), "STORE_WRITE_TRACKED", 0);
+        var tracked = new Cell(ChangeDetectionBenchmark.class.getName(), "WRITE_TRACKED_1M", 0);
+        var untracked = new Cell(ChangeDetectionBenchmark.class.getName(), "WRITE_UNTRACKED_1M", 0);
+        var unobserved = new Cell(ObserverBenchmark.class.getName(), "CHURN_UNOBSERVED", 0);
+        var cascade = new Cell(ObserverBenchmark.class.getName(), "CASCADE", 0);
+        var walk = new Cell(RelationshipBenchmark.class.getName(), "WALK_1M", 0);
+        var spawn = new Cell(TemplateBenchmark.class.getName(), "SPAWN_COMMANDS", 0);
+        var adds = new Cell(TemplateBenchmark.class.getName(), "SPAWN_VERSUS_ADDS", 0);
+        var own = new Cell(OwnTickBenchmark.class.getName(), "", 0);
+
+        assertThat(LibraryReport.threshold(activation)).isEqualTo(0.84);
+        assertThat(LibraryReport.threshold(value)).isEqualTo(0.90);
+        assertThat(LibraryReport.threshold(none)).isEqualTo(50.0);
+        assertThat(LibraryReport.threshold(store)).isEqualTo(0.37);
+        assertThat(LibraryReport.threshold(new Cell(ChangeDetectionBenchmark.class.getName(), "CHANGED_SPARSE", 0)))
+                .isEqualTo(0.90);
+        assertThat(LibraryReport.threshold(unobserved)).isEqualTo(0.95);
+        assertThat(LibraryReport.threshold(cascade)).isEqualTo(0.19);
+        assertThat(LibraryReport.threshold(walk)).isEqualTo(0.33);
+        assertThat(LibraryReport.threshold(new Cell(RelationshipBenchmark.class.getName(), "ITERATE_1M", 0)))
+                .isEqualTo(0.90);
+        assertThat(LibraryReport.threshold(spawn)).isEqualTo(0.28);
+        assertThat(LibraryReport.gated(inactive)).isEmpty();
+        assertThat(LibraryReport.gated(untracked)).isEmpty();
+        assertThat(LibraryReport.gated(adds)).isEmpty();
+        assertThat(LibraryReport.gated(own)).extracting(Object::toString).containsExactly("ownTick / groupTick");
+
+        var first = Map.of(
+                inactive,
+                Map.of("accessor", measurement(1.0e7), "emptyGroup", measurement(2.0e7)),
+                tracked,
+                Map.of("accessor", measurement(85), "field", measurement(10)),
+                untracked,
+                Map.of("accessor", measurement(100), "field", measurement(100)),
+                spawn,
+                Map.of("accessor", measurement(300), "field", measurement(300)),
+                adds,
+                Map.of("accessor", measurement(100), "field", measurement(400)));
+
+        assertThat(LibraryReport.render(10, first, Map.of(), AARCH64))
+                .startsWith("# Milestone 10: library benchmarks")
+                .contains("| ActivationBenchmark at 10,000, ns per inactive system | 1.5625 | ≤ 2.00 | met |")
+                .contains("| ChangeDetectionBenchmark WRITE_TRACKED_1M / WRITE_UNTRACKED_1M, accessor "
+                        + "| 0.8500 | ≥ 0.18 | met |")
+                .contains("- Not met: ChangeDetectionBenchmark WRITE_TRACKED_1M / WRITE_UNTRACKED_1M, field.")
+                .contains("| TemplateBenchmark SPAWN_COMMANDS / SPAWN_VERSUS_ADDS, accessor | 3.0000 | ≥ 1.00 | met |")
+                .contains("- Not met: TemplateBenchmark SPAWN_COMMANDS / SPAWN_VERSUS_ADDS, field.")
+                .contains("| ActivationBenchmark | 32 | 10,000 | emptyGroup | 20,000,000.0 ± 200,000.0 |");
     }
 
     @Test

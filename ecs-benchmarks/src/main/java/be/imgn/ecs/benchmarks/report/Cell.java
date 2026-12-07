@@ -20,7 +20,16 @@ record Cell(String benchmark, String workload, int entities) {
     /// The parameters that select a workload, in the order their values join into [#workload()]: `CommandsBenchmark`'s
     /// `workload`, `QueryBenchmark`'s `pattern`, `QueryLookupBenchmark`'s `operation` and `setting`,
     /// `IterationBenchmark`'s `phased`.
-    static final List<String> WORKLOAD_PARAMETERS = List.of("workload", "pattern", "operation", "setting", "phased");
+    static final List<String> WORKLOAD_PARAMETERS = List.of(
+            "workload",
+            "pattern",
+            "operation",
+            "setting",
+            "phased",
+            "inactive",
+            "standalone",
+            "nullable",
+            "providerEdges");
 
     /// What joins the values of several workload parameters.
     static final String SEPARATOR = ", ";

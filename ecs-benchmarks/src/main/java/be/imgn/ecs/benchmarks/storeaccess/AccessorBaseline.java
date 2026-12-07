@@ -2,6 +2,7 @@ package be.imgn.ecs.benchmarks.storeaccess;
 
 import static be.imgn.ecs.benchmarks.storeaccess.AccessorHost.PULL;
 
+import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.benchmarks.components.Position;
 import be.imgn.ecs.benchmarks.components.PositionBaseline;
 import be.imgn.ecs.benchmarks.components.Target;
@@ -20,7 +21,7 @@ final class AccessorBaseline extends GeneratedSystem {
     private AccessorStore store;
 
     AccessorBaseline(SystemInfo info, int position, int target) {
-        super(info);
+        super(info, Harness.NO_HOST);
         this.position = position;
         this.target = target;
         store = new AccessorStore(new Records(tables, 0), position);

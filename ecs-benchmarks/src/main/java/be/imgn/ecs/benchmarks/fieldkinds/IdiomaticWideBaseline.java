@@ -1,5 +1,6 @@
 package be.imgn.ecs.benchmarks.fieldkinds;
 
+import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
 
@@ -12,7 +13,7 @@ final class IdiomaticWideBaseline extends GeneratedSystem {
     private final int wide;
 
     IdiomaticWideBaseline(SystemInfo info, int one, int wide) {
-        super(info);
+        super(info, Harness.NO_HOST);
         this.one = one;
         this.wide = wide;
     }

@@ -95,13 +95,13 @@ final class SystemEntry {
 
     /// Returns a system's host instance as an instance of the class a handle is looked up with.
     ///
-    /// @throws IllegalArgumentException if the system has no host instance, or if it is not an instance of `host`,
-    /// which happens only when the class comes from another class loader
+    /// @throws IllegalArgumentException if the host instance is not an instance of `host`, which happens only when
+    /// the class comes from another class loader
     static <H> H bean(Class<H> host, GeneratedSystem system) {
         var bean = system.host();
-        if (bean == null || !host.isInstance(bean)) {
+        if (!host.isInstance(bean)) {
             throw new IllegalArgumentException("System " + system.info() + " has no host instance of " + host
-                    + (bean == null ? ": recompile its host with ecs-processor" : ", only one of " + bean.getClass()));
+                    + ", only one of " + bean.getClass());
         }
         return host.cast(bean);
     }

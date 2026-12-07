@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -24,7 +23,7 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
 /// Runs benchmarks through JMH's API and writes their report as Markdown.
 ///
 /// Usage: `BenchmarkReport <report> <output.md> [JMH options]`. The report is `spike` (the component-model spike,
-/// with `-prof gc`), `milestone-1` to `milestone-4` (that milestone's library benchmarks, each later
+/// with `-prof gc`), `milestone-1` to `milestone-10` (that milestone's library benchmarks, each later
 /// milestone's with the earlier ones', without a profiler, rerunning once every cell whose gated ratio misses its
 /// threshold by less than its error). The JMH options refine the run: `-p entities=100000` restricts a parameter, and
 /// benchmark patterns select a subset of the report's benchmarks.
@@ -33,22 +32,20 @@ public final class BenchmarkReport {
     private static final String PREFIX = "milestone-";
 
     private static final String USAGE =
-            "Usage: BenchmarkReport spike|milestone-1|milestone-2|milestone-3|milestone-4 <output.md> [JMH options]";
+            "Usage: BenchmarkReport spike|milestone-1|...|milestone-10 <output.md> [JMH options]";
 
     private BenchmarkReport() {}
 
     /// Runs the report named by the first argument.
     ///
-    /// @param args the report (`spike`, or `milestone-1` to `milestone-4`), the Markdown file to write,
+    /// @param args the report (`spike`, or `milestone-1` to `milestone-10`), the Markdown file to write,
     /// then JMH options
     /// @throws IllegalArgumentException if the arguments do not name a report and a file
     /// @throws CommandLineOptionException if the JMH options are invalid
     /// @throws RunnerException if JMH fails
     /// @throws IOException if the file cannot be written
     public static void main(String[] args) throws CommandLineOptionException, RunnerException, IOException {
-        if (args.length < 2
-                || !List.of("spike", "milestone-1", "milestone-2", "milestone-3", "milestone-4")
-                        .contains(args[0])) {
+        if (args.length < 2 || !(args[0].equals("spike") || args[0].matches("milestone-([1-9]|10)"))) {
             throw new IllegalArgumentException(USAGE);
         }
         var output = Path.of(args[1]).toAbsolutePath();

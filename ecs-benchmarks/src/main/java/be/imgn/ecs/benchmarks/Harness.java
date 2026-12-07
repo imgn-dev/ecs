@@ -19,6 +19,9 @@ public final class Harness {
     /// A group placeholder, before setup.
     public static final SystemGroup NO_GROUP = group(delta -> {});
 
+    /// The host of a hand-written system with no host class of its own: lookups by handle never name it.
+    public static final Object NO_HOST = new Object();
+
     /// A system placeholder, before setup.
     public static final GeneratedSystem NO_SYSTEM = new NoSystem();
 
@@ -66,7 +69,7 @@ public final class Harness {
 
     private static final class NoSystem extends GeneratedSystem {
         NoSystem() {
-            super(baseline(NoSystem.class.getName(), "run"));
+            super(baseline(NoSystem.class.getName(), "run"), NO_HOST);
         }
 
         @Override

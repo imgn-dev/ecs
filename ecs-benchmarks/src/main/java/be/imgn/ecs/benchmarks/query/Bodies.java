@@ -1,5 +1,6 @@
 package be.imgn.ecs.benchmarks.query;
 
+import be.imgn.ecs.benchmarks.Harness;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.ecs.spi.Table;
@@ -9,7 +10,7 @@ import be.imgn.ecs.spi.Table;
 final class Bodies extends GeneratedSystem {
 
     Bodies(SystemInfo info) {
-        super(info);
+        super(info, Harness.NO_HOST);
     }
 
     Table[] tables() {

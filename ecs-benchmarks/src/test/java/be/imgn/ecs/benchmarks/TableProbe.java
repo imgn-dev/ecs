@@ -54,13 +54,15 @@ public final class TableProbe extends SystemContribution {
         private final int[] ids;
 
         Probe(List<ComponentDescriptor> descriptors, int[] ids) {
-            super(Harness.baseline(TableProbe.class.getName(), "snapshot")
-                    .withAspect(
-                            new String[0],
-                            new String[0],
-                            descriptors.stream()
-                                    .map(descriptor -> descriptor.type().getName())
-                                    .toArray(String[]::new)));
+            super(
+                    Harness.baseline(TableProbe.class.getName(), "snapshot")
+                            .withAspect(
+                                    new String[0],
+                                    new String[0],
+                                    descriptors.stream()
+                                            .map(descriptor -> descriptor.type().getName())
+                                            .toArray(String[]::new)),
+                    Harness.NO_HOST);
             this.descriptors = descriptors;
             this.ids = ids;
         }

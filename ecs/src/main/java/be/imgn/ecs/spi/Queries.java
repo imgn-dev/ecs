@@ -25,6 +25,19 @@ public final class Queries {
         ACCESS.state(query).begin();
     }
 
+    /// Makes a `Query` parameter with change filters usable for a run and resets its cursor pool, before its
+    /// system's loop: its entities are those whose filtered components changed, or were added, in the window
+    /// `since < stamp < start`, for the whole run.
+    ///
+    /// @param query the query
+    /// @param since the start of the window, excluded: the system's previous start
+    /// @param start the end of the window, excluded: the system's current start
+    /// @throws NullPointerException if `query` is `null`
+    /// @since 0.1.0
+    public static void begin(Query query, int since, int start) {
+        ACCESS.state(query).begin(since, start);
+    }
+
     /// Resets a `Query` parameter's cursor pool, after each call of its system's method.
     ///
     /// @param query the query

@@ -8,6 +8,8 @@ public final class PositionImpl implements Position {
     private float[] c0;
     private float[] c1;
     private int row;
+    private float s0;
+    private float s1;
 
     public PositionImpl() {
         c0 = new float[1];
@@ -57,6 +59,37 @@ public final class PositionImpl implements Position {
     public void $load() {}
 
     public void $store() {}
+
+    public void $snapshot() {
+        s0 = c0[row];
+        s1 = c1[row];
+    }
+
+    public boolean $storeChanged() {
+        return $accessorsChanged();
+    }
+
+    public boolean $accessorsChanged() {
+        return Float.floatToRawIntBits(c0[row]) != Float.floatToRawIntBits(s0)
+                || Float.floatToRawIntBits(c1[row]) != Float.floatToRawIntBits(s1);
+    }
+
+    static boolean $copyInChanged(Position value, Table table, int first, int row) {
+        var changed = false;
+        var x = value.x();
+        var xs = table.floats(first);
+        if (Float.floatToRawIntBits(xs[row]) != Float.floatToRawIntBits(x)) {
+            xs[row] = x;
+            changed = true;
+        }
+        var y = value.y();
+        var ys = table.floats(first + 1);
+        if (Float.floatToRawIntBits(ys[row]) != Float.floatToRawIntBits(y)) {
+            ys[row] = y;
+            changed = true;
+        }
+        return changed;
+    }
 
     static void $copyIn(Position value, Table table, int first, int row) {
         table.floats(first)[row] = value.x();

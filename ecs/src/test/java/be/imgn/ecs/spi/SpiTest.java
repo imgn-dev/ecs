@@ -101,6 +101,44 @@ class SpiTest {
     }
 
     @Test
+    void systemInfoTakesChangeFiltersAndKeepsThemAcrossCopies() {
+        var info = new SystemInfo("a.Host", "m", 0, "a.G", "a.C")
+                .withChanges(new String[] {"a.C", "a.D"}, new String[] {"a.T"})
+                .withAspect(new String[] {"a.C", "a.D", "a.T"}, new String[0], new String[0])
+                .withInterval(1f);
+
+        assertThat(info.changed()).containsExactly("a.C", "a.D");
+        assertThat(info.added()).containsExactly("a.T");
+        assertThat(info.all()).containsExactly("a.C", "a.D", "a.T");
+        assertThat(new SystemInfo("a.Host", "m", 0, "a.G").changed()).isEmpty();
+        assertThat(new SystemInfo("a.Host", "m", 0, "a.G").added()).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("NullAway")
+    void systemInfoChangeFiltersRejectNull() {
+        var info = new SystemInfo("a.Host", "m", 0, "a.G");
+
+        assertThatThrownBy(() -> info.withChanges(null, new String[0])).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> info.withChanges(new String[0], new String[] {null}))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void aSystemThatWasNotAttachedCannotBegin() {
+        var system = new GeneratedSystem(new SystemInfo("a.Host", "m", 0, "a.G"), new Object()) {
+            @Override
+            public void run(float delta) {
+                begin();
+            }
+        };
+
+        assertThatThrownBy(() -> system.run(1f))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("a.Host#m");
+    }
+
+    @Test
     @SuppressWarnings("NullAway")
     void aGeneratedSystemRejectsANullHost() {
         assertThatThrownBy(() -> new GeneratedSystem(new SystemInfo("a.Host", "m", 0, "a.G"), null) {

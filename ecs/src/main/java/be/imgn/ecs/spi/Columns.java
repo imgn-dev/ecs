@@ -1,7 +1,10 @@
 package be.imgn.ecs.spi;
 
+import org.jspecify.annotations.Nullable;
+
 /// The column arrays of a table at one point in time, immutable: the table builds a new holder whenever it replaces
-/// its arrays (growth, trimming), so a holder identifies a table and the arrays it has now.
+/// its arrays (growth, trimming, a component it starts tracking), so a holder identifies a table and the arrays it
+/// has now. Besides the field columns it holds the stamp columns of the tracked components.
 ///
 /// Code reading a table through a cursor caches the arrays of the holder it last read with, and compares holders by
 /// identity to know when to fetch them again.
@@ -10,14 +13,28 @@ package be.imgn.ecs.spi;
 public final class Columns {
 
     private final Object[] arrays;
+    // Indexed by component id: the stamp columns of tracked components, null elsewhere, and null as a whole while
+    // the table tracks nothing. A tag has no changed column.
+    private final int @Nullable [] @Nullable [] changed;
+    private final int @Nullable [] @Nullable [] added;
 
-    Columns(Object[] arrays) {
+    Columns(Object[] arrays, int @Nullable [] @Nullable [] changed, int @Nullable [] @Nullable [] added) {
         this.arrays = arrays;
+        this.changed = changed;
+        this.added = added;
     }
 
     // The arrays themselves, for the table's row copies; never modified.
     Object[] arrays() {
         return arrays;
+    }
+
+    int @Nullable [] @Nullable [] changed() {
+        return changed;
+    }
+
+    int @Nullable [] @Nullable [] added() {
+        return added;
     }
 
     /// Returns a `boolean` column.

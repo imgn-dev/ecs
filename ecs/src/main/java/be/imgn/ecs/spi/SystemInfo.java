@@ -56,7 +56,7 @@ public final class SystemInfo extends MemberInfo {
         this.group = group;
         this.flush = flush;
         this.components = List.of(components);
-        aspect = new AspectNames(this.components, List.of(), List.of());
+        aspect = new AspectNames(this.components, List.of(), List.of(), List.of(), List.of());
         placement = new Placement(group, 0f, List.of());
     }
 
@@ -83,7 +83,26 @@ public final class SystemInfo extends MemberInfo {
     /// @throws NullPointerException if an array, or one of its elements, is `null`
     /// @since 0.1.0
     public SystemInfo withAspect(String[] all, String[] none, String[] any) {
-        return new SystemInfo(this, new AspectNames(List.of(all), List.of(none), List.of(any)), placement);
+        return new SystemInfo(
+                this,
+                new AspectNames(List.of(all), List.of(none), List.of(any), aspect.changed(), aspect.added()),
+                placement);
+    }
+
+    /// Returns a copy of this metadata with change filters: the method's `@Changed` and `@Added` lists.
+    /// Their components are already in the aspect's required set, which
+    /// [#withAspect(String[], String[], String[])] gives.
+    ///
+    /// @param changed the binary names of the `@Changed` components, of which one must have changed; empty if none
+    /// @param added the binary names of the `@Added` components, of which one must have been added; empty if none
+    /// @return a copy with those filters
+    /// @throws NullPointerException if an array, or one of its elements, is `null`
+    /// @since 0.1.0
+    public SystemInfo withChanges(String[] changed, String[] added) {
+        return new SystemInfo(
+                this,
+                new AspectNames(aspect.all(), aspect.none(), aspect.any(), List.of(changed), List.of(added)),
+                placement);
     }
 
     /// Returns a copy of this metadata in a phase of its group. Without it, a system is in its group's main phase.
@@ -175,6 +194,23 @@ public final class SystemInfo extends MemberInfo {
         return aspect.any();
     }
 
+    /// Returns the binary names of the method's `@Changed` components: an entity passes when any of them changed.
+    ///
+    /// @return the components' binary names, empty without the annotation; unmodifiable
+    /// @since 0.1.0
+    public List<String> changed() {
+        return aspect.changed();
+    }
+
+    /// Returns the binary names of the method's `@Added` components: an entity passes when any of them was added.
+    /// Both lists must pass when both are present.
+    ///
+    /// @return the components' binary names, empty without the annotation; unmodifiable
+    /// @since 0.1.0
+    public List<String> added() {
+        return aspect.added();
+    }
+
     /// Returns the binary name of the system's phase.
     ///
     /// @return the phase annotation's binary name, the group annotation's for the main phase, or `null` for a
@@ -205,7 +241,8 @@ public final class SystemInfo extends MemberInfo {
         return host() + "#" + method();
     }
 
-    private record AspectNames(List<String> all, List<String> none, List<String> any) {}
+    private record AspectNames(
+            List<String> all, List<String> none, List<String> any, List<String> changed, List<String> added) {}
 
     private record Placement(@Nullable String phase, float interval, List<OrderingConstraint> constraints) {}
 }

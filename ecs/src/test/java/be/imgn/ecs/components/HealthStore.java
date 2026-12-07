@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 
 /// `Health`'s store, hand-written in the generated shape.
 public final class HealthStore extends Store<Health> {
+    private int stamp;
     private @Nullable Columns cursorColumns;
     private final HealthImpl cursorView = new HealthImpl();
 
@@ -65,7 +66,19 @@ public final class HealthStore extends Store<Health> {
         if (column < 0) {
             throw support().missing(entity, componentId());
         }
-        HealthImpl.$copyIn(from, table, column, (int) location);
+        int row = (int) location;
+        int[] changed = table.changedStamps(componentId());
+        if (changed == null) {
+            HealthImpl.$copyIn(from, table, column, row);
+        } else if (HealthImpl.$copyInChanged(from, table, column, row)) {
+            int stamp = owned() ? this.stamp : support().counter();
+            changed[row] = stamp;
+            table.raiseLatestStamp(componentId(), stamp);
+        }
+    }
+
+    public void stamp(int start) {
+        stamp = start;
     }
 
     @Override

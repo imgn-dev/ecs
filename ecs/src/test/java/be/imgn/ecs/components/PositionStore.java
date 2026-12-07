@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 
 /// `Position`'s store, hand-written in the generated shape.
 public final class PositionStore extends Store<Position> {
+    private int stamp;
     private @Nullable Columns cursorColumns;
     private final PositionImpl cursorView = new PositionImpl();
 
@@ -65,7 +66,19 @@ public final class PositionStore extends Store<Position> {
         if (column < 0) {
             throw support().missing(entity, componentId());
         }
-        PositionImpl.$copyIn(from, table, column, (int) location);
+        int row = (int) location;
+        int[] changed = table.changedStamps(componentId());
+        if (changed == null) {
+            PositionImpl.$copyIn(from, table, column, row);
+        } else if (PositionImpl.$copyInChanged(from, table, column, row)) {
+            int stamp = owned() ? this.stamp : support().counter();
+            changed[row] = stamp;
+            table.raiseLatestStamp(componentId(), stamp);
+        }
+    }
+
+    public void stamp(int start) {
+        stamp = start;
     }
 
     @Override

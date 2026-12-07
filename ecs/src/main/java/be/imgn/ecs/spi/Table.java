@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 public final class Table {
 
     private static final int NO_TARGET = -1;
+    private static final int[] NONE = {};
 
     // Column kinds as byte codes for copyValue: an enum switch is measurably slower there, the flush's hot path.
     private static final byte BOOLEAN_KIND = 0;
@@ -42,6 +43,10 @@ public final class Table {
     private final IntIntMap removeTargets = new IntIntMap();
     private long[] entities;
     private int size;
+    // The components this table tracks, in the order tracking began, and their latest stamps, indexed by component
+    // id, allocated with the first one.
+    private int[] tracked = NONE;
+    private int @Nullable [] latest;
 
     /// Creates an empty table; engine-only.
     ///
@@ -87,7 +92,7 @@ public final class Table {
                 arrays[column] = newColumn(descriptor, c, capacity);
             }
         }
-        columns = new Columns(arrays);
+        columns = new Columns(arrays, null, null);
         referenceColumns = IntStream.range(0, columnCount)
                 .filter(column -> arrays[column] instanceof Object[])
                 .toArray();
@@ -267,8 +272,9 @@ public final class Table {
         return (Object[]) columns.arrays()[column];
     }
 
-    /// Appends a row for an entity, growing the arrays when full; engine-only. The row's cells are left for the
-    /// caller to fill.
+    /// Appends a row for an entity, growing the arrays when full; engine-only. The row's field cells are left for
+    /// the caller to fill; its stamp cells start at their component's latest stamp, so a reused row never keeps the
+    /// stamps of the row it replaces.
     ///
     /// @param entity the entity's handle
     /// @return the new row
@@ -278,7 +284,160 @@ public final class Table {
             grow();
         }
         entities[size] = entity;
+        if (tracked.length != 0) {
+            initStamps(size);
+        }
         return size++;
+    }
+
+    /// Returns the `changed` stamp column of a component.
+    ///
+    /// @param componentId the component's id
+    /// @return the column, one stamp per row, or `null` if the table does not track the component or it is a tag
+    /// @throws IndexOutOfBoundsException if the table tracks components and `componentId` is not a component id of
+    /// the world
+    /// @since 0.1.0
+    public int @Nullable [] changedStamps(int componentId) {
+        var changed = columns.changed();
+        return changed == null ? null : changed[componentId];
+    }
+
+    /// Returns the `added` stamp column of a component.
+    ///
+    /// @param componentId the component's id
+    /// @return the column, one stamp per row, or `null` if the table does not track the component
+    /// @throws IndexOutOfBoundsException if the table tracks components and `componentId` is not a component id of
+    /// the world
+    /// @since 0.1.0
+    public int @Nullable [] addedStamps(int componentId) {
+        var added = columns.added();
+        return added == null ? null : added[componentId];
+    }
+
+    /// Returns the latest stamp of a tracked component: never older than any of its row stamps in this table.
+    ///
+    /// @param componentId the component's id
+    /// @return the latest stamp; undefined if the table does not track the component
+    /// @since 0.1.0
+    public int latestStamp(int componentId) {
+        var latest = this.latest;
+        return latest == null ? 0 : latest[componentId];
+    }
+
+    /// Raises the latest stamp of a tracked component to a stamp if it is newer; for a component the table does not
+    /// track, the latest stamp stays undefined, and is never read.
+    ///
+    /// @param componentId the component's id
+    /// @param stamp the stamp
+    /// @since 0.1.0
+    public void raiseLatestStamp(int componentId, int stamp) {
+        var latest = this.latest;
+        if (latest != null && Stamps.newer(stamp, latest[componentId])) {
+            latest[componentId] = stamp;
+        }
+    }
+
+    /// Tells whether the table tracks a component.
+    ///
+    /// @param componentId the component's id
+    /// @return `true` if the table has stamp columns for it
+    /// @since 0.1.0
+    public boolean tracks(int componentId) {
+        return addedStamps(componentId) != null;
+    }
+
+    /// Tells whether the table tracks any component.
+    ///
+    /// @return `true` if the table has stamp columns
+    /// @since 0.1.0
+    public boolean tracksAny() {
+        return tracked.length != 0;
+    }
+
+    /// Starts tracking a component this table holds; engine-only. Its stamp columns, `added`, and `changed`
+    /// unless it is a tag, are filled with a stamp, which also becomes its latest stamp; the arrays get a new
+    /// [Columns] holder.
+    /// Nothing happens if the table tracks it already.
+    ///
+    /// @param componentId the component's id
+    /// @param fill the stamp of every existing row
+    /// @throws IllegalArgumentException if the table does not hold the component
+    /// @since 0.1.0
+    public void track(int componentId, int fill) {
+        checkArgument(contains(componentId), "the table does not hold the component");
+        if (tracks(componentId)) {
+            return;
+        }
+        var components = firstColumn.length;
+        var changed = columns.changed();
+        var added = columns.added();
+        changed = changed == null ? new int[components][] : changed.clone();
+        added = added == null ? new int[components][] : added.clone();
+        var capacity = entities.length;
+        var addedColumn = new int[capacity];
+        Arrays.fill(addedColumn, fill);
+        added[componentId] = addedColumn;
+        if (isData(componentId)) {
+            changed[componentId] = addedColumn.clone();
+        }
+        columns = new Columns(columns.arrays(), changed, added);
+        if (latest == null) {
+            latest = new int[components];
+        }
+        requireNonNull(latest)[componentId] = fill;
+        tracked = Arrays.copyOf(tracked, tracked.length + 1);
+        tracked[tracked.length - 1] = componentId;
+    }
+
+    /// Sets every stamp and latest stamp older than a floor to that floor, for the world's clamp; engine-only.
+    ///
+    /// @param floor the oldest stamp kept
+    /// @since 0.1.0
+    public void clampStamps(int floor) {
+        var latest = this.latest;
+        if (latest == null) {
+            return;
+        }
+        var changed = requireNonNull(columns.changed());
+        var added = requireNonNull(columns.added());
+        for (var component : tracked) {
+            clamp(changed[component], floor);
+            clamp(added[component], floor);
+            if (Stamps.newer(floor, latest[component])) {
+                latest[component] = floor;
+            }
+        }
+    }
+
+    private void clamp(int @Nullable [] stamps, int floor) {
+        if (stamps == null) {
+            return;
+        }
+        for (var row = 0; row < size; row++) {
+            if (Stamps.newer(floor, stamps[row])) {
+                stamps[row] = floor;
+            }
+        }
+    }
+
+    // A component is data when it has a column: its first column is its own.
+    private boolean isData(int componentId) {
+        var first = firstColumn[componentId];
+        return first < columnComponent.length && columnComponent[first] == componentId;
+    }
+
+    private void initStamps(int row) {
+        var changed = requireNonNull(columns.changed());
+        var added = requireNonNull(columns.added());
+        var latest = requireNonNull(this.latest);
+        for (var component : tracked) {
+            var stamp = latest[component];
+            requireNonNull(added[component])[row] = stamp;
+            var column = changed[component];
+            if (column != null) {
+                column[row] = stamp;
+            }
+        }
     }
 
     /// Returns the holder of the column arrays as they are now; a new holder replaces it whenever the arrays are
@@ -311,6 +470,35 @@ public final class Table {
                 copyValue(columnKinds[column], arrays[column], row, targetArrays[targetColumn], targetRow);
             }
         }
+        if (tracked.length != 0) {
+            moveStamps(row, target, targetRow);
+        }
+    }
+
+    // Tracking is per world, so a component both tables hold is tracked by both or by neither.
+    private void moveStamps(int row, Table target, int targetRow) {
+        var changed = requireNonNull(columns.changed());
+        var added = requireNonNull(columns.added());
+        var targetChanged = target.columns.changed();
+        var targetAdded = target.columns.added();
+        if (targetChanged == null || targetAdded == null) {
+            return;
+        }
+        for (var component : tracked) {
+            var targetAddedColumn = targetAdded[component];
+            if (targetAddedColumn == null) {
+                continue;
+            }
+            var stamp = requireNonNull(added[component])[row];
+            targetAddedColumn[targetRow] = stamp;
+            var changedColumn = changed[component];
+            var targetChangedColumn = targetChanged[component];
+            if (changedColumn != null && targetChangedColumn != null) {
+                stamp = changedColumn[row];
+                targetChangedColumn[targetRow] = stamp;
+            }
+            target.raiseLatestStamp(component, stamp);
+        }
     }
 
     /// Removes a row by moving the last row into it; engine-only. The vacated reference cells are cleared, so the
@@ -332,6 +520,18 @@ public final class Table {
             }
             moved = entities[last];
             entities[row] = moved;
+            if (tracked.length != 0) {
+                var changed = requireNonNull(columns.changed());
+                var added = requireNonNull(columns.added());
+                for (var component : tracked) {
+                    var addedColumn = requireNonNull(added[component]);
+                    addedColumn[row] = addedColumn[last];
+                    var changedColumn = changed[component];
+                    if (changedColumn != null) {
+                        changedColumn[row] = changedColumn[last];
+                    }
+                }
+            }
         }
         for (var column : referenceColumns) {
             ((Object[]) arrays[column])[last] = null;
@@ -509,7 +709,21 @@ public final class Table {
         for (var column = 0; column < arrays.length; column++) {
             resized[column] = copyOf(arrays[column], capacity);
         }
-        columns = new Columns(resized);
+        columns = new Columns(resized, resize(columns.changed(), capacity), resize(columns.added(), capacity));
+    }
+
+    private static int @Nullable [] @Nullable [] resize(int @Nullable [] @Nullable [] stamps, int capacity) {
+        if (stamps == null) {
+            return null;
+        }
+        var resized = new int[stamps.length][];
+        for (var component = 0; component < stamps.length; component++) {
+            var column = stamps[component];
+            if (column != null) {
+                resized[component] = Arrays.copyOf(column, capacity);
+            }
+        }
+        return resized;
     }
 
     private static Object copyOf(Object column, int capacity) {

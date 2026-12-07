@@ -10,10 +10,37 @@ import be.imgn.ecs.Commands;
 /// @since 0.1.0
 public abstract class StoreSupport {
 
+    // The world's change counter. Only the loop thread advances it, so a plain field suffices.
+    private int counter;
+
     /// Creates the store support; engine-only.
     ///
     /// @since 0.1.0
     protected StoreSupport() {}
+
+    /// Returns the world's change counter, the stamp a world-owned store's write gives a changed row.
+    ///
+    /// @return the counter's current value
+    /// @since 0.1.0
+    public final int counter() {
+        return counter;
+    }
+
+    /// Advances the world's change counter; for systems' starts and the engine.
+    ///
+    /// @return the counter's new value
+    /// @since 0.1.0
+    protected final int advance() {
+        return ++counter;
+    }
+
+    /// Sets the world's change counter; engine-only, for tests of the wrap-around.
+    ///
+    /// @param value the counter's new value
+    /// @since 0.1.0
+    protected final void seed(int value) {
+        counter = value;
+    }
 
     /// Decodes and checks a handle, and returns where the entity's row is.
     ///

@@ -67,6 +67,15 @@ public abstract class Store<C> {
         return componentId;
     }
 
+    /// Tells whether the store was handed to a system, which carries the system's start to stamp its writes with;
+    /// a store from [World#store(Class)] stamps with the world's counter.
+    ///
+    /// @return `true` for a system's store
+    /// @since 0.1.0
+    protected final boolean owned() {
+        return owner != null;
+    }
+
     /// Checks that the store may be used now: the store of [World#store(Class)] may not be used during a tick.
     ///
     /// @throws IllegalStateException if this store has no owner and a tick is running

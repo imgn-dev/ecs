@@ -144,12 +144,19 @@ public interface World {
     /// tested against it once. Building a query is setup: build it once and reuse it. The query is usable between
     /// ticks only; systems take queries as parameters instead.
     ///
+    /// A query with change filters ([Aspect#changed(Class...)], [Aspect#added(Class...)]) tracks their components
+    /// from now on and keeps its last start, the counter value its build took. Opening a cursor while none of its
+    /// cursors is open starts a pass, which sees the changes made since the previous pass (or the build), each
+    /// once; a change made during a pass is seen by the next one. Outside a pass, `count` and `contains` answer
+    /// what a pass started now would see.
+    ///
     /// @param aspect the aspect
     /// @return a new query
     /// @throws NullPointerException if `aspect` is `null`
     /// @throws IllegalArgumentException if a class of the aspect is not a component type itself, if the aspect
-    /// has no requirement (no required component and no alternatives: it would match every entity), or if it can
-    /// never match (a component both required and excluded, or every alternative excluded)
+    /// has no requirement (no required component, no alternatives and no change filter: it would match every
+    /// entity), if it can never match (a component both required and excluded, every alternative excluded, or a
+    /// filtered component excluded), or if a tag is in a `changed` group
     /// @throws IllegalStateException if a tick is running
     /// @since 0.1.0
     Query query(Aspect aspect);

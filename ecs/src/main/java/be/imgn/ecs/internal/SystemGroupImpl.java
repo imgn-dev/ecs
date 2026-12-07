@@ -52,6 +52,7 @@ final class SystemGroupImpl implements SystemGroup {
     @Override
     public void tick(float delta) {
         checkTick(world, delta);
+        world.clampIfDue();
         world.ticking(true);
         // One try around the whole loop, not one per system, which would change what C2 makes of the loop.
         var completed = false;
@@ -94,6 +95,8 @@ final class SystemGroupImpl implements SystemGroup {
                 discard(buffers);
             }
             world.ticking(false);
+            // The end of the tick, completed or failed: a change made after it never carries a start of this tick.
+            world.advance();
         }
     }
 
@@ -118,13 +121,15 @@ final class SystemGroupImpl implements SystemGroup {
         checkState(world.openCursors() == 0, "A cursor opened between ticks is open: close it before ticking");
     }
 
-    /// Ticks one system as a group holding only it, once [#checkTick] passed and the system is active: the
-    /// tick flag, the system's run with its buffer recording, then the flush of that buffer; a failure discards
-    /// only that buffer. It is the per-system part of [#tick]'s loop, kept apart so the loop keeps the shape C2
-    /// compiles best: a change to what a tick does around a system belongs in both.
+    /// Ticks one system as a group holding only it, once [#checkTick] passed and the system is active: the clamp,
+    /// the tick flag, the system's run with its buffer recording, the flush of that buffer, then the end-of-tick
+    /// advance of the counter; a failure discards only that buffer. It is the per-system part of [#tick]'s
+    /// loop, kept apart so the loop keeps the shape C2 compiles best: a change to what a tick does around a
+    /// system belongs in both.
     ///
     /// @param own the system's buffer alone, `{null}` for a system without one
     static void tickOne(WorldImpl world, GeneratedSystem system, @Nullable CommandBuffer[] own, float delta) {
+        world.clampIfDue();
         world.ticking(true);
         var completed = false;
         try {
@@ -135,14 +140,16 @@ final class SystemGroupImpl implements SystemGroup {
             system.run(delta);
             if (buffer != null) {
                 buffer.recording(false);
-                world.flusher().flush(own, 0, 1);
             }
+            // A flush even without a buffer: it advances the counter as every flush does.
+            world.flusher().flush(own, 0, 1);
             completed = true;
         } finally {
             if (!completed) {
                 discard(own);
             }
             world.ticking(false);
+            world.advance();
         }
     }
 

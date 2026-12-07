@@ -69,6 +69,25 @@ public interface EngineContext {
     /// @since 0.1.0
     Query query(MemberInfo member, String[] all, String[] none, String[] any);
 
+    /// Builds the query of a member's `Query` parameter with change filters, its `@Changed` and `@Added` lists:
+    /// the engine tracks their components. The query is usable only while
+    /// [Queries#begin(Query, int, int)] and [Queries#end(Query)] bracket its system's run, and holds the entities
+    /// that passed both filters in the window `begin` gives.
+    ///
+    /// @param member the member's metadata, the one its generated system reports
+    /// @param all the binary names of the required components, the filters' components included
+    /// @param none the binary names of the excluded components
+    /// @param any the binary names of the alternatives, of which an entity needs one; empty if there are none
+    /// @param changed the binary names of the `@Changed` components, of which one must have changed; empty if none
+    /// @param added the binary names of the `@Added` components, of which one must have been added; empty if none
+    /// @return the query
+    /// @throws NullPointerException if an argument, or an element of an array, is `null`
+    /// @throws IllegalStateException if the engine is already built, or if the world has no descriptor for a
+    /// component (naming the component and the member)
+    /// @throws IllegalArgumentException if the aspect has no requirement, or can never match
+    /// @since 0.1.0
+    Query query(MemberInfo member, String[] all, String[] none, String[] any, String[] changed, String[] added);
+
     /// Returns the descriptor of a provided value, whose generated subclass owns the value's slot.
     ///
     /// @param binaryName the value annotation's binary name

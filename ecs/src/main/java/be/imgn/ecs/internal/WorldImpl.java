@@ -10,10 +10,12 @@ import be.imgn.ecs.Query;
 import be.imgn.ecs.Store;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.ComponentDescriptor;
+import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.Table;
 import be.imgn.inject.ExposeAs;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
+import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Set;
@@ -28,12 +30,16 @@ import org.jspecify.annotations.Nullable;
 public final class WorldImpl implements World {
 
     private static final int SCRATCH_CAPACITY = 1;
+    // The clamp runs every 2^30 advances and keeps stamps at most 2^29 advances old.
+    private static final int CLAMP_PERIOD = 1 << 30;
+    private static final int CLAMP_AGE = 1 << 29;
+    private static final GeneratedSystem[] NO_SYSTEMS = {};
 
     private final ComponentRegistry registry;
     private final Tables tables;
     private final EntityRecords records = new EntityRecords();
     private final BufferIds bufferIds = new BufferIds();
-    private final Flusher flusher = new Flusher();
+    private final Flusher flusher;
     private final StoreSupportImpl support;
     // Indexed by component id, each created on first use.
     private final @Nullable Store<?>[] stores;
@@ -44,6 +50,12 @@ public final class WorldImpl implements World {
     private final @Nullable CommandBuffer[] commands = new CommandBuffer[1];
     private boolean ticking;
     private int openCursors;
+    // Indexed by component id: whether a system, a Query parameter or a world query observes its changes.
+    private final boolean[] tracked;
+    // The systems and world queries the clamp raises the last starts of.
+    private GeneratedSystem[] systems = NO_SYSTEMS;
+    private final List<QueryState> changeQueries = new ArrayList<>();
+    private int lastClamp;
 
     /// Creates a world over a set of components.
     ///
@@ -58,6 +70,9 @@ public final class WorldImpl implements World {
         stores = new Store<?>[registry.size()];
         scratch = new Table[registry.size()];
         support = new StoreSupportImpl(this);
+        flusher = new Flusher(support);
+        tracked = new boolean[registry.size()];
+        tables.listen(this::trackIn);
     }
 
     @Override
@@ -140,16 +155,64 @@ public final class WorldImpl implements World {
     public Query query(Aspect aspect) {
         checkState(!ticking, "World.query cannot be called during a tick; take the query as a system parameter");
         requireNonNull(aspect, "aspect");
+        var changed = groups(aspect.changedGroups(), true);
+        var added = groups(aspect.addedGroups(), false);
+        var required = ids(aspect.required());
+        for (var group : changed) {
+            for (var id : group) {
+                required.set(id);
+            }
+        }
+        for (var group : added) {
+            for (var id : group) {
+                required.set(id);
+            }
+        }
         var masks = AspectMasks.of(
-                ids(aspect.required()),
+                required,
                 ids(aspect.excluded()),
                 ids(aspect.alternatives()),
                 this::componentName,
                 registry.size(),
                 true);
-        var state = new QueryState(this, masks, false, cursorPoolDepth);
+        var state = new QueryState(this, masks, false, cursorPoolDepth, changed, added);
+        if (state.filtered()) {
+            trackAll(changed);
+            trackAll(added);
+            changeQueries.add(state);
+            state.built(support.counter());
+            advance();
+        }
         tables.listen(state);
         return state.query();
+    }
+
+    // The ids of each group's components; a tag in a change group cannot change.
+    private int[][] groups(List<Set<Class<?>>> groups, boolean changed) {
+        var ids = new int[groups.size()][];
+        for (var g = 0; g < ids.length; g++) {
+            var group = groups.get(g);
+            var groupIds = new int[group.size()];
+            var i = 0;
+            for (var component : group) {
+                var type = componentType(component);
+                if (changed && type.descriptor().columnCount() == 0) {
+                    throw new IllegalArgumentException(component.getName()
+                            + " is a tag, which has no value that can change: filter it with added");
+                }
+                groupIds[i++] = type.id();
+            }
+            ids[g] = groupIds;
+        }
+        return ids;
+    }
+
+    private void trackAll(int[][] groups) {
+        for (var group : groups) {
+            for (var id : group) {
+                track(id);
+            }
+        }
     }
 
     @Override
@@ -179,6 +242,104 @@ public final class WorldImpl implements World {
     /// @return its id, or `-1` if the world has no descriptor for it
     public int componentId(String binaryName) {
         return registry.id(binaryName);
+    }
+
+    /// Returns the world's change counter.
+    int counter() {
+        return support.counter();
+    }
+
+    /// Advances the world's change counter.
+    ///
+    /// @return its new value
+    int advance() {
+        return support.advanceCounter();
+    }
+
+    /// Sets the change counter and the counter of the last clamp, for tests of the clamp and the wrap-around.
+    void seedCounter(int counter, int lastClamp) {
+        support.seedCounter(counter);
+        this.lastClamp = lastClamp;
+    }
+
+    /// Hands the world the systems whose last starts the clamp raises; at engine build.
+    void systems(GeneratedSystem[] systems) {
+        this.systems = systems.clone();
+    }
+
+    /// Starts tracking a component's changes, from now on: every table holding it, existing or later, gets its stamp
+    /// columns, filled with the current counter. Nothing happens if it is tracked already.
+    void track(int componentId) {
+        if (tracked[componentId]) {
+            return;
+        }
+        tracked[componentId] = true;
+        var counter = counter();
+        for (var id = 0; id < tables.count(); id++) {
+            var table = tables.get(id);
+            if (table.contains(componentId)) {
+                table.track(componentId, counter);
+            }
+        }
+    }
+
+    /// Tells whether a component's changes are tracked.
+    boolean tracked(int componentId) {
+        return tracked[componentId];
+    }
+
+    // A new table gets the stamp columns of every tracked component it holds.
+    private void trackIn(Table table) {
+        var counter = counter();
+        for (var id = 0; id < tracked.length; id++) {
+            if (tracked[id] && table.contains(id)) {
+                table.track(id, counter);
+            }
+        }
+    }
+
+    /// Runs the clamp if the counter advanced 2^30 times since the last one: every stamp and latest stamp older than
+    /// F = counter - 2^29 becomes F, and every last start of a system or a world query older than F - 1 becomes
+    /// F - 1, never-run systems excepted. Called where no system runs: at the start of a tick, once its checks
+    /// passed, and at the start of a world query's pass. Allocates nothing.
+    void clampIfDue() {
+        var counter = counter();
+        if (Integer.compareUnsigned(counter - lastClamp, CLAMP_PERIOD) < 0) {
+            return;
+        }
+        var floor = counter - CLAMP_AGE;
+        for (var id = 0; id < tables.count(); id++) {
+            tables.get(id).clampStamps(floor);
+        }
+        for (var system : systems) {
+            system.clampStart(floor - 1);
+        }
+        for (var i = 0; i < changeQueries.size(); i++) {
+            changeQueries.get(i).clampStart(floor - 1);
+        }
+        lastClamp = counter;
+    }
+
+    /// Stamps an add applied to a row: a fresh add (the entity did not have the component) stamps `added`, and
+    /// `changed` for a data component; an overwrite stamps `changed` only, and nothing for a tag. Both raise the
+    /// latest stamp. Nothing happens if the table does not track the component.
+    void stampAdd(Table table, int row, int componentId, boolean fresh) {
+        var added = table.addedStamps(componentId);
+        if (added == null) {
+            return;
+        }
+        var changed = table.changedStamps(componentId);
+        if (changed == null && !fresh) {
+            return;
+        }
+        var stamp = counter();
+        if (fresh) {
+            added[row] = stamp;
+        }
+        if (changed != null) {
+            changed[row] = stamp;
+        }
+        table.raiseLatestStamp(componentId, stamp);
     }
 
     /// Returns the number of components, the length of component masks.
@@ -348,6 +509,7 @@ public final class WorldImpl implements World {
         var source = tables.get(records.table(index));
         if (source.contains(componentId)) {
             overwrite(source, records.row(index), componentId, descriptor, value);
+            stampAdd(source, records.row(index), componentId, false);
             return;
         }
         var target = tables.withComponent(source, componentId);
@@ -364,6 +526,7 @@ public final class WorldImpl implements World {
             }
         }
         finishMove(index, source, target, targetRow);
+        stampAdd(target, targetRow, componentId, true);
     }
 
     /// Adds a component to a live entity from a row of a buffer's table, or overwrites it in place if present.
@@ -372,12 +535,14 @@ public final class WorldImpl implements World {
         var source = tables.get(records.table(index));
         if (source.contains(componentId)) {
             source.copyComponent(componentId, records.row(index), buffer, slot);
+            stampAdd(source, records.row(index), componentId, false);
             return;
         }
         var target = tables.withComponent(source, componentId);
         var targetRow = target.append(entity);
         target.copyComponent(componentId, targetRow, buffer, slot);
         finishMove(index, source, target, targetRow);
+        stampAdd(target, targetRow, componentId, true);
     }
 
     /// Removes a component from a live entity; nothing happens if it does not have it.

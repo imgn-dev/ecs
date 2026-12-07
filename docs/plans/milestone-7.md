@@ -315,3 +315,36 @@ bytes.
 - Every allocation test reads exactly 0 bytes.
 - Every benchmark meets its threshold, and the non-regression ratios hold.
 - An implementation review by a separate agent, its blockers and majors fixed.
+
+## Runtime notes for the processor
+
+What `m7-runtime` built, which the generated code follows exactly:
+
+- **`GeneratedSystem`**: `protected final int begin()` and `protected final int since()` as in the contract; the
+  engine calls `attach(StoreSupport)` on every system at build, so `begin()` throws `IllegalStateException` only on
+  a system no engine built. `clampStart(int)` is engine-only.
+- **`SystemInfo.withChanges(String[] changed, String[] added)`** keeps the aspect, and `withAspect` keeps the change
+  lists, so either order works; chain `withChanges` right after `withAspect`, only when a list is non-empty.
+  `changed()`/`added()` return the lists. The engine tracks every component of both lists at build.
+- **`EngineContext.query(member, all, none, any, changed, added)`**: `all` must already hold the filters'
+  components (the implied `@With`). The `changed` list is one OR group and the `added` list another, ANDed; the
+  engine tracks their components at build. A parameter without filters keeps the four-array `query`.
+- **`Queries.begin(query, since, start)`** for a filtered `Query` parameter, after `begin()`; `reset` and `end`
+  unchanged.
+- **`Table`**: `int @Nullable [] changedStamps(int)`, `int @Nullable [] addedStamps(int)` (read through the
+  current `Columns` holder: one load of the holder, one of the outer array, `null` while the table tracks nothing),
+  `int latestStamp(int)`, `void raiseLatestStamp(int, int)` (call it only for a component the table tracks: for any
+  other, the value it writes is never read), plus `tracks(int)` and `tracksAny()`.
+- **`Stamps.newer(int, int)`** and **`Stamps.within(int, int, int)`** as in the contract.
+- **`Store.owned()`** is `protected final`; a generated `write` reads `support().counter()` (public, final) when the
+  store has no owner.
+- **Reference members** are compared with `==` in generated code. Error Prone flags `==` on a type overriding
+  `equals` (`ReferenceEquality`), but the parent runs it with `-XepDisableWarningsInGeneratedCode` and excludes
+  `target/generated-sources`, so generated code may use it; a hand-written copy (the `ecs` test components) cannot,
+  even through casts or a generic helper.
+- **The counter** is a plain `int` in `StoreSupport` (only the loop thread advances it; Milestone 11 makes it atomic
+  once workers exist), advanced through `protected final int advance()`: `GeneratedSystem` reaches it in its package
+  and the engine's `StoreSupportImpl` as a subclass, so no access bridge was needed.
+- **Unchanged generated code** keeps passing: no generated code calls the new members yet; the hand-written stores
+  and impls of the `ecs` tests show the generated shapes (`$snapshot`, `$storeChanged`, `$accessorsChanged`,
+  `$copyInChanged`, `stamp(int)` and the comparing `write`).

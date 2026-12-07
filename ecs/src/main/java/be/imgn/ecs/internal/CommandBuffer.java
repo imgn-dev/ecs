@@ -243,7 +243,9 @@ public final class CommandBuffer {
         var table = target(world.tables().root(), from, to);
         var entity = world.createEntity(table);
         resolved[applied++] = entity;
-        copyAdded(table, world.rowOf(entity), from);
+        var row = world.rowOf(entity);
+        copyAdded(table, row, from);
+        stampAdded(null, table, row, from, to);
     }
 
     // Applies the adds and removes of [from, to) to a live entity.
@@ -264,7 +266,34 @@ public final class CommandBuffer {
             return;
         }
         world.moveEntity(entity, source, target);
-        copyAdded(target, world.rowOf(entity), from);
+        var row = world.rowOf(entity);
+        copyAdded(target, row, from);
+        stampAdded(source, target, row, from, to);
+    }
+
+    // Stamps the adds of [from, to) that the target holds, each as applied one by one would: a fresh add when the
+    // entity lacked the component just before it (the source lacked it, or the run removed it), an overwrite
+    // otherwise. A later overwrite keeps an earlier fresh add's added stamp.
+    private void stampAdded(@Nullable Table source, Table target, int row, int from, int to) {
+        if (!target.tracksAny()) {
+            return;
+        }
+        for (var i = from; i < to; i++) {
+            var component = codes[i] >>> OP_BITS;
+            if ((codes[i] & OP_MASK) == ADD && target.contains(component)) {
+                world.stampAdd(target, row, component, absentBefore(source, component, from, i));
+            }
+        }
+    }
+
+    // Whether the entity lacked a component just before the operation at `at`, within the run starting at `from`.
+    private boolean absentBefore(@Nullable Table source, int component, int from, int at) {
+        for (var k = at - 1; k >= from; k--) {
+            if (codes[k] >>> OP_BITS == component) {
+                return (codes[k] & OP_MASK) == REMOVE;
+            }
+        }
+        return source == null || !source.contains(component);
     }
 
     // The table reached from `source` through the adds and removes of [from, to); looks it up and plans the copies

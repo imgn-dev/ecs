@@ -81,6 +81,17 @@ public final class EngineImpl implements Engine {
         }
         context.built();
         systems = created.toArray(GeneratedSystem[]::new);
+        // Tracking starts once every host exists, so tables a host populated at construction get stamp columns too.
+        for (var system : systems) {
+            system.attach(world.support());
+            var info = system.info();
+            track(info, info.changed());
+            track(info, info.added());
+        }
+        for (var component : context.tracked()) {
+            world.track(component);
+        }
+        world.systems(systems);
         masks = new AspectMasks[systems.length];
         var infos = new ArrayList<SystemInfo>(systems.length);
         for (var i = 0; i < systems.length; i++) {
@@ -154,6 +165,16 @@ public final class EngineImpl implements Engine {
         return entries.containsKey(host.getName() + "#" + method);
     }
 
+    private void track(SystemInfo info, List<String> components) {
+        for (var component : components) {
+            var id = world.componentId(component);
+            if (id < 0) {
+                throw noDescriptor(info, component);
+            }
+            world.track(id);
+        }
+    }
+
     private static String key(GeneratedSystem system) {
         return system.info().host() + "#" + system.info().method();
     }
@@ -204,6 +225,8 @@ public final class EngineImpl implements Engine {
         private final WorldImpl world;
         private final Values values;
         private final Map<MemberKey, CommandBuffer> buffers = new HashMap<>();
+        // The components the filtered Query parameters track once every system is created.
+        private final List<Integer> tracked = new ArrayList<>();
         private boolean built;
 
         Context(WorldImpl world, Values values) {
@@ -237,6 +260,32 @@ public final class EngineImpl implements Engine {
         }
 
         @Override
+        public Query query(
+                MemberInfo member, String[] all, String[] none, String[] any, String[] changed, String[] added) {
+            requireNonNull(member, "member");
+            checkState(!built, "Queries are created only while the engine is built");
+            var name = member.host() + "#" + member.method();
+            var masks = world.masks(name, List.of(all), List.of(none), List.of(any), true);
+            var changedIds = ids(member, changed);
+            var addedIds = ids(member, added);
+            var state = new QueryState(
+                    world,
+                    masks,
+                    true,
+                    world.cursorPoolDepth(),
+                    changedIds.length == 0 ? new int[0][] : new int[][] {changedIds},
+                    addedIds.length == 0 ? new int[0][] : new int[][] {addedIds});
+            for (var id : changedIds) {
+                tracked.add(id);
+            }
+            for (var id : addedIds) {
+                tracked.add(id);
+            }
+            world.listen(state);
+            return state.query();
+        }
+
+        @Override
         public Query query(MemberInfo member, String[] all, String[] none, String[] any) {
             requireNonNull(member, "member");
             checkState(!built, "Queries are created only while the engine is built");
@@ -245,6 +294,17 @@ public final class EngineImpl implements Engine {
             var state = new QueryState(world, masks, true, world.cursorPoolDepth());
             world.listen(state);
             return state.query();
+        }
+
+        private int[] ids(MemberInfo member, String[] components) {
+            var ids = new int[components.length];
+            for (var i = 0; i < ids.length; i++) {
+                ids[i] = world.componentId(requireNonNull(components[i], "components contains null"));
+                if (ids[i] < 0) {
+                    throw noDescriptor(member, components[i]);
+                }
+            }
+            return ids;
         }
 
         @Override
@@ -269,6 +329,10 @@ public final class EngineImpl implements Engine {
 
         void built() {
             built = true;
+        }
+
+        List<Integer> tracked() {
+            return tracked;
         }
 
         @Nullable

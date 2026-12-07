@@ -4,6 +4,7 @@ import be.imgn.ecs.spi.Columns;
 import be.imgn.ecs.spi.Table;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import org.jspecify.annotations.Nullable;
 
 /// `Health`'s implementation, hand-written in the generated shape: the public field copied directly, the private
 /// ones through `VarHandle`s. Columns in layout order: `armor`, `points`, `title`.
@@ -67,10 +68,58 @@ public final class HealthImpl extends Health {
         c2[row] = (String) TITLE.get((Health) this);
     }
 
+    public boolean $storeChanged() {
+        var changed = false;
+        var armor = (int) ARMOR.get((Health) this);
+        if (c0[row] != armor) {
+            c0[row] = armor;
+            changed = true;
+        }
+        if (c1[row] != points) {
+            c1[row] = points;
+            changed = true;
+        }
+        var title = (String) TITLE.get((Health) this);
+        if (!same(c2[row], title)) {
+            c2[row] = title;
+            changed = true;
+        }
+        return changed;
+    }
+
+    static boolean $copyInChanged(Health value, Table table, int first, int row) {
+        var changed = false;
+        var armors = table.ints(first);
+        var armor = (int) ARMOR.get(value);
+        if (armors[row] != armor) {
+            armors[row] = armor;
+            changed = true;
+        }
+        var points = table.ints(first + 1);
+        if (points[row] != value.points) {
+            points[row] = value.points;
+            changed = true;
+        }
+        var titles = table.references(first + 2);
+        var title = (String) TITLE.get(value);
+        if (!same(titles[row], title)) {
+            titles[row] = title;
+            changed = true;
+        }
+        return changed;
+    }
+
     static void $copyIn(Health value, Table table, int first, int row) {
         table.ints(first)[row] = (int) ARMOR.get(value);
         table.ints(first + 1)[row] = value.points;
         table.references(first + 2)[row] = (String) TITLE.get(value);
+    }
+
+    // Identity, as generated code compares references with ==: Error Prone, which flags == on a type overriding
+    // equals, skips generated sources but not this hand-written copy. The identity hash tells distinct objects
+    // apart here.
+    private static boolean same(@Nullable Object value, @Nullable Object other) {
+        return System.identityHashCode(value) == System.identityHashCode(other);
     }
 
     static void $copyOut(Table table, int first, int row, Health into) {

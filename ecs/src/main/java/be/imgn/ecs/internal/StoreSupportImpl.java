@@ -83,4 +83,14 @@ final class StoreSupportImpl extends StoreSupport {
     public boolean frozen() {
         return world.frozen();
     }
+
+    /// Advances the world's change counter.
+    int advanceCounter() {
+        return advance();
+    }
+
+    /// Sets the world's change counter, for tests of the clamp and the wrap-around.
+    void seedCounter(int value) {
+        seed(value);
+    }
 }

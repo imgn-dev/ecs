@@ -47,6 +47,8 @@ public final class Cursor implements AutoCloseable {
 
     private final QueryState query;
     private final int slot;
+    // A query with change filters skips rows and tables; the others keep the unfiltered path.
+    private final boolean filtered;
     private boolean open;
     private int index;
     private @Nullable Table table;
@@ -59,6 +61,7 @@ public final class Cursor implements AutoCloseable {
     private Cursor(QueryState query, int slot) {
         this.query = query;
         this.slot = slot;
+        filtered = query.filtered();
     }
 
     /// Moves to the next matching entity.
@@ -70,10 +73,29 @@ public final class Cursor implements AutoCloseable {
     /// tick), or if applying [World#commands()] when the last open cursor returns throws it
     /// @since 0.1.0
     public boolean next() {
+        if (filtered) {
+            return nextFiltered();
+        }
         if (++row < size) {
             return true;
         }
         return advance();
+    }
+
+    // Skips the rows that do not pass the change filters; advance skips the tables that cannot.
+    private boolean nextFiltered() {
+        while (true) {
+            while (++row < size) {
+                if (query.passes(requirePositioned(table), row)) {
+                    return true;
+                }
+            }
+            if (!advance()) {
+                return false;
+            }
+            // advance put the cursor on the table's first row, which the loop tests after stepping back.
+            row--;
+        }
     }
 
     /// Returns the entity the cursor is on.
@@ -116,7 +138,7 @@ public final class Cursor implements AutoCloseable {
         while (++index < count) {
             var next = tables[index];
             var n = next.size();
-            if (n != 0) {
+            if (n != 0 && !query.skips(next)) {
                 table = next;
                 columns = next.columns();
                 entities = next.entities();

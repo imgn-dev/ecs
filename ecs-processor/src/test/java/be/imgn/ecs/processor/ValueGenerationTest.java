@@ -216,6 +216,20 @@ class ValueGenerationTest {
                 .contains("host.cull(c0, value0, value1);");
     }
 
+    // NullAway checks the generated code of user modules: a @Nullable value keeps @Nullable when the run passes it
+    // to its per-table bodies.
+    @Test
+    void perTableBodiesKeepANullableValueNullable() {
+        var compilation = compileHost(
+                "@Update\n    void cull(Position position, @ActiveCamera Camera camera, @ActiveCamera @Nullable Camera"
+                        + " maybe) {}");
+
+        assertThat(compilation)
+                .generatedSourceFile("example.$Values$$cull$$System")
+                .contains("private void runPlain(Table table, Camera value0, @Nullable Camera value1) {")
+                .contains("private void runStamping(Table table, Camera value0, @Nullable Camera value1, int start) {");
+    }
+
     @Test
     void intervalConsumerReadsAfterTheIntervalCheck() {
         var compilation = compileHost(

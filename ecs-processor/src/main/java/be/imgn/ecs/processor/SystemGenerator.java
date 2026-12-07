@@ -9,6 +9,7 @@ import be.imgn.ecs.processor.SystemParameter.QueryParameter;
 import be.imgn.ecs.processor.SystemParameter.StoreParameter;
 import be.imgn.ecs.processor.SystemParameter.ValueParameter;
 import be.imgn.ecs.processor.SystemParameter.WorldParameter;
+import be.imgn.gaia.processing.source.Annotation;
 import be.imgn.gaia.processing.source.ArrayTypeName;
 import be.imgn.gaia.processing.source.ClassName;
 import be.imgn.gaia.processing.source.CodeBlock;
@@ -319,7 +320,11 @@ final class SystemGenerator {
         }
         var values = system.values();
         for (int index = 0; index < values.size(); index++) {
-            method.addParameter(TypeNames.name(values.get(index).value().type()), "value" + index);
+            var value = values.get(index);
+            var type = TypeNames.name(value.value().type());
+            method.addParameter(
+                    value.nullable() ? type.annotated(List.of(Annotation.of(Names.NULLABLE_TYPE))) : type,
+                    "value" + index);
         }
         if (stamping) {
             method.addParameter(PrimitiveTypeName.INT, "start");

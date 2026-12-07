@@ -6,6 +6,7 @@ import be.imgn.ecs.Engine;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.SystemContribution;
+import be.imgn.ecs.spi.ValueDescriptor;
 import be.imgn.ecs.tests.Readings.PositionReading;
 import be.imgn.ecs.tests.activation.$Beacon$$Systems;
 import be.imgn.ecs.tests.activation.$Lamp$$Systems;
@@ -30,6 +31,7 @@ import be.imgn.ecs.tests.components.$Mob$$Component;
 import be.imgn.ecs.tests.components.$Poisoned$$Component;
 import be.imgn.ecs.tests.components.$Portal$$Component;
 import be.imgn.ecs.tests.components.$Position$$Component;
+import be.imgn.ecs.tests.components.$Previous$$Component;
 import be.imgn.ecs.tests.components.$Shield$$Component;
 import be.imgn.ecs.tests.components.$Sprite$$Component;
 import be.imgn.ecs.tests.components.$Stamina$$Component;
@@ -53,6 +55,25 @@ import be.imgn.ecs.tests.ordering.$Kindling$$Systems;
 import be.imgn.ecs.tests.ordering.$Lifecycle$$Systems;
 import be.imgn.ecs.tests.ordering.$Spawning$$Systems;
 import be.imgn.ecs.tests.ordering.$Watch$$Systems;
+import be.imgn.ecs.tests.values.$ActiveCamera$$Value;
+import be.imgn.ecs.tests.values.$Big$$Value;
+import be.imgn.ecs.tests.values.$Cameras$$Systems;
+import be.imgn.ecs.tests.values.$Count$$Value;
+import be.imgn.ecs.tests.values.$Culling$$Systems;
+import be.imgn.ecs.tests.values.$Dials$$Systems;
+import be.imgn.ecs.tests.values.$Flag$$Value;
+import be.imgn.ecs.tests.values.$Forecast$$Value;
+import be.imgn.ecs.tests.values.$Gauges$$Systems;
+import be.imgn.ecs.tests.values.$Interpolation$$Systems;
+import be.imgn.ecs.tests.values.$Letter$$Value;
+import be.imgn.ecs.tests.values.$Pace$$Value;
+import be.imgn.ecs.tests.values.$Pacer$$Systems;
+import be.imgn.ecs.tests.values.$Probes$$Systems;
+import be.imgn.ecs.tests.values.$Ratio$$Value;
+import be.imgn.ecs.tests.values.$RenderAlpha$$Value;
+import be.imgn.ecs.tests.values.$Small$$Value;
+import be.imgn.ecs.tests.values.$Sprites$$Systems;
+import be.imgn.ecs.tests.values.$Tiny$$Value;
 import be.imgn.inject.Injector;
 import be.imgn.inject.Key;
 import be.imgn.inject.TypeLiteral;
@@ -81,6 +102,7 @@ class InjectTest {
             $Mob$$Component.class,
             $Poisoned$$Component.class,
             $Portal$$Component.class,
+            $Previous$$Component.class,
             $Position$$Component.class,
             $Shield$$Component.class,
             $Sprite$$Component.class,
@@ -138,7 +160,28 @@ class InjectTest {
             $Lifecycle$$Systems.class,
             be.imgn.ecs.tests.ordering.$Movement$$Systems.class,
             $Spawning$$Systems.class,
-            $Watch$$Systems.class);
+            $Watch$$Systems.class,
+            $Cameras$$Systems.class,
+            $Culling$$Systems.class,
+            $Dials$$Systems.class,
+            $Gauges$$Systems.class,
+            $Interpolation$$Systems.class,
+            $Pacer$$Systems.class,
+            $Probes$$Systems.class,
+            $Sprites$$Systems.class);
+
+    private static final List<Class<?>> VALUES = List.of(
+            $ActiveCamera$$Value.class,
+            $Big$$Value.class,
+            $Count$$Value.class,
+            $Flag$$Value.class,
+            $Forecast$$Value.class,
+            $Letter$$Value.class,
+            $Pace$$Value.class,
+            $Ratio$$Value.class,
+            $RenderAlpha$$Value.class,
+            $Small$$Value.class,
+            $Tiny$$Value.class);
 
     @Test
     void factoriesExistForTheHosts() {
@@ -154,17 +197,19 @@ class InjectTest {
     }
 
     // inject creates beans through generated factories only, so these instances prove the factories of the generated
-    // descriptors and contributions exist.
+    // component descriptors, contributions and value descriptors exist.
     @Test
     void contributionsReplaceTheDefaultEmptySets() {
         try (var injector = Injector.create()) {
             var descriptors = injector.getInstance(new TypeLiteral<Set<ComponentDescriptor>>() {});
             var contributions = injector.getInstance(new TypeLiteral<Set<SystemContribution>>() {});
+            var values = injector.getInstance(new TypeLiteral<Set<ValueDescriptor>>() {});
 
             assertThat(descriptors).<Type>extracting(Object::getClass).containsExactlyInAnyOrderElementsOf(DESCRIPTORS);
             assertThat(contributions)
                     .<Type>extracting(Object::getClass)
                     .containsExactlyInAnyOrderElementsOf(CONTRIBUTIONS);
+            assertThat(values).<Type>extracting(Object::getClass).containsExactlyInAnyOrderElementsOf(VALUES);
         }
     }
 

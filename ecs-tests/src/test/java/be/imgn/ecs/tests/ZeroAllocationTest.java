@@ -32,6 +32,7 @@ import be.imgn.ecs.tests.components.Health;
 import be.imgn.ecs.tests.components.Hitbox;
 import be.imgn.ecs.tests.components.Poisoned;
 import be.imgn.ecs.tests.components.Position;
+import be.imgn.ecs.tests.components.Previous;
 import be.imgn.ecs.tests.components.Shield;
 import be.imgn.ecs.tests.components.Simulation;
 import be.imgn.ecs.tests.components.Sprite;
@@ -41,6 +42,18 @@ import be.imgn.ecs.tests.components.Temperature;
 import be.imgn.ecs.tests.components.Velocity;
 import be.imgn.ecs.tests.kinds.Rhythm;
 import be.imgn.ecs.tests.kinds.Steady;
+import be.imgn.ecs.tests.values.Camera;
+import be.imgn.ecs.tests.values.Cameras;
+import be.imgn.ecs.tests.values.Dials;
+import be.imgn.ecs.tests.values.FixedStep;
+import be.imgn.ecs.tests.values.Frame;
+import be.imgn.ecs.tests.values.Gauges;
+import be.imgn.ecs.tests.values.Measure;
+import be.imgn.ecs.tests.values.Pacer;
+import be.imgn.ecs.tests.values.Probe;
+import be.imgn.ecs.tests.values.Probes;
+import be.imgn.ecs.tests.values.Scene;
+import be.imgn.ecs.tests.values.Tempo;
 import be.imgn.inject.Injector;
 import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
@@ -62,6 +75,7 @@ class ZeroAllocationTest {
     private static final int TRIMMED_AFTER = 100;
     private static final int CRATES = 1_000;
     private static final float STEADY_DELTA = 0.25f;
+    private static final int SPRITES = 100;
 
     // Runs a step through the warm-up, then returns the bytes this thread allocates over the measured runs.
     private static long allocatedBytes(Runnable step) {
@@ -294,6 +308,61 @@ class ZeroAllocationTest {
     /// Entities over four tables, `move`'s and `forget`'s, and the churn between ticks: each run destroys 100
     /// entities and creates 100 in their place (recycling their indices), then moves one entity out of a table and
     /// back, all on transitions the warm-up already took.
+    @Test
+    void providedValuesAllocateNothing() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var world = engine.world();
+            var camera = new Camera(0, 0, SPRITES);
+            injector.getInstance(Scene.class).activeCamera(camera);
+            injector.getInstance(FixedStep.class).set(1, 0.5f);
+            var entities = new long[SPRITES];
+            for (var i = 0; i < SPRITES; i++) {
+                var entity = world.create();
+                entities[i] = entity;
+                var position = world.newValue(Position.class);
+                position.x(i);
+                world.add(entity, position);
+                world.add(entity, world.newValue(Previous.class));
+                world.add(entity, world.newValue(Sprite.class));
+            }
+            var gauges = injector.getInstance(Gauges.class);
+            var measure = engine.systems(Measure.class);
+            var probe = engine.systems(Probe.class);
+            var frame = engine.systems(Frame.class);
+            var tempo = engine.systems(Tempo.class);
+            var selectCamera = engine.system(Cameras.class, "selectCamera");
+            var count = engine.system(Gauges.class, "count");
+
+            var allocated = allocatedBytes(() -> {
+                gauges.values().countAlone(gauges.values().count() + 1);
+                selectCamera.tick(0);
+                count.tick(0);
+                measure.tick(DELTA);
+                probe.tick(DELTA);
+                frame.tick(DELTA);
+                tempo.tick(STEADY_DELTA);
+            });
+
+            assertThat(allocated).isZero();
+            // Not vacuous: every consumer ran on every run and read the values provided in it.
+            var runs = WARM_UP + MEASURED;
+            var probes = injector.getInstance(Probes.class).reading();
+            var dials = injector.getInstance(Dials.class);
+            assertThat(probes.count()).isEqualTo(runs);
+            assertThat(probes.camera()).isSameAs(camera);
+            assertThat(probes.alpha()).isEqualTo(0.5f);
+            assertThat(probes.weather()).isSameAs(Gauges.CLEAR);
+            assertThat(dials.same().count()).isEqualTo(runs);
+            assertThat(dials.later().numberRuns()).isEqualTo(runs);
+            assertThat(injector.getInstance(Pacer.class).heard()).isEqualTo(runs / 2);
+            var sprite = world.newValue(Sprite.class);
+            world.store(Sprite.class).read(entities[SPRITES - 1], sprite);
+            assertThat(sprite.frame).isEqualTo(Math.round((SPRITES - 1) * 0.5f));
+            assertThat(sprite.visible).isTrue();
+        }
+    }
+
     private static final class Churn {
 
         // Slot i holds an entity of kind i % 4: {Position, Velocity}, {Position, Velocity, Target}, {Target} and

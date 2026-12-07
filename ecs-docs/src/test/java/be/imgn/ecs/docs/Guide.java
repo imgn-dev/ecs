@@ -91,7 +91,10 @@ final class Guide {
             page(name).document().accept(new AbstractVisitor() {
                 @Override
                 public void visit(FencedCodeBlock block) {
-                    var next = block.getNext() instanceof FencedCodeBlock following ? following.getLiteral() : null;
+                    var next = block.getNext() instanceof FencedCodeBlock following
+                                    && following.getInfo().strip().equals("text")
+                            ? following.getLiteral()
+                            : null;
                     blocks.add(new Block(
                             name,
                             block.getSourceSpans().getFirst().getLineIndex() + 1,
@@ -207,7 +210,7 @@ final class Guide {
     /// @param line the 1-based line of its opening fence
     /// @param info its info string
     /// @param lines its lines
-    /// @param next the content of the fenced block right after it, if it has one
+    /// @param next the content of the `text` block right after it, if it has one
     record Block(
             String page,
             int line,

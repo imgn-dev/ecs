@@ -30,20 +30,29 @@ Components are added and removed through a [`Store`](api:be.imgn.ecs.Store) para
 which records on the system's buffer:
 
 ```java
-@Combat
-@Flush
-void leave(
-        @Read Health health,
-        @Read Position position,
-        Commands commands,
-        Store<Position> positions,
-        Store<Wreck> wrecks) {
-    if (health.points() <= 0) {
-        long wreck = commands.create();
-        at.x(position.x());
-        at.y(position.y());
-        positions.add(commands, wreck, at);
-        wrecks.add(commands, wreck);
+public class Wrecks {
+    private final Position at;
+
+    @Inject
+    public Wrecks(World world) {
+        at = world.newValue(Position.class);
+    }
+
+    @Combat
+    @Flush
+    void leave(
+            @Read Health health,
+            @Read Position position,
+            Commands commands,
+            Store<Position> positions,
+            Store<Wreck> wrecks) {
+        if (health.points() <= 0) {
+            long wreck = commands.create();
+            at.x(position.x());
+            at.y(position.y());
+            positions.add(commands, wreck, at);
+            wrecks.add(commands, wreck);
+        }
     }
 }
 ```
@@ -100,7 +109,8 @@ try (var cursor = wrecks.cursor()) {
 }
 ```
 
-Reading and writing component values is never frozen: only the structure is.
+A frozen structure does not freeze values: between ticks, under a cursor, `world.store` still reads and writes them.
+During a tick, values go through the systems' own parameters and stores; a store from `world.store` throws there.
 
 ## When a system fails
 

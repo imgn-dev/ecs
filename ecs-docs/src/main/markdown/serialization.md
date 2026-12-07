@@ -106,7 +106,9 @@ void load(Sprite sprite) {
 
 The same system resolves the texture of a sprite added in play, so loading needs no code path of its own. A load is
 also one round for [observers](observers.md): once it is applied, the `@OnCreate` and `@OnAdd` observers run, before
-`readSnapshot` returns.
+`readSnapshot` returns. An `@OnAdd` observer that initializes the component it observes therefore overwrites the
+loaded values; have it test the component's own state first, for example by setting only a member still at its
+default, so that a loaded entity keeps what it was saved with.
 
 ## Evolving components
 

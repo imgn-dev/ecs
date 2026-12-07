@@ -33,7 +33,7 @@ In a group that runs in parallel, two systems may run at the same time unless th
 the other reads or writes. The engine knows what a system touches from its signature:
 
 - a component parameter writes its component, unless it is `@Read`;
-- a `Store<C>` writes `C`, unless it is `@Read`;
+- a `Store<C>` or a `RelationStore<C>` writes `C`, unless it is `@Read`;
 - the components of its aspect and of its `Query` parameters are read;
 - a provided value is written by its provider and read by its consumers.
 

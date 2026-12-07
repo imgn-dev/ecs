@@ -113,7 +113,8 @@ try (var cursor = frozen.cursor()) {
 }
 ```
 
-`count()` and `contains(entity)` take constant time:
+`contains(entity)` takes constant time; `count()` adds up the sizes of the matching tables, one step per table, and
+with change filters tests each row:
 
 ```java
 int count = frozen.count();

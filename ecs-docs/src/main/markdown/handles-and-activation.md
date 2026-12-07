@@ -59,6 +59,14 @@ public class Radar {
     private int sweeps;
     private int reports;
 
+    int sweeps() {
+        return sweeps;
+    }
+
+    int reports() {
+        return reports;
+    }
+
     @Sim
     void sweep() {
         sweeps++;
@@ -68,6 +76,7 @@ public class Radar {
     void report() {
         reports++;
     }
+}
 ```
 
 ```java
@@ -106,19 +115,30 @@ a group must not change its set of running systems while it runs. A system recor
 changes:
 
 ```java
-@Sim
-void drain(Commands commands) {
-    charge--;
-    if (charge == 0) {
-        commands.deactivate(radar());
-    }
-}
+public class Power {
+    private final Provider<Engine> engine;
+    private @Nullable HostHandle<Radar> radar;
+    private int charge = 3;
 
-private HostHandle<Radar> radar() {
-    if (radar == null) {
-        radar = engine.get().systems(Sim.class).host(Radar.class);
+    @Inject
+    public Power(Provider<Engine> engine) {
+        this.engine = engine;
     }
-    return radar;
+
+    @Sim
+    void drain(Commands commands) {
+        charge--;
+        if (charge == 0) {
+            commands.deactivate(radar());
+        }
+    }
+
+    private HostHandle<Radar> radar() {
+        if (radar == null) {
+            radar = engine.get().systems(Sim.class).host(Radar.class);
+        }
+        return radar;
+    }
 }
 ```
 

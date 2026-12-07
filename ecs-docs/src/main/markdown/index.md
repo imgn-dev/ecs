@@ -45,6 +45,9 @@ Both processors read every annotation and claim none, so that each sees them all
 On the module path, a module that exports a package holding components or systems requires `be.imgn.ecs`
 transitively: the classes generated beside them are public and use its types. With `-Xlint:all`, a public host class
 in such a package declares its constructor, since javac reports a default constructor of an exported class.
+inject finds the generated factories through `ServiceLoader`, so the module also lists them in `provides` directives,
+or lets the `register-factories` goal of `inject-maven-plugin` add them to the compiled descriptor, as
+[the module path](modularity.md#the-module-path) describes; without them, inject finds none of the module's systems.
 
 ```java
 module game {

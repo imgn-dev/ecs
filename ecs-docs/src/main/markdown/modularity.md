@@ -21,7 +21,9 @@ has no effect, so a feature module can order itself against another without depe
 ## The module path
 
 On the module path, a module that exports a package holding components or systems requires `be.imgn.ecs`
-transitively, because the classes generated beside them are public and use its types and inject's:
+transitively. The classes generated beside them are public and use its types and inject's, so javac's `exports` lint
+reports a plain `requires`, an error under `-Werror`. A module that exports none of those packages needs no
+`transitive`:
 
 ```java
 module game.physics {

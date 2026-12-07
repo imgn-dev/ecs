@@ -95,6 +95,9 @@ A system's parameters say what it works on, and the processor checks each one. A
 - a `float` marked [`@Delta`](api:be.imgn.ecs.Delta), the delta given to the group's tick;
 - [`Commands`](api:be.imgn.ecs.Commands) and [`Store`](api:be.imgn.ecs.Store) parameters, to change the world's
   structure and reach other entities' components: [Structural changes](structural-changes.md#commands);
+- [`RelationStore`](api:be.imgn.ecs.RelationStore) parameters, a `Store` that also walks a relationship's sources:
+  [Relationships](relationships.md);
+- the [`World`](api:be.imgn.ecs.World), for what the other parameters don't cover, such as a handle's liveness;
 - [`Query`](api:be.imgn.ecs.Query) parameters, to iterate another set of entities:
   [Query parameters](aspects-and-queries.md#query-parameters);
 - provided values, read from another system: [Provided values](provided-values.md).
@@ -132,8 +135,9 @@ and every system of [Declaring systems](#declaring-systems), are per-entity syst
 
 ### No-entity and interval systems
 
-A system that requires no component runs once per tick of its group. It takes no component and no `@EntityId`, only
-`@Delta`, [`World`](api:be.imgn.ecs.World), `Commands`, `Store` and `Query` parameters, and provided values:
+A system that requires no component runs once per tick of its group. It takes no component and no `@EntityId`;
+its other parameters are those of a per-entity system: `@Delta`, `World`, `Commands`, `Store`, `RelationStore` and
+`Query` parameters, and provided values:
 
 ```java
 @Physics

@@ -96,6 +96,8 @@ public final class SiteGenerator {
                 var page = Page.parse(parser, file);
                 if (page.title() == null) {
                     problems.add(name + ": no level-1 heading for the title");
+                } else if (page.titles() > 1) {
+                    problems.add(name + ": " + page.titles() + " level-1 headings; a page has one, its title");
                 }
                 pages.put(name, page);
             }
@@ -167,7 +169,7 @@ public final class SiteGenerator {
 
     private void resolve(Page page, Link link) {
         var destination = link.getDestination();
-        if (destination.startsWith("https://") || destination.startsWith("http://")) {
+        if (isExternal(page, destination)) {
             return;
         }
         if (destination.startsWith(ApiLinks.SCHEME)) {
@@ -189,6 +191,16 @@ public final class SiteGenerator {
         } else if (!target.isEmpty()) {
             link.setDestination(targetPage.htmlName() + (anchor == null ? "" : "#" + anchor));
         }
+    }
+
+    // An empty destination and a web link are not resolved: the first is a problem, the second is checked for https.
+    private boolean isExternal(Page page, String destination) {
+        if (destination.isEmpty()) {
+            problems.add(page.name() + ": empty link destination");
+        } else if (destination.startsWith("http://")) {
+            problems.add(page.name() + ": insecure link, use https: " + destination);
+        }
+        return destination.isEmpty() || destination.startsWith("http://") || destination.startsWith("https://");
     }
 
     private void write(Path theme, Path output) throws IOException {

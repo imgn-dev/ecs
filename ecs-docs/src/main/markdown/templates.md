@@ -68,7 +68,7 @@ void spawn(Commands commands, Store<Position> positions) {
 The template already holds a `Position`, so the add overwrites it. In a buffer, a spawn and the adds and removes that
 follow it on its handle are applied together: the entity is created in the table it ends up in, the template's cells
 are copied, then the run's values overwrite them, with no row moved. The result is that of applying the operations
-one by one, events and change stamps included. An add of a component the template lacks costs the usual move.
+one by one, events and change stamps included.
 
 ## Templates and relationships
 

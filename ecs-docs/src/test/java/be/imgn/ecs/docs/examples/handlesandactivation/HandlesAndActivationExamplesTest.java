@@ -77,6 +77,14 @@ class HandlesAndActivationExamplesTest {
     }
 
     @Test
+    void aDeactivationAppliedAtAnEarlierFlushPointStopsALaterSystemInTheSameTick() {
+        engine.systems(Shift.class).tick(1);
+
+        assertThat(engine.system(Lamp.class, "glow").bean().glows()).isZero();
+        assertThat(engine.system(Lamp.class, "glow").isActive()).isFalse();
+    }
+
+    @Test
     void anUnknownSystemIsRefused() {
         assertThatThrownBy(() -> engine.system(Radar.class, "scan")).isInstanceOf(IllegalArgumentException.class);
     }

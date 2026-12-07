@@ -31,8 +31,8 @@ try (var test = TestEngine.builder().hosts(Poison.class).build()) {
 ```
 
 `hosts(Poison.class)` keeps `Poison`'s systems and observers and builds no other: the other hosts on the test class
-path are not even created, so their systems cannot interfere, however many the module holds. `groups(...)` filters by
-group the same way. Both are the [filters](modularity.md#filters) of the engine's configuration, combined with any
+path are not even created, so their systems cannot interfere, however many the module holds. inject still checks
+their dependencies, so whatever they inject must be bound. `groups(...)` filters by group the same way. Both are the [filters](modularity.md#filters) of the engine's configuration, combined with any
 filter the test's own configuration sets.
 
 ## Assertions

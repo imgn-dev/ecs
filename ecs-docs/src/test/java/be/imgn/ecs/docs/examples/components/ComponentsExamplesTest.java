@@ -5,6 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import be.imgn.ecs.Engine;
 import be.imgn.ecs.World;
 import be.imgn.inject.Injector;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -59,7 +64,7 @@ class ComponentsExamplesTest {
     }
 
     @Test
-    void aTransientFieldIsStoredButNotSerialized() {
+    void aTransientFieldIsStoredButNotSerialized() throws IOException {
         var ship = world.create();
         var cargo = world.newValue(Cargo.class);
         cargo.mass = 12;
@@ -70,5 +75,17 @@ class ComponentsExamplesTest {
         world.store(Cargo.class).read(ship, read);
         assertThat(read.mass).isEqualTo(12);
         assertThat(read.manifest).containsExactly("ore");
+
+        var bytes = new ByteArrayOutputStream();
+        world.writeSnapshot(new DataOutputStream(bytes));
+        try (var other = Injector.create()) {
+            var loaded = other.getInstance(Engine.class).world();
+            loaded.readSnapshot(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+            var copy = loaded.newValue(Cargo.class);
+            loaded.store(Cargo.class).read(ship, copy);
+
+            assertThat(copy.mass).isEqualTo(12);
+            assertThat(copy.manifest).isEmpty();
+        }
     }
 }

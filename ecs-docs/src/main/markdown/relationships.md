@@ -70,14 +70,25 @@ The engine ships one relationship, [`ChildOf`](api:be.imgn.ecs.ChildOf), for par
 with a value naming its parent, and in a buffer the parent may be provisional, created in the same flush:
 
 ```java
-long leader = commands.create();
-leaders.add(commands, leader);
-squads.add(commands, leader, squad);
-childOf.parent = leader;
-for (int i = 0; i < 3; i++) {
-    children.add(commands, commands.create(), childOf);
+@Muster
+@Flush
+void recruit(Commands commands, Store<Leader> leaders, Store<Squad> squads, RelationStore<ChildOf> children) {
+    if (recruited) {
+        return;
+    }
+    recruited = true;
+    long leader = commands.create();
+    leaders.add(commands, leader);
+    squads.add(commands, leader, squad);
+    childOf.parent = leader;
+    for (int i = 0; i < 3; i++) {
+        children.add(commands, commands.create(), childOf);
+    }
 }
 ```
+
+`children` is a writable `RelationStore<ChildOf>`, which adds like any store. `recruit` is a `@Flush` system, so the
+squad exists for the systems after it in the same tick, `count` below included.
 
 Every world registers `ChildOf`, which costs nothing until a child is added.
 

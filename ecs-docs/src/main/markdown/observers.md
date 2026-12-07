@@ -44,17 +44,40 @@ not an event either. A component added then removed in the same round raises onl
 `@OnCreate` runs for the entities created, `@OnDestroy` for those destroyed:
 
 ```java
-@OnCreate
-void born(@Read Health health) {
-    born++;
-}
+@Singleton
+public class Census {
+    private int born;
+    private int fallen;
 
-@OnDestroy
-void fallen(@Read Health health) {
-    if (health.points() <= 0) {
-        fallen++;
+    @OnCreate
+    void born(@Read Health health) {
+        born++;
+    }
+
+    @OnDestroy
+    void fallen(@Read Health health) {
+        if (health.points() <= 0) {
+            fallen++;
+        }
+    }
+
+    int births() {
+        return born;
+    }
+
+    int deaths() {
+        return fallen;
     }
 }
+```
+
+An observer host is a bean like any system host. `Census` is a `@Singleton`, so the instance the engine runs is the
+one the injector returns, and its counts are read from there:
+
+```java
+var census = injector.getInstance(Census.class);
+assertThat(census.births()).isEqualTo(2);
+assertThat(census.deaths()).isOne();
 ```
 
 A creation observer sees the entity as the round left it, so its filters match the components added in that round:

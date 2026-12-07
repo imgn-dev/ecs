@@ -138,6 +138,26 @@ class SiteGeneratorTest {
     }
 
     @Test
+    void reportsASecondTitleAnInsecureLinkAndAnEmptyLink() throws IOException {
+        page("index.md", """
+                # ecs
+
+                [web](http://example.com) [nothing]()
+
+                # Another title
+                """);
+        pages("index.md");
+
+        assertThatIllegalStateException()
+                .isThrownBy(() -> SiteGenerator.generate(markdown, theme, output))
+                .withMessage("""
+                        The guide has problems:
+                          index.md: 2 level-1 headings; a page has one, its title
+                          index.md: insecure link, use https: http://example.com
+                          index.md: empty link destination""");
+    }
+
+    @Test
     void reportsRawHtml() throws IOException {
         page("index.md", """
                 # ecs

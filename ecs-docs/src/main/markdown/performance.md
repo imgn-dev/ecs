@@ -1,9 +1,9 @@
 # Performance
 
 ecs aims at two things: a system's generated loop runs as fast as a loop written by hand over the same storage, and
-a game in steady state allocates nothing. Both are measured on every change, by JMH benchmarks and by tests that
-count allocated bytes exactly. The numbers below come from an Apple silicon machine (aarch64, NEON) running JDK 25 in
-a Linux VM; x86-64 has not been measured yet.
+a game in steady state allocates nothing. Each milestone measures the first with JMH benchmarks, and every build
+checks the second with tests that count allocated bytes exactly. The numbers below come from an Apple silicon machine
+(aarch64, NEON) running JDK 25 in a Linux VM; x86-64 has not been measured yet.
 
 ## What the engine costs
 
@@ -53,7 +53,7 @@ Measured on the same systems, accessor components run faster than field componen
 | Two small components, one table | 2.6 to 3.5 times |
 | Two small components, many tables | 1.9 to 2.2 times |
 | A component with members of every type | 5.6 to 5.7 times |
-| A component of 16 members, two of them used | 117 to 126 times |
+| A component of 16 members, one read, with another component written | 117 to 126 times |
 
 The first measurement of the two shapes, before the library was built on them, gave a weighted advantage of 3.4 for
 accessors, as the [spike report](https://github.com/imgn-dev/ecs/blob/main/docs/benchmarks/milestone-1-spike.md) details.

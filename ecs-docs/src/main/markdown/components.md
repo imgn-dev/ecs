@@ -124,7 +124,8 @@ table. A table stores each member in a column of its own, a primitive array for 
 contiguous arrays and the JIT can keep the loop tight. Adding or removing a component moves the entity's row to the
 table of its new set; tags count in the set, though they own no column.
 
-Members are stored in a fixed layout order, by type then name, not declaration order. Static fields are not stored.
+Members are stored in a fixed layout order, not declaration order: by declaring type, the superclass chain first,
+then within a type its fields by name, then its accessor pairs by name. Static fields are not stored.
 
 ## Snapshots and member types
 

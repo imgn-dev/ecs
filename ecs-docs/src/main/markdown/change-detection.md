@@ -24,6 +24,7 @@ void refresh(@Read Health health, HealthBar bar) {
 @Added(Enemy.class)
 void announce(@EntityId long entity) {
     latest = entity;
+    announced++;
 }
 ```
 
@@ -65,10 +66,11 @@ while none is open, to the next.
 ## How changes are tracked
 
 Every change carries a stamp from a counter the engine advances as systems start and flushes apply. A component that
-a `@Changed` or `@Added` filter names anywhere in the engine is tracked: each table holding it keeps one stamp per row
-for changes and one for additions, and a latest stamp for the whole table. A filtered system skips a table whose
-latest stamp is older than its window in one comparison, then tests each row's stamp; the components a filtered
-system writes are compared with the values it read, member by member, and stamped only when their bits differ.
+a `@Changed` or `@Added` filter names anywhere in the engine is tracked, and so is one a later `world.query` with a
+change filter names, from the moment that query is built: each table holding it keeps one stamp per row for changes
+and one for additions, and a latest stamp for the whole table. A filtered system skips a table whose latest stamp is
+older than its window in one comparison, then tests each row's stamp. Every system that writes a tracked component,
+filtered or not, compares it with the values it read, member by member, and stamps it only when its bits differ.
 
 A component no filter names is not tracked: its tables have no stamp column, its write-backs store without
 comparing, and change detection costs it nothing. Provided values are never tracked.

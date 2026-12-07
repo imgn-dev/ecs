@@ -56,8 +56,11 @@ class ChangeDetectionExamplesTest {
         world.add(enemy, Enemy.class);
 
         display.tick(1);
+        display.tick(1);
 
-        assertThat(engine.system(Announcer.class, "announce").bean().latest()).isEqualTo(enemy);
+        var announcer = engine.system(Announcer.class, "announce").bean();
+        assertThat(announcer.latest()).isEqualTo(enemy);
+        assertThat(announcer.announced()).isOne();
     }
 
     private long entity(int points) {

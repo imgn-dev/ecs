@@ -25,19 +25,21 @@ final class Page {
     private final Node document;
     private final @Nullable String title;
     private final Map<Heading, String> headingIds;
+    private final int titles;
 
-    private Page(String name, Node document, @Nullable String title, Map<Heading, String> headingIds) {
+    private Page(String name, Node document, @Nullable String title, Map<Heading, String> headingIds, int titles) {
         this.name = name;
         this.document = document;
         this.title = title;
         this.headingIds = headingIds;
+        this.titles = titles;
     }
 
     static Page parse(Parser parser, Path file) throws IOException {
         var document = parser.parse(Files.readString(file, UTF_8));
         var headings = new HeadingCollector();
         document.accept(headings);
-        return new Page(file.getFileName().toString(), document, headings.title, headings.ids);
+        return new Page(file.getFileName().toString(), document, headings.title, headings.ids, headings.titles);
     }
 
     /// The name of the Markdown file, such as `systems.md`.
@@ -58,6 +60,11 @@ final class Page {
     @Nullable
     String title() {
         return title;
+    }
+
+    /// The number of level-1 headings; a page has exactly one, its title.
+    int titles() {
+        return titles;
     }
 
     @Nullable
@@ -88,13 +95,17 @@ final class Page {
         private final Map<Heading, String> ids = new HashMap<>();
         private final Set<String> used = new HashSet<>();
         private @Nullable String title;
+        private int titles;
 
         @Override
         public void visit(Heading heading) {
             var text = new StringBuilder();
             heading.accept(new TextCollector(text));
-            if (title == null && heading.getLevel() == 1) {
-                title = text.toString().strip();
+            if (heading.getLevel() == 1) {
+                titles++;
+                if (title == null) {
+                    title = text.toString().strip();
+                }
             }
             var slug = slug(text.toString());
             var id = slug;

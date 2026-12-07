@@ -11,7 +11,8 @@ with [`@Standalone`](api:be.imgn.ecs.Standalone), for a system outside every gro
 
 ## Why does my system not run?
 
-A system runs when its group is ticked and it has rows to run on. Check, in that order:
+A system runs when its group is ticked and, for a per-entity system, it has rows to run on; a no-entity system runs
+once per tick of its group whatever the world holds. Check, in that order:
 
 - that something calls `tick` on its group, `engine.systems(G).tick(delta)`; a phase runs with its group, a
   standalone system only through its handle ([scheduling](scheduling.md#groups-and-phases));

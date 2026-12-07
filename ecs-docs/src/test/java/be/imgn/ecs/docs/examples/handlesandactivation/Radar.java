@@ -4,6 +4,14 @@ public class Radar {
     private int sweeps;
     private int reports;
 
+    int sweeps() {
+        return sweeps;
+    }
+
+    int reports() {
+        return reports;
+    }
+
     @Sim
     void sweep() {
         sweeps++;
@@ -12,13 +20,5 @@ public class Radar {
     @PostSim
     void report() {
         reports++;
-    }
-
-    int sweeps() {
-        return sweeps;
-    }
-
-    int reports() {
-        return reports;
     }
 }

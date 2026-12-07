@@ -53,7 +53,60 @@ public final class Compilations {
     /// @param edit a change applied to the module's `module-info.java` before compiling
     /// @return the outcome
     public static Outcome module(String page, String module, UnaryOperator<String> edit) {
-        var sources = output("module-sources", page + "-" + module);
+        return compileModule(page, module, edit, page + "-" + module);
+    }
+
+    /// Compiles a module example as the `register-factories` goal of `inject-maven-plugin` leaves it: a second
+    /// compilation adds a `provides` directive naming the factories the first one generated.
+    ///
+    /// @param page the page's example package name, such as `modularity`
+    /// @param module the module's directory name under the page's directory
+    /// @return the directory holding the compiled module
+    public static Path withFactories(String page, String module) {
+        var first = module(page, module, source -> source);
+        if (!first.compiled()) {
+            throw new IllegalStateException("The module example does not compile: " + first.errors());
+        }
+        var classes = OUTPUT.resolve("modules").resolve(page + "-" + module);
+        List<String> factories;
+        try (var walk = Files.walk(classes)) {
+            factories = walk.map(file -> classes.relativize(file).toString())
+                    .filter(name -> name.endsWith("$$Factory.class"))
+                    .map(name ->
+                            name.substring(0, name.length() - ".class".length()).replace(File.separatorChar, '.'))
+                    .sorted()
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        var name = page + "-" + module + "-provides";
+        var provides = "    provides be.imgn.inject.context.Factory with\n            "
+                + String.join(",\n            ", factories) + ";\n}\n";
+        var second =
+                compileModule(page, module, source -> source.substring(0, source.lastIndexOf('}')) + provides, name);
+        if (!second.compiled()) {
+            throw new IllegalStateException("The module example does not compile: " + second.errors());
+        }
+        return OUTPUT.resolve("modules").resolve(name);
+    }
+
+    /// Returns the module path the module examples compile and run against: `ecs` and what it reads.
+    ///
+    /// @return the module path's entries
+    public static List<Path> modulePath() {
+        return Stream.of(
+                        World.class.getName(),
+                        Injector.class.getName(),
+                        "be.imgn.gaia.core.base.Preconditions",
+                        Nullable.class.getName(),
+                        "com.google.errorprone.annotations.CanIgnoreReturnValue")
+                .map(Compilations::location)
+                .distinct()
+                .toList();
+    }
+
+    private static Outcome compileModule(String page, String module, UnaryOperator<String> edit, String name) {
+        var sources = output("module-sources", name);
         var root = MODULES.resolve(page).resolve(module);
         List<Path> files;
         try (var walk = Files.walk(root)) {
@@ -68,17 +121,8 @@ public final class Compilations {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        var modulePath = Stream.of(
-                        World.class.getName(),
-                        Injector.class.getName(),
-                        "be.imgn.gaia.core.base.Preconditions",
-                        Nullable.class.getName(),
-                        "com.google.errorprone.annotations.CanIgnoreReturnValue")
-                .map(Compilations::location)
-                .distinct()
-                .map(Path::toString)
-                .collect(Collectors.joining(File.pathSeparator));
-        return compile(files, output("modules", page + "-" + module), List.of("--module-path", modulePath));
+        var modulePath = modulePath().stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator));
+        return compile(files, output("modules", name), List.of("--module-path", modulePath));
     }
 
     private static Outcome compile(List<Path> files, Path output, List<String> path) {

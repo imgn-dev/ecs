@@ -31,8 +31,4 @@ public class Power {
         }
         return radar;
     }
-
-    void recharge() {
-        charge = 3;
-    }
 }

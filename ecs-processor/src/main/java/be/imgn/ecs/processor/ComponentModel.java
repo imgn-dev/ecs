@@ -38,6 +38,11 @@ record ComponentModel(TypeElement element, List<Member> members, List<CodeBlock>
         return members.stream().anyMatch(FieldMember.class::isInstance);
     }
 
+    /// Returns whether the component has accessor pairs, whose setters write their cells directly.
+    boolean hasAccessors() {
+        return members.stream().anyMatch(AccessorMember.class::isInstance);
+    }
+
     /// Returns whether the component is a tag: it stores no member, so it has no columns.
     boolean isTag() {
         return members.isEmpty();

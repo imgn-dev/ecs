@@ -38,6 +38,7 @@ class StoreGenerationTest {
                 public final class $Position$$Store extends Store<Position> {
                     @Nullable
                     private Columns cursorColumns;
+                    private int stamp;
                     private final $Position$$Impl cursorView = new $Position$$Impl();
 
                     public $Position$$Store(StoreSupport support, int componentId, boolean readOnly, \
@@ -91,7 +92,19 @@ class StoreGenerationTest {
                         if (column < 0) {
                             throw support().missing(entity, componentId());
                         }
-                        $Position$$Impl.$copyIn(from, table, column, (int) location);
+                        int row = (int) location;
+                        int[] changed = table.changedStamps(componentId());
+                        if (changed == null) {
+                            $Position$$Impl.$copyIn(from, table, column, row);
+                        } else if ($Position$$Impl.$copyInChanged(from, table, column, row)) {
+                            int stamp = owned() ? this.stamp : support().counter();
+                            changed[row] = stamp;
+                            table.raiseLatestStamp(componentId(), stamp);
+                        }
+                    }
+
+                    public void stamp(int start) {
+                        this.stamp = start;
                     }
 
                     @Override
@@ -175,7 +188,8 @@ class StoreGenerationTest {
                 .generatedSourceFile("example.$Health$$Store")
                 .contains("public final class $Health$$Store extends Store<Health> {")
                 .contains("$Health$$Impl.$copyOut(table, column, (int) location, into);")
-                .contains("$Health$$Impl.$copyIn(from, table, column, (int) location);")
+                .contains("$Health$$Impl.$copyIn(from, table, column, row);")
+                .contains("} else if ($Health$$Impl.$copyInChanged(from, table, column, row)) {")
                 .contains("$Health$$Impl.$copyIn(value, buffer, 0, buffer.size() - 1);")
                 .contains("$Health$$Impl.$copyIn(($Health$$Impl) support().defaults(componentId()),");
         assertThat(compilation).generatedSourceFile("example.$Health$$Impl").contains("""
@@ -344,6 +358,9 @@ class StoreGenerationTest {
                                 if (column < 0) {
                                     throw support().missing(entity, componentId());
                                 }
+                            }
+
+                            public void stamp(int start) {
                             }
 
                             @Override

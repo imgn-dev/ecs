@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -27,9 +28,10 @@ import org.jspecify.annotations.Nullable;
 
 /// Checks the classes declaring methods annotated with a group or a phase annotation or `@Standalone`, the hosts, and
 /// generates a system class per system method and a contribution per host. Reports `@Flush`, `@Interval`, `@Before` and
-/// `@After` on a method that is not a system, and aspect annotations outside systems and their `Query` parameters. Once
-/// the rounds are over, reports the ordering cycles of the hosts it generated systems for, provider edges included, and
-/// the values two unconditional hosts of this compilation both provide.
+/// `@After` on a method that is not a system, and aspect annotations and change filters outside systems and their
+/// `Query`
+/// parameters. Once the rounds are over, reports the ordering cycles of the hosts it generated systems for, provider
+/// edges included, and the values two unconditional hosts of this compilation both provide.
 ///
 /// A host whose components of this compilation are not processed yet, such as one held back for a type another
 /// processor generates, is given back, to be processed in a later round; so is a host one of whose reusable aspects
@@ -61,7 +63,9 @@ record HostStep(
                 Names.AFTER,
                 Names.BEFORE_LIST,
                 Names.AFTER_LIST,
-                Names.STANDALONE);
+                Names.STANDALONE,
+                Names.CHANGED,
+                Names.ADDED);
     }
 
     @Override
@@ -221,10 +225,11 @@ record HostStep(
         // Both resolutions run, so that every error of the host is reported.
         var taken = resolveComponents(systems, resolved);
         var stores = resolveStores(systems);
-        if (taken == Resolution.FAILED || stores == Resolution.FAILED) {
+        var filters = resolveFilters(systems);
+        if (taken == Resolution.FAILED || stores == Resolution.FAILED || filters == Resolution.FAILED) {
             return List.of();
         }
-        if (taken == Resolution.WAITING || stores == Resolution.WAITING) {
+        if (taken == Resolution.WAITING || stores == Resolution.WAITING || filters == Resolution.WAITING) {
             return methods;
         }
         systems.forEach(system -> noteStoreWrites(system, resolved));
@@ -303,11 +308,12 @@ record HostStep(
         });
     }
 
-    // An aspect annotation outside a system: on a method without group or phase annotation, on a parameter of one, or
+    // An aspect annotation or change filter outside a system: on a method without group or phase annotation, on a
+    // parameter of one, or
     // on an element that is neither a method nor a parameter. A system's own are checked with the system.
     private void checkAspectAnnotations(AnnotatedElements elements) {
         var annotated = new LinkedHashSet<Element>();
-        for (var annotation : List.of(Names.WITH, Names.WITHOUT, Names.WITH_ANY)) {
+        for (var annotation : List.of(Names.WITH, Names.WITHOUT, Names.WITH_ANY, Names.CHANGED, Names.ADDED)) {
             annotated.addAll(elements.annotatedWith(annotation));
         }
         annotated.addAll(elements.withAnnotationsAnnotatedWith(Names.ASPECT_ANNOTATION));
@@ -386,6 +392,30 @@ record HostStep(
         return resolution;
     }
 
+    // Waits for the components of this compilation that the change filters name, so that @Changed naming one that
+    // turns out to be a tag is reported when the host is checked again.
+    private Resolution resolveFilters(List<SystemModel> systems) {
+        var resolution = Resolution.READY;
+        for (var system : systems) {
+            var aspects = new ArrayList<AspectModel>();
+            aspects.add(system.aspect());
+            system.queries().forEach(query -> aspects.add(query.aspect()));
+            for (var aspect : aspects) {
+                for (var component : Stream.concat(aspect.changed().stream(), aspect.added().stream())
+                        .filter(context::isFromSource)
+                        .toList()) {
+                    var outcome = components.outcome(component);
+                    if (outcome instanceof Failed) {
+                        resolution = Resolution.FAILED;
+                    } else if (outcome == null && resolution == Resolution.READY) {
+                        resolution = Resolution.WAITING;
+                    }
+                }
+            }
+        }
+        return resolution;
+    }
+
     // Null while a component of this compilation is not processed yet.
     private @Nullable Outcome outcome(ComponentParameter parameter) {
         var component = parameter.component();
@@ -401,7 +431,8 @@ record HostStep(
             return new Failed();
         }
         boolean hasFields = layout.lines().anyMatch(line -> line.startsWith("F "));
-        return new Generated(ClassName.of(component).generatedName("Impl"), hasFields, layout.isEmpty());
+        boolean hasAccessors = layout.lines().anyMatch(line -> line.startsWith("A "));
+        return new Generated(ClassName.of(component).generatedName("Impl"), hasFields, hasAccessors, layout.isEmpty());
     }
 
     // Whether a component is known to be a tag: one of this compilation processed so far, or one of another

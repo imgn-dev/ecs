@@ -64,13 +64,13 @@ class AspectGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$hurt$$System")
                 .contains("""
-                                    c0.$attach(table, table.column(id0));
-                                    for (int row = 0; row < n; row++) {
-                                        c0.$row(row);
-                                        c0.$load();
-                                        host.hurt(c0);
-                                        c0.$store();
-                                    }
+                                c0.$attach(table, table.column(id0));
+                                for (int row = 0; row < n; row++) {
+                                    c0.$row(row);
+                                    c0.$load();
+                                    host.hurt(c0);
+                                    c0.$store();
+                                }
                         """)
                 .doesNotContain("Queries");
     }
@@ -172,43 +172,47 @@ class AspectGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$drift$$System")
                 .contains("""
-                            @Override
-                            public void run(float delta) {
-                                for (int t = 0, count = tableCount; t < count; t++) {
-                                    var table = tables[t];
-                                    int n = table.size();
-                                    if (n == 0) {
-                                        continue;
-                                    }
-                                    c0.$attach(table, table.column(id0));
-                                    int f1 = table.column(id1);
-                                    boolean p1 = f1 >= 0;
+                            private void runPlain(Table table, float delta) {
+                                int n = table.size();
+                                c0.$attach(table, table.column(id0));
+                                int f1 = table.column(id1);
+                                boolean p1 = f1 >= 0;
+                                if (p1) {
+                                    c1.$attach(table, f1);
+                                }
+                                int f2 = table.column(id2);
+                                boolean p2 = f2 >= 0;
+                                if (p2) {
+                                    c2.$attach(table, f2);
+                                }
+                                for (int row = 0; row < n; row++) {
+                                    c0.$row(row);
                                     if (p1) {
-                                        c1.$attach(table, f1);
+                                        c1.$row(row);
                                     }
-                                    int f2 = table.column(id2);
-                                    boolean p2 = f2 >= 0;
                                     if (p2) {
-                                        c2.$attach(table, f2);
+                                        c2.$row(row);
                                     }
-                                    for (int row = 0; row < n; row++) {
-                                        c0.$row(row);
-                                        if (p1) {
-                                            c1.$row(row);
-                                        }
-                                        if (p2) {
-                                            c2.$row(row);
-                                        }
-                                        if (p2) {
-                                            c2.$load();
-                                        }
-                                        host.drift(c0, p1 ? c1 : null, p2 ? c2 : null, delta);
-                                        if (p2) {
-                                            c2.$store();
-                                        }
+                                    if (p2) {
+                                        c2.$load();
+                                    }
+                                    host.drift(c0, p1 ? c1 : null, p2 ? c2 : null, delta);
+                                    if (p2) {
+                                        c2.$store();
                                     }
                                 }
                             }
+                        """)
+                .contains("if (table.changedStamps(id0) == null && table.changedStamps(id2) == null) {")
+                .contains("""
+                                        if (p2) {
+                                            if (changed2 == null) {
+                                                c2.$store();
+                                            } else if (c2.$storeChanged()) {
+                                                changed2[row] = start;
+                                                touched2 = true;
+                                            }
+                                        }
                         """);
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
@@ -275,6 +279,8 @@ class AspectGenerationTest {
 
                             @Override
                             public void run(float delta) {
+                                int start = begin();
+                                s1.stamp(start);
                                 Queries.begin(q0);
                                 Queries.begin(q1);
                                 try {

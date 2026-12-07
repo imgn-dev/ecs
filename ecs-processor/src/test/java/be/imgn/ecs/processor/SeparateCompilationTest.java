@@ -175,14 +175,20 @@ class SeparateCompilationTest {
                 .contains("import example.$Health$$Impl;")
                 .contains("import example.$Position$$Impl;")
                 .contains("""
-                                for (int row = 0; row < n; row++) {
-                                    c0.$row(row);
-                                    c1.$row(row);
-                                    c1.$load();
-                                    host.heal(c0, c1);
-                                    c1.$store();
-                                }
-                    """);
+                            for (int row = 0; row < n; row++) {
+                                c0.$row(row);
+                                c1.$row(row);
+                                c1.$load();
+                                host.heal(c0, c1);
+                                c1.$store();
+                            }
+                    """)
+                // Position has accessor members, Health has fields: the layouts tell, so that only Position is
+                // snapshot.
+                .contains("c0.$snapshot();")
+                .contains("c0.$accessorsChanged()")
+                .doesNotContain("c1.$snapshot();")
+                .doesNotContain("c1.$accessorsChanged()");
         assertThat(compilation.generatedSourceFile("example.$Health$$Impl")).isEmpty();
     }
 

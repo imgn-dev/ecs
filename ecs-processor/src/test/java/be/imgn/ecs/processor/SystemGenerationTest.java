@@ -31,7 +31,7 @@ class SystemGenerationTest {
     }
 
     @Test
-    void accessorComponentsAreNeitherLoadedNorStored() {
+    void accessorComponentsAreNeitherLoadedNorStoredButComparedWhereTracked() {
         var compilation = compileHost("""
                 package example;
 
@@ -53,6 +53,7 @@ class SystemGenerationTest {
 
                 import be.imgn.ecs.spi.GeneratedSystem;
                 import be.imgn.ecs.spi.SystemInfo;
+                import be.imgn.ecs.spi.Table;
                 import javax.annotation.processing.Generated;
 
                 @Generated("be.imgn.ecs.processor.EcsProcessor")
@@ -72,18 +73,60 @@ class SystemGenerationTest {
 
                     @Override
                     public void run(float delta) {
+                        int start = begin();
                         for (int t = 0, count = tableCount; t < count; t++) {
                             var table = tables[t];
-                            int n = table.size();
-                            if (n == 0) {
+                            if (table.size() == 0) {
                                 continue;
                             }
-                            c0.$attach(table, table.column(id0));
-                            c1.$attach(table, table.column(id1));
-                            for (int row = 0; row < n; row++) {
+                            if (table.changedStamps(id0) == null) {
+                                runPlain(table, delta);
+                            } else {
+                                runStamping(table, delta, start);
+                            }
+                        }
+                    }
+
+                    private void runPlain(Table table, float delta) {
+                        int n = table.size();
+                        c0.$attach(table, table.column(id0));
+                        c1.$attach(table, table.column(id1));
+                        for (int row = 0; row < n; row++) {
+                            c0.$row(row);
+                            c1.$row(row);
+                            host.move(c0, c1, delta);
+                        }
+                    }
+
+                    private void runStamping(Table table, float delta, int start) {
+                        int n = table.size();
+                        c0.$attach(table, table.column(id0));
+                        c1.$attach(table, table.column(id1));
+                        int[] changed0 = table.changedStamps(id0);
+                        boolean touched0 = false;
+                        int row = 0;
+                        try {
+                            for (; row < n; row++) {
                                 c0.$row(row);
                                 c1.$row(row);
+                                if (changed0 != null) {
+                                    c0.$snapshot();
+                                }
                                 host.move(c0, c1, delta);
+                                if (changed0 != null && c0.$storeChanged()) {
+                                    changed0[row] = start;
+                                    touched0 = true;
+                                }
+                            }
+                        } catch (Throwable failure) {
+                            if (changed0 != null && c0.$accessorsChanged()) {
+                                changed0[row] = start;
+                                touched0 = true;
+                            }
+                            throw failure;
+                        } finally {
+                            if (touched0) {
+                                table.raiseLatestStamp(id0, start);
                             }
                         }
                     }
@@ -105,13 +148,26 @@ class SystemGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$heal$$System")
                 .contains("""
-                            for (int row = 0; row < n; row++) {
-                                c0.$row(row);
-                                c1.$row(row);
-                                c1.$load();
+                        for (int row = 0; row < n; row++) {
+                            c0.$row(row);
+                            c1.$row(row);
+                            c1.$load();
+                            host.heal(c0, c1);
+                            c1.$store();
+                        }
+                """)
+                .contains("""
                                 host.heal(c0, c1);
-                                c1.$store();
-                            }
+                                if (changed0 != null && c0.$storeChanged()) {
+                                    changed0[row] = start;
+                                    touched0 = true;
+                                }
+                                if (changed1 == null) {
+                                    c1.$store();
+                                } else if (c1.$storeChanged()) {
+                                    changed1[row] = start;
+                                    touched1 = true;
+                                }
                 """);
     }
 
@@ -287,6 +343,10 @@ class SystemGenerationTest {
 
                     @Override
                     public void run(float delta) {
+                        int start = begin();
+                        s0.stamp(start);
+                        s1.stamp(start);
+                        s2.stamp(start);
                         for (int t = 0, count = tableCount; t < count; t++) {
                             var table = tables[t];
                             int n = table.size();
@@ -511,7 +571,7 @@ class SystemGenerationTest {
         assertThat(compilation).succeeded().hadNoWarnings();
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$hold$$System")
-                .contains("c0.$load();\n                host.hold(c0);\n                c0.$store();");
+                .contains("c0.$load();\n            host.hold(c0);\n            c0.$store();");
     }
 
     /// Generates `example.Later` in the first round, as another processor would generate a type a component uses.

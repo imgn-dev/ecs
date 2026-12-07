@@ -26,10 +26,13 @@ import org.jspecify.annotations.Nullable;
 /// Generates `$C$$Impl`: the component's implementation over the columns of a table, which systems place on a row,
 /// and whose detached instances, on their own one-row columns, are the component's values; with the value copies
 /// between any instance of the component and a row, `$copyIn` and `$copyOut`, and `$copyTo`, the copy of the
-/// attached row into any instance, through which a store reads the row of a cursor.
+/// attached row into any instance, through which a store reads the row of a cursor. A data component also gets the
+/// comparisons change detection stamps by: `$snapshot`, `$storeChanged` and `$accessorsChanged` for systems, and
+/// `$copyInChanged` for stores.
 final class ImplGenerator {
 
     private static final String ROW = "$row";
+    private static final String CHANGED = "$changed";
 
     private final Types types;
 
@@ -53,6 +56,11 @@ final class ImplGenerator {
         for (var member : model.members()) {
             type.addField(member.column().fieldType(), column(member), Modifier.PRIVATE);
         }
+        for (var member : model.members()) {
+            if (member instanceof AccessorMember) {
+                type.addField(member.column().element(), snapshotName(member), Modifier.PRIVATE);
+            }
+        }
         // A tag has no column to place on a row, so its row is never read.
         var row = Method.newBuilder(ROW).addModifiers(Modifier.PUBLIC).addParameter(PrimitiveTypeName.INT, "row");
         if (!model.isTag()) {
@@ -68,11 +76,15 @@ final class ImplGenerator {
                 addAccessors(type, component, accessor);
             }
         }
-        type.addMethod(load(model))
-                .addMethod(store(model))
-                .addMethod(copyIn(model))
-                .addMethod(copyOut(model))
-                .addMethod(copyTo(model));
+        type.addMethod(load(model)).addMethod(store(model));
+        if (!model.isTag()) {
+            type.addMethod(snapshot(model)).addMethod(storeChanged(model)).addMethod(accessorsChanged(model));
+        }
+        type.addMethod(copyIn(model));
+        if (!model.isTag()) {
+            type.addMethod(copyInChanged(model));
+        }
+        type.addMethod(copyOut(model)).addMethod(copyTo(model));
         for (var member : model.members()) {
             if (member.column().view()) {
                 type.addMethod(view(member));
@@ -236,24 +248,8 @@ final class ImplGenerator {
         var body = CodeBlock.newBuilder();
         boolean throwing = false;
         for (var member : model.members()) {
-            var cell = cell(member);
-            if (member instanceof FieldMember field) {
-                var value = field.handle()
-                        ? get(field, receiver(field.declaring(), "value", model.element()), false)
-                        : CodeBlock.of("value.$L", field.name());
-                body.addStatement("$L = $L", cell, value);
-            } else if (member instanceof AccessorMember accessor && accessor.handles()) {
-                throwing = true;
-                body.addStatement(
-                        "$L = ($T) $L.invokeExact($L)",
-                        cell,
-                        TypeNames.wildcardForm(accessor.getter().getReturnType(), types),
-                        getter(member),
-                        receiver(
-                                MoreElements.enclosingType(accessor.getter()).orElseThrow(), "value", model.element()));
-            } else {
-                body.addStatement("$L = value.$L()", cell, member.name());
-            }
+            throwing |= throwing(member);
+            body.addStatement("$L = $L", cell(member), valueOf(model, member));
         }
         var copyIn = Method.newBuilder("$copyIn")
                 .addModifiers(Modifier.STATIC)
@@ -262,6 +258,142 @@ final class ImplGenerator {
                 .addParameter(PrimitiveTypeName.INT, "first")
                 .addParameter(PrimitiveTypeName.INT, "row");
         return withBody(copyIn, body.build(), throwing);
+    }
+
+    // $copyIn that compares each member's bits with its cell first, writes only the members that differ, and tells
+    // whether any did: a store's write to a table that tracks the component stamps only a change.
+    private Method copyInChanged(ComponentModel model) {
+        var body = CodeBlock.newBuilder().addStatement("var $L = false", CHANGED);
+        boolean throwing = false;
+        for (var member : model.members()) {
+            throwing |= throwing(member);
+            var cells = "$c" + member.index();
+            var value = "$v" + member.index();
+            body.addStatement(
+                            "var $L = table.$L($L)",
+                            cells,
+                            member.column().kind().accessor(),
+                            index(member))
+                    .addStatement("var $L = $L", value, valueOf(model, member))
+                    .beginControlFlow(
+                            "if ($L)", differs(member, CodeBlock.of("$L[row]", cells), CodeBlock.of("$L", value)))
+                    .addStatement("$L[row] = $L", cells, value)
+                    .addStatement("$L = true", CHANGED)
+                    .endControlFlow();
+        }
+        body.addStatement("return $L", CHANGED);
+        var copyIn = Method.newBuilder("$copyInChanged")
+                .addModifiers(Modifier.STATIC)
+                .returns(PrimitiveTypeName.BOOLEAN)
+                .addParameter(ClassName.of(model.element()), "value")
+                .addParameter(Names.TABLE, "table")
+                .addParameter(PrimitiveTypeName.INT, "first")
+                .addParameter(PrimitiveTypeName.INT, "row");
+        return withBody(copyIn, body.build(), throwing);
+    }
+
+    // A member's value read from a value of the component, `value`, as the value copies into a row read it.
+    private CodeBlock valueOf(ComponentModel model, Member member) {
+        if (member instanceof FieldMember field) {
+            return field.handle()
+                    ? get(field, receiver(field.declaring(), "value", model.element()), false)
+                    : CodeBlock.of("value.$L", field.name());
+        }
+        if (member instanceof AccessorMember accessor && accessor.handles()) {
+            return CodeBlock.of(
+                    "($T) $L.invokeExact($L)",
+                    TypeNames.wildcardForm(accessor.getter().getReturnType(), types),
+                    getter(member),
+                    receiver(MoreElements.enclosingType(accessor.getter()).orElseThrow(), "value", model.element()));
+        }
+        return CodeBlock.of("value.$L()", member.name());
+    }
+
+    // Whether reading a member from a value calls a MethodHandle, which declares Throwable.
+    private static boolean throwing(Member member) {
+        return member instanceof AccessorMember accessor && accessor.handles();
+    }
+
+    // Saves the cells of the accessor members at the current row, before a system call, for $storeChanged.
+    private static Method snapshot(ComponentModel model) {
+        var snapshot = Method.newBuilder("$snapshot").addModifiers(Modifier.PUBLIC);
+        for (var member : model.members()) {
+            if (member instanceof AccessorMember) {
+                snapshot.addStatement("$L = $L[$L]", snapshotName(member), column(member), ROW);
+            }
+        }
+        return snapshot.build();
+    }
+
+    // $store that tells whether any member's bits changed: a field member is compared with its cell, then stored if it
+    // differs; an accessor member, whose setter wrote its cell already, is compared with the snapshot.
+    private CodeBlock storeChangedBody(ComponentModel model) {
+        var body = CodeBlock.newBuilder().addStatement("var $L = false", CHANGED);
+        for (var member : model.members()) {
+            var cell = CodeBlock.of("$L[$L]", column(member), ROW);
+            if (member instanceof FieldMember field) {
+                var value = field.handle()
+                        ? get(field, receiver(field.declaring(), "this", null), true)
+                        : CodeBlock.of("$L", field.name());
+                var local = "$v" + field.index();
+                body.addStatement("$T $L = $L", field.column().element(), local, value)
+                        .beginControlFlow("if ($L)", differs(member, cell, CodeBlock.of("$L", local)))
+                        .addStatement("$L = $L", cell, local)
+                        .addStatement("$L = true", CHANGED)
+                        .endControlFlow();
+            } else {
+                body.beginControlFlow("if ($L)", differs(member, cell, CodeBlock.of("$L", snapshotName(member))))
+                        .addStatement("$L = true", CHANGED)
+                        .endControlFlow();
+            }
+        }
+        return body.addStatement("return $L", CHANGED).build();
+    }
+
+    private Method storeChanged(ComponentModel model) {
+        return Method.newBuilder("$storeChanged")
+                .addModifiers(Modifier.PUBLIC)
+                .returns(PrimitiveTypeName.BOOLEAN)
+                .addCode(storeChangedBody(model))
+                .build();
+    }
+
+    // Whether an accessor member's cell differs from the snapshot: the writes a system made through setters before it
+    // threw, which persist.
+    private static Method accessorsChanged(ComponentModel model) {
+        var conditions = model.members().stream()
+                .filter(AccessorMember.class::isInstance)
+                .map(member -> differs(
+                        member, CodeBlock.of("$L[$L]", column(member), ROW), CodeBlock.of("$L", snapshotName(member))))
+                .toList();
+        return Method.newBuilder("$accessorsChanged")
+                .addModifiers(Modifier.PUBLIC)
+                .returns(PrimitiveTypeName.BOOLEAN)
+                .addStatement(
+                        "return $L", conditions.isEmpty() ? CodeBlock.of("false") : CodeBlock.join(conditions, " || "))
+                .build();
+    }
+
+    // Whether two values of a member differ: floats and doubles by their raw bits, so that -0.0 and 0.0, and two NaN
+    // payloads, differ; other primitives by value; references and enums by identity.
+    private static CodeBlock differs(Member member, CodeBlock first, CodeBlock second) {
+        return switch (member.column().kind()) {
+            case FLOAT ->
+                CodeBlock.of(
+                        "$T.floatToRawIntBits($L) != $T.floatToRawIntBits($L)",
+                        Float.class,
+                        first,
+                        Float.class,
+                        second);
+            case DOUBLE ->
+                CodeBlock.of(
+                        "$T.doubleToRawLongBits($L) != $T.doubleToRawLongBits($L)",
+                        Double.class,
+                        first,
+                        Double.class,
+                        second);
+            default -> CodeBlock.of("$L != $L", first, second);
+        };
     }
 
     // The mirror of $copyIn: a row's cells written into a value through the component's own setters and fields.
@@ -436,6 +568,10 @@ final class ImplGenerator {
 
     private static String setter(Member member) {
         return "$set" + member.index();
+    }
+
+    private static String snapshotName(Member member) {
+        return "$s" + member.index();
     }
 
     private static String viewName(int index) {

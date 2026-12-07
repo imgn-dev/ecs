@@ -163,13 +163,14 @@ class OrderingGenerationTest {
     }
 
     @Test
-    void perEntityIntervalSystemWithoutDelta() {
+    void perEntityIntervalSystemWithoutDeltaBeginsAfterItsAccumulatorCheck() {
         var compilation = compileHost("@Update\n    @Interval(0.375f)\n    void move(Position position) {}");
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$move$$System")
                 .contains("""
                             accumulator -= 0.375f;
+                            int start = begin();
                             for (int t = 0, count = tableCount; t < count; t++) {
                     """)
                 .doesNotContain("float delta");

@@ -20,5 +20,13 @@ public abstract class GeneratedSystem {
         tables[tableCount++] = table;
     }
 
+    protected final int begin() {
+        return 0;
+    }
+
+    protected final int since() {
+        return 0;
+    }
+
     public abstract void run(float delta);
 }

@@ -12,6 +12,8 @@ public final class SystemInfo extends MemberInfo {
     private final String phase;
     private final float interval;
     private final List<OrderingConstraint> constraints;
+    private final List<String> changed;
+    private final List<String> added;
 
     public SystemInfo(String host, String method, int declarationIndex, String group, String... components) {
         this(host, method, declarationIndex, group, false, components);
@@ -29,6 +31,12 @@ public final class SystemInfo extends MemberInfo {
         this.phase = group;
         this.interval = 0;
         this.constraints = List.of();
+        this.changed = List.of();
+        this.added = List.of();
+    }
+
+    private SystemInfo(SystemInfo info, List<String> all, List<String> none, List<String> any) {
+        this(info, all, none, any, info.phase, info.interval, info.constraints, info.changed, info.added);
     }
 
     private SystemInfo(
@@ -38,7 +46,9 @@ public final class SystemInfo extends MemberInfo {
             List<String> any,
             String phase,
             float interval,
-            List<OrderingConstraint> constraints) {
+            List<OrderingConstraint> constraints,
+            List<String> changed,
+            List<String> added) {
         super(info.host(), info.method(), info.declarationIndex());
         this.group = info.group;
         this.flush = info.flush;
@@ -49,22 +59,28 @@ public final class SystemInfo extends MemberInfo {
         this.phase = phase;
         this.interval = interval;
         this.constraints = constraints;
+        this.changed = changed;
+        this.added = added;
     }
 
     public SystemInfo withAspect(String[] all, String[] none, String[] any) {
-        return new SystemInfo(this, List.of(all), List.of(none), List.of(any), phase, interval, constraints);
+        return new SystemInfo(this, List.of(all), List.of(none), List.of(any));
+    }
+
+    public SystemInfo withChanges(String[] changed, String[] added) {
+        return new SystemInfo(this, all, none, any, phase, interval, constraints, List.of(changed), List.of(added));
     }
 
     public SystemInfo withPhase(String phase) {
-        return new SystemInfo(this, all, none, any, phase, interval, constraints);
+        return new SystemInfo(this, all, none, any, phase, interval, constraints, changed, added);
     }
 
     public SystemInfo withInterval(float interval) {
-        return new SystemInfo(this, all, none, any, phase, interval, constraints);
+        return new SystemInfo(this, all, none, any, phase, interval, constraints, changed, added);
     }
 
     public SystemInfo withConstraints(OrderingConstraint... constraints) {
-        return new SystemInfo(this, all, none, any, phase, interval, List.of(constraints));
+        return new SystemInfo(this, all, none, any, phase, interval, List.of(constraints), changed, added);
     }
 
     public String group() {
@@ -101,5 +117,13 @@ public final class SystemInfo extends MemberInfo {
 
     public List<OrderingConstraint> constraints() {
         return constraints;
+    }
+
+    public List<String> changed() {
+        return changed;
+    }
+
+    public List<String> added() {
+        return added;
     }
 }

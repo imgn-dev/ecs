@@ -7,6 +7,8 @@ public final class Queries {
 
     public static void begin(Query query) {}
 
+    public static void begin(Query query, int since, int start) {}
+
     public static void reset(Query query) {}
 
     public static void end(Query query) {}

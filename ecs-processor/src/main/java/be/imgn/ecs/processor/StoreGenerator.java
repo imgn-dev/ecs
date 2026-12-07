@@ -15,7 +15,9 @@ import javax.lang.model.element.Modifier;
 /// and out by `$C$$Impl`'s value copies, and its adds and removes, recorded into `Commands` or immediate. Final, so
 /// that every call site of a user's `Store<C>` stays monomorphic. A tag's store checks presence only, and records
 /// or applies its adds without copying anything. A read through a cursor copies the cursor's row through a `$C$$Impl`
-/// view, attached again only when the cursor's columns differ from the last ones read.
+/// view, attached again only when the cursor's columns differ from the last ones read. A write to a table that tracks
+/// the component compares the value with the row and stamps a change: with the start of the system that owns the
+/// store, which it carries, or with the world's counter for a store without an owner.
 final class StoreGenerator {
 
     private StoreGenerator() {}
@@ -29,6 +31,7 @@ final class StoreGenerator {
                         .addAnnotation(Names.NULLABLE_TYPE)
                         .build());
         if (!model.isTag()) {
+            type.addField(PrimitiveTypeName.INT, "stamp", Modifier.PRIVATE);
             type.addField(Field.newBuilder(model.impl(), "cursorView", Modifier.PRIVATE, Modifier.FINAL)
                     .initializer("new $T()", model.impl())
                     .build());
@@ -38,6 +41,7 @@ final class StoreGenerator {
                 .addMethod(readCursor(model))
                 .addMethod(attachCursor(model))
                 .addMethod(write(model))
+                .addMethod(stamp(model))
                 .addMethod(method("has")
                         .returns(PrimitiveTypeName.BOOLEAN)
                         .addParameter(PrimitiveTypeName.LONG, "entity")
@@ -148,10 +152,30 @@ final class StoreGenerator {
                 .addStatement("checkOwnerRunning()")
                 .addStatement("checkAccess()")
                 .addCode(locate());
-        if (!model.isTag()) {
-            write.addStatement("$T.$$copyIn(from, table, column, (int) location)", model.impl());
+        if (model.isTag()) {
+            return write.build();
         }
-        return write.build();
+        return write.addStatement("int row = (int) location")
+                .addStatement("int[] changed = table.changedStamps(componentId())")
+                .beginControlFlow("if (changed == null)")
+                .addStatement("$T.$$copyIn(from, table, column, row)", model.impl())
+                .nextControlFlow("else if ($T.$$copyInChanged(from, table, column, row))", model.impl())
+                .addStatement("int stamp = owned() ? this.stamp : support().counter()")
+                .addStatement("changed[row] = stamp")
+                .addStatement("table.raiseLatestStamp(componentId(), stamp)")
+                .endControlFlow()
+                .build();
+    }
+
+    // The start of the system that owns the store, which its writes stamp; called by the system's run, right after it
+    // takes its start. A tag's store has no value to write, so nothing to stamp.
+    private static Method stamp(ComponentModel model) {
+        var stamp =
+                Method.newBuilder("stamp").addModifiers(Modifier.PUBLIC).addParameter(PrimitiveTypeName.INT, "start");
+        if (!model.isTag()) {
+            stamp.addStatement("this.stamp = start");
+        }
+        return stamp.build();
     }
 
     // One decode and check of the handle, then the component's columns in the entity's table, or IAE if it lacks C.

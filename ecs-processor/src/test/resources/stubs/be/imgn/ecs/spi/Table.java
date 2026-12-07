@@ -57,4 +57,18 @@ public final class Table {
     public Object[] references(int column) {
         return (Object[]) columns[column];
     }
+
+    public int[] changedStamps(int componentId) {
+        return new int[0];
+    }
+
+    public int[] addedStamps(int componentId) {
+        return new int[0];
+    }
+
+    public int latestStamp(int componentId) {
+        return 0;
+    }
+
+    public void raiseLatestStamp(int componentId, int stamp) {}
 }

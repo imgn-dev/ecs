@@ -41,6 +41,10 @@ public abstract class Store<C> {
         }
     }
 
+    protected final boolean owned() {
+        return owner != null;
+    }
+
     protected final void checkStructural() {
         if (support.ticking()) {
             throw new IllegalStateException("Structural call during a tick");

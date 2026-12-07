@@ -15,9 +15,9 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import org.jspecify.annotations.Nullable;
 
-/// Reads the aspect annotations of an element, `@With`, `@Without`, `@WithAny` and the reusable aspects (annotations
-/// meta-annotated `@AspectAnnotation`, from source or from a class file), reporting each problem of their contents on
-/// the annotation.
+/// Reads the aspect annotations of an element, `@With`, `@Without`, `@WithAny`, the change filters `@Changed` and
+/// `@Added`, and the reusable aspects (annotations meta-annotated `@AspectAnnotation`, from source or from a class
+/// file), reporting each problem of their contents on the annotation.
 final class AspectReader {
 
     private final ProcessingContext context;
@@ -26,8 +26,8 @@ final class AspectReader {
         this.context = context;
     }
 
-    /// Returns the aspect annotations written on an element, in the order they are written: `@With`, `@Without` and
-    /// `@WithAny` first, then the reusable aspects.
+    /// Returns the aspect annotations written on an element: `@With`, `@Without`, `@WithAny`, `@Changed` and `@Added`
+    /// first, then the reusable aspects.
     List<AnnotationMirror> annotations(Element element) {
         var annotations = new ArrayList<AnnotationMirror>();
         for (var kind : Kind.values()) {
@@ -69,7 +69,12 @@ final class AspectReader {
     /// their problems: an empty array, a reusable aspect naming no component, or a class that is not a component.
     @Nullable
     Sources read(Element element) {
-        var sources = new Sources(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
+        var sources = new Sources(
+                new LinkedHashMap<>(),
+                new LinkedHashMap<>(),
+                new LinkedHashMap<>(),
+                new LinkedHashMap<>(),
+                new LinkedHashMap<>());
         var valid = true;
         for (var kind : Kind.values()) {
             for (var reader : context.annotations(element, kind.annotation)) {
@@ -171,9 +176,16 @@ final class AspectReader {
     /// @param with the required components
     /// @param without the excluded components
     /// @param withAny the alternatives
-    record Sources(Map<String, TypeElement> with, Map<String, TypeElement> without, Map<String, TypeElement> withAny) {}
+    /// @param changed the components of `@Changed`, one of which changed for an entity to pass
+    /// @param added the components of `@Added`, one of which was added for an entity to pass
+    record Sources(
+            Map<String, TypeElement> with,
+            Map<String, TypeElement> without,
+            Map<String, TypeElement> withAny,
+            Map<String, TypeElement> changed,
+            Map<String, TypeElement> added) {}
 
-    // The three annotations with a Class<?>[] value, and the error for an empty one.
+    // The annotations with a Class<?>[] value, and the error for an empty one.
     private enum Kind {
         WITH(Names.WITH, "With", "An empty @With requires nothing: name at least one component, or remove it"),
         WITHOUT(
@@ -183,7 +195,12 @@ final class AspectReader {
         WITH_ANY(
                 Names.WITH_ANY,
                 "WithAny",
-                "An empty @WithAny offers no alternative: name at least one component, or remove it");
+                "An empty @WithAny offers no alternative: name at least one component, or remove it"),
+        CHANGED(
+                Names.CHANGED,
+                "Changed",
+                "An empty @Changed filters nothing: name at least one component, or remove it"),
+        ADDED(Names.ADDED, "Added", "An empty @Added filters nothing: name at least one component, or remove it");
 
         private final String annotation;
         private final String simpleName;
@@ -200,6 +217,8 @@ final class AspectReader {
                 case WITH -> sources.with();
                 case WITHOUT -> sources.without();
                 case WITH_ANY -> sources.withAny();
+                case CHANGED -> sources.changed();
+                case ADDED -> sources.added();
             };
         }
     }

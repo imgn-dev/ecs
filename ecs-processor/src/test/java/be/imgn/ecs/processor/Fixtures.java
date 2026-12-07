@@ -26,8 +26,10 @@ final class Fixtures {
 
     private static final List<String> STUBS = List.of(
             "be.imgn.ecs.After",
+            "be.imgn.ecs.Added",
             "be.imgn.ecs.AspectAnnotation",
             "be.imgn.ecs.Before",
+            "be.imgn.ecs.Changed",
             "be.imgn.ecs.Commands",
             "be.imgn.ecs.Component",
             "be.imgn.ecs.Cursor",
@@ -56,6 +58,7 @@ final class Fixtures {
             "be.imgn.ecs.spi.OrderingConstraint",
             "be.imgn.ecs.spi.PhaseDescriptor",
             "be.imgn.ecs.spi.Queries",
+            "be.imgn.ecs.spi.Stamps",
             "be.imgn.ecs.spi.StoreSupport",
             "be.imgn.ecs.spi.SystemContribution",
             "be.imgn.ecs.spi.SystemInfo",

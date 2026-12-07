@@ -92,6 +92,7 @@ class ComponentGenerationTest {
                     private int[] $c0;
                     private String[] $c1;
                     private float[] $c2;
+                    private float $s2;
                     private int $row;
 
                     static {
@@ -149,10 +150,59 @@ class ComponentGenerationTest {
                         }
                     }
 
+                    public void $snapshot() {
+                        $s2 = $c2[$row];
+                    }
+
+                    public boolean $storeChanged() {
+                        var $changed = false;
+                        int $v0 = (int) $h0.get((Body) this);
+                        if ($c0[$row] != $v0) {
+                            $c0[$row] = $v0;
+                            $changed = true;
+                        }
+                        String $v1 = name;
+                        if ($c1[$row] != $v1) {
+                            $c1[$row] = $v1;
+                            $changed = true;
+                        }
+                        if (Float.floatToRawIntBits($c2[$row]) != Float.floatToRawIntBits($s2)) {
+                            $changed = true;
+                        }
+                        return $changed;
+                    }
+
+                    public boolean $accessorsChanged() {
+                        return Float.floatToRawIntBits($c2[$row]) != Float.floatToRawIntBits($s2);
+                    }
+
                     static void $copyIn(Mob value, Table table, int first, int row) {
                         table.ints(first)[row] = (int) $h0.get((Body) value);
                         table.references(first + 1)[row] = value.name;
                         table.floats(first + 2)[row] = value.x();
+                    }
+
+                    static boolean $copyInChanged(Mob value, Table table, int first, int row) {
+                        var $changed = false;
+                        var $c0 = table.ints(first);
+                        var $v0 = (int) $h0.get((Body) value);
+                        if ($c0[row] != $v0) {
+                            $c0[row] = $v0;
+                            $changed = true;
+                        }
+                        var $c1 = table.references(first + 1);
+                        var $v1 = value.name;
+                        if ($c1[row] != $v1) {
+                            $c1[row] = $v1;
+                            $changed = true;
+                        }
+                        var $c2 = table.floats(first + 2);
+                        var $v2 = value.x();
+                        if (Float.floatToRawIntBits($c2[row]) != Float.floatToRawIntBits($v2)) {
+                            $c2[row] = $v2;
+                            $changed = true;
+                        }
+                        return $changed;
                     }
 
                     static void $copyOut(Table table, int first, int row, Mob into) {
@@ -286,7 +336,48 @@ class ComponentGenerationTest {
                             }
                     """)
                 .contains("table.booleans(first)[row] = value.a;")
-                .contains("table.references(first + 10)[row] = value.thing;");
+                .contains("table.references(first + 10)[row] = value.thing;")
+                // The change comparisons: each field with its cell, stored only when it differs, floating-point kinds
+                // by their raw bits, references and enums by identity; no snapshot without accessor members.
+                .contains("""
+                            double $v3 = d;
+                            if (Double.doubleToRawLongBits($c3[$row]) != Double.doubleToRawLongBits($v3)) {
+                                $c3[$row] = $v3;
+                                $changed = true;
+                            }
+                            float $v4 = f;
+                            if (Float.floatToRawIntBits($c4[$row]) != Float.floatToRawIntBits($v4)) {
+                                $c4[$row] = $v4;
+                                $changed = true;
+                            }
+                            int $v5 = i;
+                            if ($c5[$row] != $v5) {
+                    """)
+                .contains("""
+                            Layer $v7 = layer;
+                            if ($c7[$row] != $v7) {
+                                $c7[$row] = $v7;
+                                $changed = true;
+                            }
+                    """)
+                .contains("""
+                        public void $snapshot() {
+                        }
+                    """)
+                .contains("""
+                        public boolean $accessorsChanged() {
+                            return false;
+                        }
+                    """)
+                .contains("""
+                            var $c10 = table.references(first + 10);
+                            var $v10 = value.thing;
+                            if ($c10[row] != $v10) {
+                                $c10[row] = $v10;
+                                $changed = true;
+                            }
+                    """)
+                .contains("if (Double.doubleToRawLongBits($c3[row]) != Double.doubleToRawLongBits($v3)) {");
         assertThat(compilation).generatedSourceFile("example.$Kinds$$Component").contains("""
                             case 7 -> new Layer[capacity];
                             case 9 -> new String[capacity];
@@ -362,8 +453,19 @@ class ComponentGenerationTest {
                 .contains("table.references(first + 9)[row] = value.text();")
                 .doesNotContain("VarHandle")
                 .doesNotContain("MethodHandle");
-        // An accessor setter stores without comparing, whatever its type.
-        assertThat(impl).doesNotContain("if (");
+        // An accessor setter stores without comparing, whatever its type: only the change comparisons compare, with the
+        // snapshot, floating-point kinds by their raw bits.
+        assertThat(impl)
+                .contains("""
+                        @Override
+                        public void f(float f) {
+                            $c4[$row] = f;
+                        }
+                    """)
+                .contains("if ($c0[$row] != $s0) {")
+                .contains("if (Double.doubleToRawLongBits($c3[$row]) != Double.doubleToRawLongBits($s3)) {")
+                .contains("if (Float.floatToRawIntBits($c4[$row]) != Float.floatToRawIntBits($s4)) {")
+                .contains("if ($c9[$row] != $s9) {");
     }
 
     @Test

@@ -113,8 +113,11 @@ final class ContributionGenerator {
         // A store's component id is looked up per store, so that a missing descriptor names the system.
         var ids = new LinkedHashMap<String, String>();
         for (var system : systems) {
-            for (var parameter : system.components()) {
-                var binaryName = binaryName(elements, parameter.component());
+            var named = new ArrayList<TypeElement>();
+            system.components().forEach(parameter -> named.add(parameter.component()));
+            named.addAll(system.filterOnly());
+            for (var component : named) {
+                var binaryName = binaryName(elements, component);
                 if (!ids.containsKey(binaryName)) {
                     var id = "id" + ids.size();
                     ids.put(binaryName, id);
@@ -172,8 +175,9 @@ final class ContributionGenerator {
         return system.buffered() || !system.queries().isEmpty();
     }
 
-    // The constructor, then a copy for each of the aspect, the phase, the interval and the constraints that differ
-    // from the defaults: the component parameters, the group's main phase, no interval and no constraint. A
+    // The constructor, then a copy for each of the aspect, the change filters, the phase, the interval and the
+    // constraints that differ from the defaults: the component parameters, no filter, the group's main phase, no
+    // interval and no constraint. A
     // standalone system has a null group and no flush flag, phase or constraint.
     private static CodeBlock info(Elements elements, TypeElement host, SystemModel system, int index) {
         var info = new ArrayList<CodeBlock>();
@@ -200,6 +204,13 @@ final class ContributionGenerator {
                     names(elements, aspect.all()),
                     names(elements, aspect.none()),
                     names(elements, aspect.any()));
+        }
+        if (system.aspect().filtered()) {
+            created = CodeBlock.of(
+                    "$L.withChanges($L, $L)",
+                    created,
+                    names(elements, system.aspect().changed()),
+                    names(elements, system.aspect().added()));
         }
         if (phase != null && !phase.equals(group)) {
             created = CodeBlock.of("$L.withPhase($S)", created, binaryName(elements, phase));
@@ -247,6 +258,9 @@ final class ContributionGenerator {
         for (var parameter : system.components()) {
             arguments.add(CodeBlock.of("$L", ids.get(binaryName(elements, parameter.component()))));
         }
+        for (var component : system.filterOnly()) {
+            arguments.add(CodeBlock.of("$L", ids.get(binaryName(elements, component))));
+        }
         if (system.takesCommands()) {
             arguments.add(CodeBlock.of("commands$L", index));
         }
@@ -261,12 +275,13 @@ final class ContributionGenerator {
         }
         for (var parameter : system.queries()) {
             var aspect = parameter.aspect();
-            arguments.add(CodeBlock.of(
-                    "context.query(info$L, $L, $L, $L)",
-                    index,
-                    names(elements, aspect.all()),
-                    names(elements, aspect.none()),
-                    names(elements, aspect.any())));
+            var arrays = new ArrayList<CodeBlock>(List.of(
+                    names(elements, aspect.all()), names(elements, aspect.none()), names(elements, aspect.any())));
+            if (aspect.filtered()) {
+                arrays.add(names(elements, aspect.changed()));
+                arrays.add(names(elements, aspect.added()));
+            }
+            arguments.add(CodeBlock.of("context.query(info$L, $L)", index, CodeBlock.join(arrays, ", ")));
         }
         for (var parameter : system.values()) {
             arguments.add(CodeBlock.of("$L", slots.get(parameter.value().binaryName(elements))));

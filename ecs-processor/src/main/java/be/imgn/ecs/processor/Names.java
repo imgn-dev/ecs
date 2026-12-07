@@ -19,6 +19,8 @@ final class Names {
     static final String WITH = "be.imgn.ecs.With";
     static final String WITHOUT = "be.imgn.ecs.Without";
     static final String WITH_ANY = "be.imgn.ecs.WithAny";
+    static final String CHANGED = "be.imgn.ecs.Changed";
+    static final String ADDED = "be.imgn.ecs.Added";
     static final String ASPECT_ANNOTATION = "be.imgn.ecs.AspectAnnotation";
     static final String PHASE_ANNOTATION = "be.imgn.ecs.PhaseAnnotation";
     static final String INTERVAL = "be.imgn.ecs.Interval";
@@ -41,6 +43,7 @@ final class Names {
     static final ClassName COLUMNS = ClassName.of("be.imgn.ecs.spi", "Columns");
     static final ClassName CURSORS = ClassName.of("be.imgn.ecs.spi", "Cursors");
     static final ClassName QUERIES = ClassName.of("be.imgn.ecs.spi", "Queries");
+    static final ClassName STAMPS = ClassName.of("be.imgn.ecs.spi", "Stamps");
     static final ClassName COLUMN_KIND = ClassName.of("be.imgn.ecs.spi", "ColumnKind");
     static final ClassName COMPONENT_DESCRIPTOR = ClassName.of("be.imgn.ecs.spi", "ComponentDescriptor");
     static final ClassName ENGINE_CONTEXT = ClassName.of("be.imgn.ecs.spi", "EngineContext");

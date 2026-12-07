@@ -28,4 +28,8 @@ public abstract class StoreSupport {
     public abstract void remove(long entity, int componentId);
 
     public abstract boolean ticking();
+
+    public final int counter() {
+        return 0;
+    }
 }

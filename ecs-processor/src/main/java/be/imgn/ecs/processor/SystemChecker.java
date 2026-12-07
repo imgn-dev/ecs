@@ -442,9 +442,17 @@ final class SystemChecker {
                         .error(simpleName + " is required by the aspect, so "
                                 + parameter.parameter().getSimpleName() + " is never null: remove @Nullable");
                 valid = false;
+            } else if (parameter.nullable() && filters(sources).containsKey(name)) {
+                diagnostics
+                        .on(parameter.parameter())
+                        .error(simpleName + " is listed in @Changed or @Added, which imply @With, so "
+                                + parameter.parameter().getSimpleName() + " is never null: remove @Nullable");
+                valid = false;
             }
         }
         sources.with().forEach(all::putIfAbsent);
+        filters(sources).forEach(all::putIfAbsent);
+        valid &= checkChangedTags(method, sources);
         var name = "the system " + method.getSimpleName();
         valid &= checkPossible(method, name, all, sources, taken);
         var aspect = aspect(all, sources);
@@ -519,14 +527,47 @@ final class SystemChecker {
         return new AspectModel(
                 List.copyOf(all.values()),
                 List.copyOf(sources.without().values()),
-                List.copyOf(sources.withAny().values()));
+                List.copyOf(sources.withAny().values()),
+                List.copyOf(sources.changed().values()),
+                List.copyOf(sources.added().values()));
+    }
+
+    // The components of the change filters, @Changed then @Added, which each imply @With.
+    private static Map<String, TypeElement> filters(AspectReader.Sources sources) {
+        var filters = new LinkedHashMap<>(sources.changed());
+        sources.added().forEach(filters::putIfAbsent);
+        return filters;
+    }
+
+    // A tag has no value that can change: @Changed naming one is reported on the annotation. Returns whether there is
+    // none. A tag of this compilation not processed yet is not known here: its host waits for it.
+    private boolean checkChangedTags(Element element, AspectReader.Sources sources) {
+        var valid = true;
+        for (var component : sources.changed().values()) {
+            if (!tags.test(component)) {
+                continue;
+            }
+            var name = component.getSimpleName();
+            var reader = context.annotation(element, Names.CHANGED).orElseThrow();
+            diagnostics
+                    .on(element)
+                    .annotation(reader.mirror())
+                    .attribute("value")
+                    .error("@Changed names " + name + ", a tag, which has no value that can change: use @Added(" + name
+                            + ".class) to see it added");
+            valid = false;
+        }
+        return valid;
     }
 
     // The aspect of a Query parameter, or null after reporting one that can never match or that requires nothing.
     private @Nullable AspectModel queryAspect(VariableElement parameter, AspectReader.Sources sources) {
         var name = "the Query " + parameter.getSimpleName();
-        var valid = checkPossible(parameter, name, sources.with(), sources, Set.of());
-        var aspect = aspect(sources.with(), sources);
+        var all = new LinkedHashMap<>(sources.with());
+        filters(sources).forEach(all::putIfAbsent);
+        var valid = checkPossible(parameter, name, all, sources, Set.of());
+        valid &= checkChangedTags(parameter, sources);
+        var aspect = aspect(all, sources);
         if (!aspect.hasRequirement()) {
             diagnostics
                     .on(parameter)

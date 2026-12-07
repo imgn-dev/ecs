@@ -1,19 +1,5 @@
 # Milestone 4: System kinds, ordering and phases
 
-## Affected by component-shapes
-
-[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
-revised before its own plan. Line numbers refer to this file.
-
-- Lines 196, 229: `public final class Targeting`/`Follower`: a final component is now a compile error; the class
-  must be non-final (or an accessor interface).
-- Lines 377, 384–395: ratios to `flyweightBaseline` and the flyweight-structured baselines become one baseline
-  per component shape (accessors, fields), each library shape gated against its own.
-- Lines 381–382: `NoEntitySystemBenchmark`'s "flyweight baseline" involves no component; only its naming follows
-  the per-shape harness.
-- Line 398: `gc.alloc.rate.norm` < 0.01 B/op (JMH `-prof gc`) is replaced by exact per-thread allocation counts
-  over N ticks, as the exact test at 399–401 already measures.
-
 ## Scope
 
 - **No-entity systems**: a system with no non-optional component parameter and no component-requiring annotation runs
@@ -141,8 +127,12 @@ public interface Engine {
 public abstract class PhaseDescriptor {
     protected PhaseDescriptor(String phase, String group, List<String> before, List<String> after) { ... }
 }
-public final class SystemInfo {   // Milestone 1's immutable class, with Milestone 2's flush flag and Milestone 3's
-                                  // aspects; its constructor takes these too, from constants of the generated class:
+public final class SystemInfo {   // Milestone 1's immutable class, Milestone 2's flush flag, Milestone 3's withAspect;
+                                  // each with... method returns a copy, so no constructor outgrows Checkstyle's
+                                  // 7-parameter limit; the contribution chains them after the constructor:
+    public SystemInfo withPhase(String phase);              // default: the group
+    public SystemInfo withInterval(float interval);         // default: 0, no interval
+    public SystemInfo withConstraints(OrderingConstraint... constraints);   // default: none
     public String phase();
     public float interval();
     public List<OrderingConstraint> constraints();
@@ -150,8 +140,10 @@ public final class SystemInfo {   // Milestone 1's immutable class, with Milesto
 public record OrderingConstraint(boolean before, String host, String method) { ... }   // binary names
 ```
 
-`phase` equals `group` for the main phase; `interval` is `0` for a system without `@Interval`. Both are setup
-metadata built from constants of the generated class, read once at engine build, never on the hot path.
+`phase` equals `group` for the main phase; `interval` is `0` for a system without `@Interval`. An
+`OrderingConstraint`'s `method` is `""` for a host-level constraint. All are setup metadata, written inline by the
+generated contribution as Milestone 3's aspect is, read once at engine build, never on the hot path; the interval's
+amount is also a constant of the generated system class, which runs the accumulator.
 
 Generated artifacts:
 
@@ -193,7 +185,7 @@ Ordering, all three forms, with the vision's `Combat` (`aim` runs before Movemen
 after them):
 
 ```java
-@Component public final class Targeting { public float range; public float cooldown; }
+@Component public class Targeting { public float range; public float cooldown; }
 
 public final class Combat {
     @Update
@@ -226,7 +218,7 @@ A user phase of the shipped group, and the lifecycle in the loop:
 @Target(ElementType.METHOD)
 public @interface LateUpdate {}
 
-@Component public final class Follower { public float x, y; public float lag; }   // eased towards Position
+@Component public class Follower { public float x, y; public float lag; }   // eased towards Position
 
 public final class Followers {
     @LateUpdate
@@ -378,28 +370,35 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `library` / `flyweightBaseline`;
-`library` / `idiomaticBaseline` reported:
+Harness rules and method names of Milestone 1 (vision §8.5): a single-shape benchmark has `accessor` /
+`accessorBaseline` and `field` / `fieldBaseline`, its threshold applies to each shape, and `accessor` / `field` is
+reported; a mixed-shape one has `library` / `shapeBaseline`; both report the ratios to `idiomaticBaseline`. A
+benchmark whose systems touch no component has no shape: it uses the accessor names alone, as Milestone 3's
+`QueryLookupBenchmark` does.
 
-- `NoEntitySystemBenchmark`: a group of 64 no-entity systems, each incrementing a host counter, one tick per op.
-  Flyweight baseline: an array of 64 hand-written final subclasses of an abstract class called in order. Idiomatic
-  baseline: one hand-written method calling the 64 host methods directly. Gate: ≥ 0.90 of the flyweight baseline; the
-  per-system dispatch cost (ns) is reported.
-- `IntervalSystemBenchmark`: a per-entity interval system (`Position`, `@Read Velocity`) over 10k, 100k and 1M
-  entities, ticks of half the interval so it fires every second tick. Baseline: the same accumulator around the
-  hand-written flyweight loop (idiomatic: around the direct-index loop). Gate: ≥ 0.95 at each size.
-- `PhasedGroupBenchmark`: `@PreUpdate`, `@Update` and `@PostUpdate` with 8 per-entity systems each over 100k entities
-  (two to four small components per system), 4 no-entity systems, 16 ordering constraints and one `@Flush` with an
-  empty buffer. Baselines: the same loops hand-written in the same order, flyweight-structured and direct-index. Gate:
-  ≥ 0.95.
-- `IterationBenchmark` (Milestone 1) gains a `@Param phased` (`false`, `true`): `true` places `move` in `@Update`
-  beside one `@PreUpdate` and one `@PostUpdate` system and two constraints, ticking the whole group; for `true`, both
-  baselines run the same three loops in the same order.
-  Milestone 1's thresholds (≥ 0.90 / 0.95 / 0.95 at 10k / 100k / 1M) hold for both values.
-- `OrderBenchmark` (setup, single-shot): computing the defined order of synthetic graphs of 1,000 and 10,000 systems
-  with 6 phases and two constraints per system. Gate: under 10 ms for 10,000 systems after warm-up; not on the hot
-  path, so allocation is reported only.
-- `gc.alloc.rate.norm` < 0.01 B/op for every tick benchmark in steady state.
-- The exact zero-allocation test in `ecs-tests` is extended: over N ticks of a group with three phases, no-entity and
-  interval systems (firing and not), ordering constraints and a `@Flush` barrier, the loop thread allocates zero
-  bytes.
+- **`NoEntitySystemBenchmark`** (no shape): a group of 64 no-entity systems, each incrementing a host counter, one tick
+  per op. `accessorBaseline`: an array of 64 hand-written final subclasses of an abstract class called in order.
+  `idiomaticBaseline`: one hand-written method calling the 64 host methods directly. Threshold ≥ 0.90; the per-system
+  dispatch cost (ns) is reported.
+- **`IntervalSystemBenchmark`** (single-shape, both shapes: `Position` and `Velocity` of one shape): a per-entity
+  interval system (`Position`, `@Read Velocity`) over 10k, 100k and 1M entities, ticks of half the interval so it
+  fires every second tick. `accessorBaseline` and `fieldBaseline`: the same accumulator around the hand-written loop
+  of that shape; `idiomaticBaseline`: around the direct-index loop. Threshold ≥ 0.95 at each size.
+- **`PhasedGroupBenchmark`** (mixed-shape: the systems' components alternate between the two shapes): `@PreUpdate`,
+  `@Update` and `@PostUpdate` with 8 per-entity systems each over 100k entities (two to four small components per
+  system), 4 no-entity systems, 16 ordering constraints and one `@Flush` with an empty buffer. `shapeBaseline`: the
+  same loops hand-written in the same order, each over its components' shape; `idiomaticBaseline`: direct-index.
+  Threshold ≥ 0.95.
+- **`IterationBenchmark`** (Milestone 1) gains a `@Param phased` (`false`, `true`): `true` places `move` in `@Update`
+  beside one `@PreUpdate` and one `@PostUpdate` system and two constraints, ticking the whole group; for `true`, every
+  baseline runs the same three loops in the same order. Milestone 1's thresholds (≥ 0.90 / 0.95 / 0.95 at 10k / 100k
+  / 1M) hold for both values and both shapes.
+- **`OrderBenchmark`** (setup, single-shot): computing the defined order of synthetic graphs of 1,000 and 10,000
+  systems with 6 phases and two constraints per system. Threshold: under 10 ms for 10,000 systems after warm-up; not
+  on the hot path, so allocation is reported only.
+
+Every tick benchmark's workload allocates exactly 0 bytes over N ticks after warm-up, counted per thread as Milestone
+1's harness does ([benchmark-criteria](../decisions/benchmark-criteria.md)); JMH's `-prof gc` is not a criterion. The
+exact zero-allocation test in `ecs-tests` is extended: over N ticks of a group with three phases, no-entity and
+interval systems (firing and not), ordering constraints and a `@Flush` barrier, the loop thread allocates exactly 0
+bytes.

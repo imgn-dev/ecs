@@ -168,7 +168,7 @@ final class Ordering {
                     "The phases of @" + simpleName(start.group()) + " form a cycle: "
                             + cycle.stream()
                                     .map(phase -> "@" + simpleName(phase))
-                                    .collect(Collectors.joining(" → "))));
+                                    .collect(Collectors.joining(" -> "))));
         }
         return cycles;
     }
@@ -237,7 +237,7 @@ final class Ordering {
                     start.method(),
                     "The systems of @" + simpleName(start.group()) + " form an ordering cycle: "
                             + describe(cycle, graph)
-                            + ": remove or change one of the @Before or @After that close it"));
+                            + hint(cycle, graph)));
         }
         return cycles;
     }
@@ -271,7 +271,7 @@ final class Ordering {
                 var value = previous instanceof SystemNode from && node instanceof SystemNode to
                         ? graph.provided(from, to)
                         : null;
-                text.append(value == null ? " → " : " -(provides @" + simpleName(value) + ")-> ");
+                text.append(value == null ? " -> " : " -(provides @" + simpleName(value) + ")-> ");
             }
             previous = node;
             switch (node) {
@@ -293,6 +293,29 @@ final class Ordering {
             index++;
         }
         return text.toString();
+    }
+
+    // What closes a cycle, from its edges between systems (the cycle repeats its start last): a provider edge is fixed
+    // by moving a consumer or a provider to another phase, any other by changing a @Before or @After.
+    private static String hint(List<Node> cycle, SystemGraph graph) {
+        var provided = false;
+        var constrained = false;
+        for (int index = 0; index + 1 < cycle.size(); index++) {
+            if (cycle.get(index) instanceof SystemNode from && cycle.get(index + 1) instanceof SystemNode to) {
+                if (graph.provided(from, to) == null) {
+                    constrained = true;
+                } else {
+                    provided = true;
+                }
+            }
+        }
+        if (!provided) {
+            return ": remove or change one of the @Before or @After that close it";
+        }
+        return constrained
+                ? ": remove or change one of the @Before or @After that close it, or move a consumer to a phase that"
+                        + " runs after its provider's"
+                : ": move the consumer to a phase that runs after its provider's, or the provider to an earlier one";
     }
 
     // The simple name of a binary name, nested classes included: a.B$C is B.C.

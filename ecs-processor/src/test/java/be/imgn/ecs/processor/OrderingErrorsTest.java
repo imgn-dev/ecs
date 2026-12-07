@@ -261,7 +261,7 @@ class OrderingErrorsTest {
     @Test
     void cycleOfTwoSystems() {
         assertHostError(
-                "The systems of @Update form an ordering cycle: example.Mistakes.a → example.Mistakes.b →"
+                "The systems of @Update form an ordering cycle: example.Mistakes.a -> example.Mistakes.b ->"
                         + " example.Mistakes.a: remove or change one of the @Before or @After that close it",
                 "void a",
                 "@Update\n    @Before(method = \"b\")\n    void a() {}\n\n    @Update\n    @Before(method = \"a\")\n"
@@ -284,8 +284,8 @@ class OrderingErrorsTest {
         var text = HOST.formatted("@Update\n    @Before(Loop.class)\n    void a() {}");
         var compilation = compile(PhaseFixtures.with(source("example.Loop", loop), source("example.Mistakes", text)));
         assertThat(compilation)
-                .hadErrorContaining("The systems of @Update form an ordering cycle: example.Loop.z → example.Mistakes.a"
-                        + " → example.Loop.z")
+                .hadErrorContaining("The systems of @Update form an ordering cycle: example.Loop.z ->"
+                        + " example.Mistakes.a -> example.Loop.z")
                 .onLine(lineOf(loop, "void z"));
         assertThat(compilation).hadErrorCount(1);
     }
@@ -293,8 +293,8 @@ class OrderingErrorsTest {
     @Test
     void constraintContradictingThePhaseOrder() {
         assertHostError(
-                "The systems of @Update form an ordering cycle: example.Mistakes.late → example.Mistakes.early → the"
-                        + " end of @PreUpdate → @Update → the start of @PostUpdate → example.Mistakes.late",
+                "The systems of @Update form an ordering cycle: example.Mistakes.late -> example.Mistakes.early -> the"
+                        + " end of @PreUpdate -> @Update -> the start of @PostUpdate -> example.Mistakes.late",
                 "void late",
                 "@PostUpdate\n    @Before(method = \"early\")\n    void late() {}\n\n"
                         + "    @PreUpdate\n    void early() {}");

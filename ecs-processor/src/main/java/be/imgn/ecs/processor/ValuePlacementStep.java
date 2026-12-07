@@ -39,12 +39,11 @@ record ValuePlacementStep(ProcessingContext context) implements Step {
                     element.getSimpleName() + " is a parameter of "
                             + (method.getKind() == ElementKind.METHOD
                                     ? method.getSimpleName() + ", which is not a system"
-                                    : "a constructor");
+                                    : constructor(method));
+                case CONSTRUCTOR -> constructor(element) + " is not a system";
                 case METHOD ->
                     element.getSimpleName() + " has no group, phase or @Standalone annotation, so it is not a system";
-                default ->
-                    element.getSimpleName() + " is a "
-                            + element.getKind().name().toLowerCase(Locale.ROOT);
+                default -> element.getSimpleName() + " is " + article(element.getKind());
             };
             for (var reader : context.annotationsAnnotatedWith(element, Names.VALUE_ANNOTATION)) {
                 context.diagnostics()
@@ -60,5 +59,17 @@ record ValuePlacementStep(ProcessingContext context) implements Step {
             }
         }
         return Set.of();
+    }
+
+    // A constructor, named after its class: javac names it <init>.
+    private static String constructor(Element constructor) {
+        var type = constructor.getEnclosingElement();
+        return "the constructor of " + (type == null ? "its class" : type.getSimpleName());
+    }
+
+    // An element kind as a noun with its article: a field, an enum constant, an annotation type.
+    private static String article(ElementKind kind) {
+        var noun = kind.name().toLowerCase(Locale.ROOT).replace('_', ' ');
+        return ("aeiou".indexOf(noun.charAt(0)) >= 0 ? "an " : "a ") + noun;
     }
 }

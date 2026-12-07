@@ -305,9 +305,9 @@ class ZeroAllocationTest {
         }
     }
 
-    /// Entities over four tables, `move`'s and `forget`'s, and the churn between ticks: each run destroys 100
-    /// entities and creates 100 in their place (recycling their indices), then moves one entity out of a table and
-    /// back, all on transitions the warm-up already took.
+    /// Provided values of every shape: primitive and reference values, a provider in an earlier phase and one in
+    /// another group, standalone and grouped providers ticked on their own, and an interval provider, read by
+    /// consumers over the sprite entities.
     @Test
     void providedValuesAllocateNothing() {
         try (var injector = Injector.create()) {
@@ -363,6 +363,9 @@ class ZeroAllocationTest {
         }
     }
 
+    /// Entities over four tables, `move`'s and `forget`'s, and the churn between ticks: each run destroys 100
+    /// entities and creates 100 in their place (recycling their indices), then moves one entity out of a table and
+    /// back, all on transitions the warm-up already took.
     private static final class Churn {
 
         // Slot i holds an entity of kind i % 4: {Position, Velocity}, {Position, Velocity, Target}, {Target} and

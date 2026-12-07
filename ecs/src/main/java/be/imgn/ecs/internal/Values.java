@@ -85,7 +85,9 @@ public final class Values {
                         "Value " + entry.getKey() + " is consumed by " + String.join(", ", names)
                                 + " but has no provider: its provider's module is absent, or its host is excluded");
             }
-            checkNullness(provider, entry.getValue());
+        }
+        for (var entry : consumers.entrySet()) {
+            checkNullness(requireNonNull(providers.get(entry.getKey())), entry.getValue());
         }
     }
 

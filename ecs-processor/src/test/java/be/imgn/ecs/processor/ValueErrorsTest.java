@@ -171,6 +171,15 @@ class ValueErrorsTest {
         assertValueError("its @Target excludes methods", "@Target", "float.class", "@Target(ElementType.PARAMETER)");
     }
 
+    @Test
+    void targetWithoutMethodsAndParameters() {
+        assertValueError(
+                "its @Target excludes methods and parameters: add ElementType.METHOD and ElementType.PARAMETER",
+                "@Target",
+                "float.class",
+                "@Target(ElementType.FIELD)");
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
@@ -370,7 +379,7 @@ class ValueErrorsTest {
     void consumerOfAConstructor() {
         assertHostError(
                 "@RenderAlpha goes on the system that provides its value and on the system parameters that consume"
-                        + " it, and alpha is a parameter of a constructor",
+                        + " it, and alpha is a parameter of the constructor of Mistakes",
                 "float alpha",
                 "@Inject\npublic Mistakes(@RenderAlpha float alpha) {}\n@Update void a() {}");
     }
@@ -438,6 +447,53 @@ class ValueErrorsTest {
     }
 
     @Test
+    void valueAnnotationOnAnAnnotationTypeAndAnEnum() {
+        var text = """
+                package example;
+
+                import be.imgn.ecs.ValueAnnotation;
+
+                public final class Holder {
+                    @ValueAnnotation(float.class)
+                    public @interface Anywhere {}
+
+                    @Anywhere
+                    public @interface Marked {}
+
+                    @Anywhere
+                    public enum Shade { DARK }
+                }
+                """;
+        var compilation = compile(ValueFixtures.with(source("example.Holder", text)));
+
+        assertThat(compilation).failed();
+        assertThat(compilation).hadErrorContaining("and Marked is an annotation type: remove it");
+        assertThat(compilation).hadErrorContaining("and Shade is an enum: remove it");
+    }
+
+    @Test
+    void valueAnnotationOnAConstructor() {
+        var text = """
+                package example;
+
+                import be.imgn.ecs.ValueAnnotation;
+
+                public final class Holder {
+                    @ValueAnnotation(float.class)
+                    public @interface Anywhere {}
+
+                    @Anywhere
+                    public Holder() {}
+                }
+                """;
+        assertOneError(
+                "and the constructor of Holder is not a system: remove it",
+                text,
+                "@Anywhere",
+                ValueFixtures.with(source("example.Holder", text)));
+    }
+
+    @Test
     void valueAnnotationFromAClassFileWithoutDescriptor(@TempDir Path directory) {
         var annotation = ValueFixtures.value("Elapsed", "float.class");
         var compiled = compileWithoutProcessor(annotation);
@@ -459,8 +515,9 @@ class ValueErrorsTest {
                 + "@PreUpdate void consume(@RenderAlpha float alpha) {}";
         assertHostError(
                 "The systems of @Update form an ordering cycle: example.Mistakes.provide -(provides @RenderAlpha)->"
-                        + " example.Mistakes.consume → the end of @PreUpdate → the start of @Update →"
-                        + " example.Mistakes.provide",
+                        + " example.Mistakes.consume -> the end of @PreUpdate -> the start of @Update ->"
+                        + " example.Mistakes.provide: move the consumer to a phase that runs after its provider's, or"
+                        + " the provider to an earlier one",
                 "float provide",
                 members);
     }

@@ -239,9 +239,11 @@ final class SystemGenerator {
                         .addStatement(
                                 "throw new $T($S)",
                                 IllegalStateException.class,
-                                "Value " + parameter.value().annotation().getQualifiedName() + " has not been provided,"
-                                        + " or its provider returned null: annotate the parameter @Nullable, or tick"
-                                        + " the provider first")
+                                "Value "
+                                        + ClassName.of(parameter.value().annotation())
+                                                .reflectionName()
+                                        + " has not been provided, or its provider returned null: annotate the"
+                                        + " parameter @Nullable, or tick the provider first")
                         .endControlFlow();
             }
         }

@@ -92,7 +92,9 @@ record ValueStep(ProcessingContext context, ValueRegistry values) implements Ste
                 .annotation(Target.class.getCanonicalName())
                 .error("@" + annotation.getSimpleName() + " goes on the system that provides its value and on the"
                         + " parameters that consume it, and its @Target excludes "
-                        + (types.contains(ElementType.METHOD) ? "parameters" : "methods")
+                        + (types.contains(ElementType.METHOD)
+                                ? "parameters"
+                                : types.contains(ElementType.PARAMETER) ? "methods" : "methods and parameters")
                         + ": add ElementType.METHOD and ElementType.PARAMETER");
         return false;
     }

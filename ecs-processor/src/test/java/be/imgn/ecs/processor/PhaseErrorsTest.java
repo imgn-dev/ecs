@@ -110,7 +110,7 @@ class PhaseErrorsTest {
     void cycleOfTwoPhases() {
         var text = phaseText("A", "group = Update.class, before = B.class");
         assertOneError(
-                "The phases of @Update form a cycle: @A → @B → @A: remove or change one of their before or after"
+                "The phases of @Update form a cycle: @A -> @B -> @A: remove or change one of their before or after"
                         + " entries",
                 text,
                 "@PhaseAnnotation",
@@ -122,7 +122,7 @@ class PhaseErrorsTest {
     void cycleOfThreePhasesThroughTheMainPhase() {
         var text = phaseText("A", "group = Update.class, before = Update.class, after = B.class");
         assertOneError(
-                "The phases of @Update form a cycle: @A → @Update → @B → @A",
+                "The phases of @Update form a cycle: @A -> @Update -> @B -> @A",
                 text,
                 "@PhaseAnnotation",
                 PhaseFixtures.with(

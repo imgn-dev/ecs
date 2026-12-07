@@ -170,6 +170,17 @@ class ValuesTest {
     }
 
     @Test
+    void aMissingProviderIsReportedBeforeANullnessMismatchOfAnotherValue() {
+        assertThatThrownBy(() -> values(
+                        List.of(new AlphaValue(), new CameraValue()),
+                        camera("a.A", "provide", true, true),
+                        camera("c.C", "strict", false, false),
+                        consumes("d.D", "consume", ALPHA)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("Value v.RenderAlpha is consumed by d.D#consume but has no provider");
+    }
+
+    @Test
     void aNullableProviderWithNullableConsumersAndANonNullProviderWithAnyConsumersPass() {
         values(
                 List.of(new CameraValue()),

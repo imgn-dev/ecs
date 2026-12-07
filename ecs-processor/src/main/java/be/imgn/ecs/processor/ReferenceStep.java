@@ -10,6 +10,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.util.ElementFilter;
 import org.jspecify.annotations.Nullable;
 
 /// Rejects a misplaced `@EntityRef` or `@Relation` of the compilation, on the element at fault. `@EntityRef` marks a
@@ -29,6 +30,9 @@ record ReferenceStep(ProcessingContext context) implements Step {
     public Set<? extends Element> process(AnnotatedElements elements) {
         for (var element : elements.annotatedWith(Names.ENTITY_REF)) {
             var problem = problem(element);
+            if (problem == null && element.getKind() == ElementKind.FIELD) {
+                problem = hostProblem(element);
+            }
             if (problem != null) {
                 report(element, Names.ENTITY_REF, problem);
             }
@@ -85,6 +89,22 @@ record ReferenceStep(ProcessingContext context) implements Step {
                     + "() returns " + SystemChecker.display(method.getReturnType());
         }
         return problem;
+    }
+
+    // A field of a host (a class declaring a system or an observer) is no component member: hosts are not extended by
+    // components, so the reference would never be stored, checked or remapped.
+    private @Nullable String hostProblem(Element field) {
+        var type = MoreElements.enclosingType(field).orElse(null);
+        if (type == null || MoreElements.isAnnotatedWith(type, Names.COMPONENT)) {
+            return null;
+        }
+        var placements = new Placements(context);
+        var host = ElementFilter.methodsIn(type.getEnclosedElements()).stream().anyMatch(placements::isMember);
+        return host
+                ? "@EntityRef marks a stored member of a component, and " + field.getSimpleName() + " is a field of "
+                        + type.getSimpleName() + ", which declares systems or observers: keep the handle in a"
+                        + " component"
+                : null;
     }
 
     // A component, or a type a component can extend or implement: a class that is not final, or an interface.

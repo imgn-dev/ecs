@@ -100,6 +100,31 @@ class RelationErrorsTest {
     }
 
     @Test
+    void entityRefOnAFieldOfAHost() {
+        var text = """
+                package example;
+
+                import be.imgn.ecs.EntityRef;
+                import be.imgn.ecs.OnAdd;
+                import be.imgn.ecs.Read;
+
+                public class Host {
+                    @EntityRef
+                    long prey;
+
+                    @OnAdd
+                    void added(@Read Targets targets) {}
+                }
+                """;
+        assertOneError(
+                "@EntityRef marks a stored member of a component, and prey is a field of Host, which declares systems"
+                        + " or observers: keep the handle in a component",
+                text,
+                "@EntityRef",
+                hostSources(source("example.Host", text)));
+    }
+
+    @Test
     void entityRefOnAGetterThatIsNotLong() {
         assertComponentError(
                 "@EntityRef marks a long member, which holds an entity handle, and the getter to() returns int",

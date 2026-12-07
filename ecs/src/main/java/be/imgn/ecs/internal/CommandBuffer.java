@@ -474,12 +474,16 @@ public abstract sealed class CommandBuffer extends LeftPadding permits PaddedCom
         var flags = 0;
         for (var i = from; i < to; i++) {
             var component = codes[i] >>> OP_BITS;
+            // A relationship's target is one of its reference columns, so a component without any is no relationship.
+            var columns = world.referenceColumns(component);
+            if (columns == null) {
+                continue;
+            }
             var target = world.relationTarget(component);
             if (target >= 0) {
                 flags |= RELATION;
             }
-            var columns = world.referenceColumns(component);
-            if (columns != null && (codes[i] & OP_MASK) == ADD) {
+            if ((codes[i] & OP_MASK) == ADD) {
                 flags |= remapAdd(component, slots[i], columns, target, own);
             }
         }

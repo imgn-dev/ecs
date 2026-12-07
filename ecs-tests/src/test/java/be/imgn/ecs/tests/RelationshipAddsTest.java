@@ -9,6 +9,7 @@ import static be.imgn.ecs.tests.RelationshipValues.targets;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.ecs.Aspect;
 import be.imgn.ecs.ChildOf;
 import be.imgn.ecs.Engine;
 import be.imgn.ecs.RelationStore;
@@ -18,10 +19,13 @@ import be.imgn.ecs.tests.relations.Kin;
 import be.imgn.ecs.tests.relations.Lineage;
 import be.imgn.ecs.tests.relations.Rewrite;
 import be.imgn.ecs.tests.relations.components.Clasp;
+import be.imgn.ecs.tests.relations.components.Ident;
 import be.imgn.ecs.tests.relations.components.LastAttacker;
 import be.imgn.ecs.tests.relations.components.Targets;
 import be.imgn.ecs.tests.relations.components.Tether;
 import be.imgn.inject.Injector;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -52,15 +56,29 @@ class RelationshipAddsTest {
         return label(world, entity);
     }
 
+    // Every labelled entity in cursor order: tables in order, then rows, so an entity that left its table or row shows.
+    private List<Long> layout() {
+        var entities = new ArrayList<Long>();
+        try (var cursor = world.query(Aspect.with(Ident.class)).cursor()) {
+            while (cursor.next()) {
+                entities.add(cursor.entity());
+            }
+        }
+        return entities;
+    }
+
     @Test
     void addingWithADeadTargetBetweenTicksThrowsAndLeavesTheWorldAsItWas() {
         var dead = world.create();
         world.destroy(dead);
         var live = entity(9);
         var fresh = entity(1);
+        // After fresh in its table, so fresh leaving its row and coming back shows in the layout.
+        entity(3);
         var retargeted = entity(2);
         world.add(retargeted, targets(live, 3));
-        var tables = world.entityCount();
+        var entities = world.entityCount();
+        var layout = layout();
         kin.clear();
 
         assertThatThrownBy(() -> world.add(fresh, targets(dead, 1))).isInstanceOf(IllegalArgumentException.class);
@@ -81,7 +99,8 @@ class RelationshipAddsTest {
         assertThat(value.target).isEqualTo(live);
         assertThat(value.lockedFor).isEqualTo(3);
         assertThat(sources(targets, live)).containsExactly(retargeted);
-        assertThat(world.entityCount()).isEqualTo(tables);
+        assertThat(world.entityCount()).isEqualTo(entities);
+        assertThat(layout()).isEqualTo(layout);
         assertThat(kin.entries("gained ")).isEmpty();
         assertThat(kin.entries("lost ")).isEmpty();
     }

@@ -867,7 +867,7 @@ public final class WorldImpl implements World {
     void destroyEntity(long entity) {
         var relations = this.relations;
         if (relations == null) {
-            destroyRow(entity);
+            destroyRow(entity, null);
             return;
         }
         relations.push(entity);
@@ -875,7 +875,7 @@ public final class WorldImpl implements World {
             for (var next = relations.pop(); next != 0L; next = relations.pop()) {
                 if (records.isAlive(next)) {
                     releaseSources(relations, next);
-                    destroyRow(next);
+                    destroyRow(next, relations);
                 }
             }
         } finally {
@@ -901,12 +901,12 @@ public final class WorldImpl implements World {
         }
     }
 
-    // Destroys a live entity's row, unlinking it as a source of its relationships.
-    private void destroyRow(long entity) {
+    // Destroys a live entity's row, unlinking it as a source of its relationships; `relations` is the index the
+    // caller read, null while no relationship was ever linked.
+    private void destroyRow(long entity, @Nullable Relations relations) {
         var index = EntityRecords.index(entity);
         var table = tables.get(records.table(index));
         var row = records.row(index);
-        var relations = this.relations;
         if (relations != null) {
             for (var relation : relationIds) {
                 if (table.contains(relation)) {
@@ -932,9 +932,9 @@ public final class WorldImpl implements World {
         var descriptor = registry.type(componentId).descriptor();
         var index = EntityRecords.index(entity);
         var source = tables.get(records.table(index));
+        var relation = relationTargets[componentId] >= 0;
         if (source.contains(componentId)) {
             var row = records.row(index);
-            var relation = relationTargets[componentId] >= 0;
             var before = relation ? target(source, row, componentId) : 0L;
             overwrite(source, row, componentId, descriptor, value);
             stampAdd(source, row, componentId, false);
@@ -958,7 +958,7 @@ public final class WorldImpl implements World {
             }
         }
         finishMove(index, source, target, targetRow);
-        if (relationTargets[componentId] >= 0) {
+        if (relation) {
             link(componentId, entity, target(target, targetRow, componentId));
         }
         stampAdd(target, targetRow, componentId, true);

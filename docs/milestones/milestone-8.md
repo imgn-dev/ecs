@@ -1,23 +1,5 @@
 # Milestone 8: Observers
 
-## Affected by component-shapes
-
-[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
-revised before its own plan. Line numbers refer to this file.
-
-- Line 47: generated observers hold "flyweights" → reusable `$C$$Impl` instances.
-- Lines 80, 132–134: observer write-backs stamp as Milestone 7 now does: fields compared at write-back, tracked
-  accessor columns compared before and after the call, and a `catch` stamps the current row before rethrowing.
-- Lines 245–276: the `dispatch` sketch's `$Health$$Component.load`/`store`/`storeChanged` (262–266) →
-  `health.$attach(...)` per table run, `$row(row)` per entity, `$load()`/`$store()` for `Health`'s fields.
-- Line 159: "write-backs" now also covers accessor setter writes, which raise no event either.
-- Lines 283–284: `record Corpse()` is not a component (records are final): a tag is an empty interface or a
-  field-less non-final class; `final class Exploding` → non-final.
-- Line 332: `position.x, position.y` → `position.x(), position.y()` (Position is an accessor interface).
-- Line 396: Milestone 1's "flyweights and descriptors" → `$C$$Impl` classes and descriptors.
-- Lines 523–527, 538: the flyweight-structured baseline → one baseline per component shape;
-  `gc.alloc.rate.norm` → exact per-thread allocation counts.
-
 ## Scope
 
 - **Observer annotations** (vision §7.8): `@OnAdd`, `@OnRemove`, `@OnCreate`, `@OnDestroy` on methods of host classes.
@@ -44,9 +26,10 @@ revised before its own plan. Line numbers refer to this file.
   handle. `Commands` and `Store` calls on it throw `IllegalArgumentException` as in Milestone 2 (real handle not
   alive); `world.isAlive(entity)` through a `World` parameter tells the cases apart.
 - **Generated observer classes and contributions** (§4.1): one final `$Host$$method$$Observer extends
-  GeneratedObserver` per observer method, with its flyweights, stores, command buffer and query pools as fields,
-  and one batch entry point; the host's `$Host$$Systems` contribution creates them next to its systems, so a host may
-  define only observers. Each observer is described by an `ObserverInfo`, the second subclass of Milestone 1's
+  GeneratedObserver` per observer method, with its reusable `$C$$Impl` instances, stores, command buffer and query
+  pools as fields, and one batch entry point; the host's `$Host$$Systems` contribution creates them next to its
+  systems, sharing their host instance, so a host may define only observers. Each observer is described by an
+  `ObserverInfo`, the second subclass of Milestone 1's
   `MemberInfo`, and its generated class obtains its state through the calls systems use: its command buffer from
   `context.commands(info)`, its `Query` parameters from `context.query(info, ...)` (Milestone 7's form when filtered
   by change), its stores from `context.stores()`, its value slots from `context.value(...)`. From Milestone 13, the
@@ -62,8 +45,14 @@ revised before its own plan. Line numbers refer to this file.
   store instance), in record order, then dispatches that round's events.
   - Removal events (`@OnRemove`, `@OnDestroy`) capture, before the row moves, the entity, its table and the values
     of the components their observers read (plus the stamps of components they filter with `@Changed`/`@Added`), into
-    preallocated columnar side buffers laid out like tables, one element copied per column with
-    `System.arraycopy`. Filters test the captured table.
+    preallocated columnar side buffers laid out like tables (a `Table` of the captured components, never registered
+    with the world), one cell copied per captured column with Milestone 2's per-cell copies (`Table.copyComponent`),
+    stamp cells with them. Filters test the captured table.
+  - Milestone 2's coalesced runs (a run of adds and removes on one entity applied as one move) keep their single move
+    when no removal in the run is observed. Add events use the per-operation presence Milestone 7's stamping already
+    computes (whether the entity held the component just before that add). A run holding an observed removal is
+    applied one operation at a time, as Milestone 7's `addFrom` path does, so each removal captures the values as
+    they are at that operation.
   - Add and create events record entity handles: an add event at most once per entity, component and round, a create
     event at most once per entity and round. They are dispatched against the current state: rows resolved through
     the entity records, entities that no longer match skipped. Add then removal of a component in one round fires
@@ -75,9 +64,12 @@ revised before its own plan. Line numbers refer to this file.
   within a round, events go in the order `@OnRemove`, `@OnDestroy`, `@OnCreate`, `@OnAdd`, and the observers of one
   event in host binary name, then declaration order. The engine resolves each add and create batch once per round and
   event, shared by its observers. Engine build precomputes, per component, which events are observed and which columns
-  to capture, so an unobserved operation costs one array read and branch. Batch loops fetch column arrays, presence and
-  tracking locals only when the entity's table differs from the previous entity's, and raise latest stamps once per
-  table run, never per entity (the last run's in the `finally`, so a batch that throws still covers the rows it wrote).
+  to capture, so an unobserved operation costs one array read and branch. Batch loops attach their `$C$$Impl`
+  instances and fetch presence and tracking locals only when the entity's table differs from the previous entity's,
+  and raise latest stamps once per table run, never per entity (the last run's in the `finally`, so a batch that throws
+  still covers the rows it wrote). Write-backs stamp as Milestone 7's systems do: field members compared at the
+  write-back, tracked accessor members compared with the values saved before the call, and a `catch` that stamps the
+  current row through its accessor members before rethrowing.
   A removal batch's rows all live in one table, its side buffer, so its column arrays are fetched once per batch; but
   one batch mixes entities captured from different tables, so the presence locals of `@Nullable` components are
   refreshed from the captured `tableId(i)` whenever it differs from the previous entity's (a row whose captured table
@@ -156,14 +148,14 @@ revised before its own plan. Line numbers refer to this file.
 - Commands recorded by `@Parallel` workers, and flushes in parallel groups: Milestone 11. In this milestone flushes,
   and therefore observers, run on the loop thread; Milestone 11 may run a `@Flush` barrier's flush, observers
   included, on a worker. Observers never run concurrently with systems or with each other.
-- Hooks around ticks: not provided (§7.8). Events for value writes (`Store.write`, write-backs): not provided;
-  `@Changed` covers them.
+- Hooks around ticks: not provided (§7.8). Events for value writes (`Store.write`, write-backs, accessor setter
+  writes): not provided; `@Changed` covers them.
 
 ## Modules
 
 - `ecs-processor`: recognizes the four annotations; validates observer signatures; generates observer classes and
   their batch loops; overrides the contribution's `observers` factory and lists observers' value uses; extends the
-  interception check; adds the checks below.
+  interception check and the unique-name check; adds the checks below.
 - `ecs`: the annotations; rounds, event recording, side buffers, batch resolution, dispatch and passes in the flush
   and in `World` and `Store` calls; the observer guard; failure handling; `GeneratedObserver`, `ObserverInfo`,
   `ObserverEvent`, `EventBatch`, the `SystemContribution` addition and `MemberInfo`'s second permit in the SPI.
@@ -208,15 +200,25 @@ public enum ObserverEvent { ADD, REMOVE, CREATE, DESTROY }
 public abstract sealed class MemberInfo permits SystemInfo, ObserverInfo { ... }   // Milestone 1's, one more permit
 
 public final class ObserverInfo extends MemberInfo {    // immutable; binary names throughout
+    // observed: the observed component of ADD and REMOVE, null for CREATE and DESTROY; components: the component
+    // parameters, in order (the aspect's default, as for SystemInfo)
     public ObserverInfo(String host, String method, int declarationIndex, ObserverEvent event,
-                        @Nullable String observed, String[] all, String[] none, String[] any,
-                        String[] changed, String[] added, String[] captured);
+                        @Nullable String observed, String... components);
+    public ObserverInfo withAspect(String[] all, String[] none, String[] any);   // copies, as SystemInfo's
+    public ObserverInfo withChanges(String[] changed, String[] added);          // (Milestones 3 and 7), keeping
+    public ObserverInfo withCaptured(String[] captured);  // components a removal observer reads; Checkstyle's
+                                                          // parameter limit rules out one long constructor
+    public ObserverEvent event(); public @Nullable String observed(); public List<String> components();
+    public List<String> all(); public List<String> none(); public List<String> any();
+    public List<String> changed(); public List<String> added(); public List<String> captured();
 }
 // EngineContext is unchanged: commands(MemberInfo) and query(MemberInfo, ...) (Milestones 2, 3 and 7) take an
 // ObserverInfo as they take a SystemInfo; the engine applies observer buffers in observer order, keyed by it.
 
 public abstract class GeneratedObserver {
-    protected GeneratedObserver(ObserverInfo info, Object host);
+    protected GeneratedObserver(ObserverInfo info, Object host);   // as GeneratedSystem's (Milestone 5)
+    public final ObserverInfo info();
+    public final Object host();
     protected boolean[] matches;                        // per table id; read by the generated loop
     public final void match(int tableId);               // engine only (as addTable): marks a matched table on its
                                                         // creation, growing the array
@@ -228,48 +230,50 @@ public abstract class GeneratedObserver {
     public abstract void dispatch(EventBatch batch);    // one call per round and event
 }
 
-public final class EventBatch {                         // preallocated and reused
+public final class EventBatch {                         // preallocated and reused; built by the engine only
     public int size();
     public long entity(int i);
     public int tableId(int i);                          // captured table (removals) or current table (adds); filters
-                                                        // and @Nullable presence are resolved from it
-    public Table table(int i);                          // removals: the side buffer, a private Table never matched;
-                                                        // adds and creates: the entity's current table
+                                                        // are resolved from it
+    public Table source(int i);                         // the table of tableId(i): @Nullable presence is read from it
+    public Table table(int i);                          // where the values are: removals, the side buffer, a private
+                                                        // Table never matched; adds and creates, source(i)
     public int row(int i);
 }
 ```
 
-Generated batch loop for `@OnAdd void scale(Health health)` with `Health` tracked (simplified):
+Generated batch loop for `@OnAdd void scale(Health health)` with `Health` tracked in some tables and `Health` a
+field-shaped component (simplified; an accessor-shaped one adds `$snapshot()` before the call and the `catch` of
+Milestone 7):
 
 ```java
 public void dispatch(EventBatch batch) {
     int start = begin();                                  // the observer writes a component
     Table current = null;
+    int[] changed = null;
     boolean touched = false;
     try {
-        int[] points = null;
-        int[] changed = null;
         for (int i = 0, n = batch.size(); i < n; i++) {
             if (!matches[batch.tableId(i)]) { continue; }
             var table = batch.table(i);
             if (table != current) {                       // refreshed per table run, never per entity
-                if (touched) { current.raiseLatestStamp(healthId, start); touched = false; }
+                if (touched) { current.raiseLatestStamp(id0, start); touched = false; }
                 current = table;
-                points = table.ints(table.column(healthId));
-                changed = table.changedStamps(healthId);  // null when untracked: a per-table local
+                c0.$attach(table, table.column(id0));
+                changed = table.changedStamps(id0);       // null when untracked: a per-table local
             }
-            int row = batch.row(i);
-            $Health$$Component.load(health, points, row);
-            host.scale(health);                           // monomorphic, inlinable
+            c0.$row(batch.row(i));
+            c0.$load();
+            host.scale(c0);                               // monomorphic, inlinable
             if (changed == null) {
-                $Health$$Component.store(health, points, row);
-            } else if ($Health$$Component.storeChanged(health, points, row)) {
-                changed[row] = start;
+                c0.$store();
+            } else if (c0.$storeChanged()) {
+                changed[batch.row(i)] = start;
                 touched = true;
             }
         }
     } finally {                                           // also when host.scale throws; Query parameters too
-        if (touched) { current.raiseLatestStamp(healthId, start); }   // rows already stamped stay visible
+        if (touched) { current.raiseLatestStamp(id0, start); }   // rows already stamped stay visible
         end();                                            // later rounds and calls stamp newer values than start
     }
 }
@@ -280,8 +284,8 @@ public void dispatch(EventBatch batch) {
 Types used below, beyond the earlier milestones' (`Difficulty`, `Stats` and `Mixer` are plain injected services):
 
 ```java
-@Component public record Corpse() {}                  // tags
-@Component public final class Exploding {}
+@Component public interface Corpse {}                // tags: an empty interface, or a field-less class
+@Component public class Exploding {}
 
 public final class Vec2 { public float x, y; }        // a provided value's type, not a component
 
@@ -329,7 +333,7 @@ public final class Bookkeeping {
 
     @OnDestroy
     void died(@Read Position position, @EntityId long entity) {   // entities with a Position being destroyed
-        stats.recordDeath(position.x, position.y);
+        stats.recordDeath(position.x(), position.y());
     }
 
     @OnCreate
@@ -393,7 +397,7 @@ update.tick(updateDelta);              // during the tick: observers run at each
 
 ## Dependencies
 
-- Milestone 1: hosts, contributions and their factory, generated classes, flyweights and descriptors, the
+- Milestone 1: hosts, contributions and their factory, generated classes, `$C$$Impl` classes and descriptors, the
   interception check, `MemberInfo`.
 - Milestone 2: `Commands`, flushes, the overwrite rule, tags, typed stores and their immediate structural calls with
   `checkStructural`, provisional handles, failure semantics, `World` calls between ticks, `commands(MemberInfo)`.
@@ -517,17 +521,20 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-Milestone 1's harness rules apply. `ObserverBenchmark` in `ecs-benchmarks`. Workload: 100k entities with `Position`
+Harness rules and method names of Milestone 1 (vision §8.5): a single-shape benchmark has `accessor` /
+`accessorBaseline` and `field` / `fieldBaseline`, its threshold applies to each shape, and `accessor` / `field` is
+reported; both report the ratios to `idiomaticBaseline`. `ObserverBenchmark` in `ecs-benchmarks` is single-shape,
+both shapes: `Position` and `Health` are declared in the benchmark's shape. Workload: 100k entities with `Position`
 and `Health`; each tick, a system destroys 1 % of them and creates 1 % (create, add `Position` and `Health`) through
 `Commands`; observers `@OnAdd void scale(Health)` (writes back) and `@OnDestroy void died(@Read Position, @EntityId
-long)`. The flyweight-structured baseline applies the same operations to the same arrays by hand, captures `Position`
-into a side array, and calls the same user methods with flyweights in loops; the idiomatic baseline does the same
-without flyweights.
+long)`. Each shape's baseline applies the same operations to the same arrays by hand, captures `Position` into a side
+array, and calls the same user methods with reusable instances of that shape in loops; the idiomatic baseline does the
+same with direct indexing.
 
-- `churnObserved`: ≥ 0.80 of the flyweight baseline.
+- `churnObserved`: ≥ 0.80.
 - `churnUnobserved`: the same churn with observers present only for components it never touches reaches ≥ 0.95 of
   the same churn with no observers at all (the cost of an unobserved operation, Milestone 1's tolerance between
-  configurations); the ratio is reported.
+  configurations), in each shape; the ratio is reported.
 - `betweenTicks`: loop code creating, filling and destroying 1k entities per iteration through `World` and
   `world.store`, with an `@OnCreate` observer: ≥ 0.80 of a baseline doing the same row inserts and removals into
   hand-written arrays of the same layout and calling the observer method directly after each create.
@@ -535,7 +542,8 @@ without flyweights.
   through `Commands`, two passes per flush: ≥ 0.80 of a hand-written two-pass baseline (apply, capture and call,
   then apply the recorded destroys and call again).
 
-The ratio to the idiomatic baseline is reported for each case. `gc.alloc.rate.norm` < 0.01 B/op per tick in steady
-state for every case. The exact zero-allocation test in `ecs-tests` is extended with all four events firing every
-tick, removal capture, observer cascades over two passes, value consumers, and observed `World` and `Store` calls
-between ticks, and still measures zero bytes over N ticks.
+Every case's workload allocates exactly 0 bytes over N ticks after warm-up, counted per thread as Milestone 1's
+harness does ([benchmark-criteria](../decisions/benchmark-criteria.md)); JMH's `-prof gc` is not a criterion. The
+exact zero-allocation test in `ecs-tests` is extended with all four events firing every tick, removal capture,
+observer cascades over two passes, value consumers, and observed `World` and `Store` calls between ticks, and still
+measures exactly 0 bytes over N ticks.

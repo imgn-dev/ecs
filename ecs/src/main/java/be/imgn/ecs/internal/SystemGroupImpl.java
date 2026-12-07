@@ -118,6 +118,34 @@ final class SystemGroupImpl implements SystemGroup {
         checkState(world.openCursors() == 0, "A cursor opened between ticks is open: close it before ticking");
     }
 
+    /// Ticks one system as a group holding only it, once [#checkTick] passed and the system is active: the
+    /// tick flag, the system's run with its buffer recording, then the flush of that buffer; a failure discards
+    /// only that buffer. It is the per-system part of [#tick]'s loop, kept apart so the loop keeps the shape C2
+    /// compiles best: a change to what a tick does around a system belongs in both.
+    ///
+    /// @param own the system's buffer alone, `{null}` for a system without one
+    static void tickOne(WorldImpl world, GeneratedSystem system, @Nullable CommandBuffer[] own, float delta) {
+        world.ticking(true);
+        var completed = false;
+        try {
+            var buffer = own[0];
+            if (buffer != null) {
+                buffer.recording(true);
+            }
+            system.run(delta);
+            if (buffer != null) {
+                buffer.recording(false);
+                world.flusher().flush(own, 0, 1);
+            }
+            completed = true;
+        } finally {
+            if (!completed) {
+                discard(own);
+            }
+            world.ticking(false);
+        }
+    }
+
     // A failed tick discards every buffer it ran: what an earlier flush applied stays, the rest is dropped and its
     // provisional handles are stale. Discarding never throws, so the failure that stopped the tick propagates.
     static void discard(@Nullable CommandBuffer[] buffers) {

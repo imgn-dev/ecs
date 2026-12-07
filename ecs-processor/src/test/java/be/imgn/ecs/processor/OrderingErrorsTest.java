@@ -121,7 +121,8 @@ class OrderingErrorsTest {
                 ? "@Interval"
                 : annotation.startsWith("@Before") ? "@Before" : "@After";
         assertHostError(
-                name + " applies to systems, and helper has no group or phase annotation: add one, or remove " + name,
+                name + " applies to systems, and helper has no group, phase or @Standalone annotation: add one, or"
+                        + " remove " + name,
                 annotation,
                 annotation + "\n    void helper() {}");
     }

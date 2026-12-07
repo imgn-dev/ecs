@@ -417,8 +417,8 @@ class AspectErrorsTest {
     @Test
     void aspectAnnotationOnAMethodThatIsNotASystem() {
         assertHostError(
-                "@Without applies to system methods and their Query parameters, and helper has no group or phase"
-                        + " annotation: add one, or remove it",
+                "@Without applies to system methods and their Query parameters, and helper has no group, phase"
+                        + " or @Standalone annotation: add one, or remove it",
                 "@Without(Dead.class)",
                 "@Simulation\n    void a(Position p) {}\n\n    @Without(Dead.class)\n    void helper() {}");
     }
@@ -426,8 +426,8 @@ class AspectErrorsTest {
     @Test
     void reusableAspectOnAMethodThatIsNotASystem() {
         assertHostError(
-                "@ActiveEnemy applies to system methods and their Query parameters, and helper has no group or"
-                        + " phase annotation: add one, or remove it",
+                "@ActiveEnemy applies to system methods and their Query parameters, and helper has no group,"
+                        + " phase or @Standalone annotation: add one, or remove it",
                 "@ActiveEnemy",
                 "@ActiveEnemy\n    void helper() {}");
     }

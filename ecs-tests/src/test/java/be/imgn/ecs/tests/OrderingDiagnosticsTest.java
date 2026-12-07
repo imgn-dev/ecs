@@ -76,7 +76,7 @@ class OrderingDiagnosticsTest {
                 .hadErrorContaining("The system c names itself in @Before: name another system")
                 .onLine(17);
         assertThat(compilation)
-                .hadErrorContaining("@Interval applies to systems, and d has no group or phase annotation")
+                .hadErrorContaining("@Interval applies to systems, and d has no group, phase or @Standalone annotation")
                 .onLine(18);
         assertThat(compilation)
                 .hadErrorContaining(

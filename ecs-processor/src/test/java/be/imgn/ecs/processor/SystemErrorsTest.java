@@ -242,7 +242,8 @@ class SystemErrorsTest {
     @Test
     void flushOnAMethodThatIsNotASystem() {
         assertSystemError(
-                "@Flush applies to systems, and helper has no group or phase annotation: add one, or remove @Flush",
+                "@Flush applies to systems, and helper has no group, phase or @Standalone annotation: add one, or"
+                        + " remove @Flush",
                 "@Flush",
                 "@Simulation void a(Position position) {}\n\n    @Flush\n    void helper() {}");
     }
@@ -260,7 +261,7 @@ class SystemErrorsTest {
                 }
                 """;
         assertOneError(
-                "@Flush applies to systems, and helper has no group or phase annotation",
+                "@Flush applies to systems, and helper has no group, phase or @Standalone annotation",
                 text,
                 "@Flush",
                 with(source("example.Helper", text)));

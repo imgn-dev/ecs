@@ -13,8 +13,7 @@ final class SystemEntry {
 
     private final WorldImpl world;
     private final GeneratedSystem system;
-    private final @Nullable CommandBuffer buffer;
-    // The buffer alone, for the flush at the end of the system's own tick.
+    // The system's buffer alone, for its own tick.
     private final @Nullable CommandBuffer[] own;
     private final boolean[] flags;
     private final int index;
@@ -29,7 +28,6 @@ final class SystemEntry {
             Optional<SystemGroup> group) {
         this.world = world;
         this.system = system;
-        this.buffer = buffer;
         own = new CommandBuffer[] {buffer};
         this.flags = flags;
         this.index = index;
@@ -63,25 +61,7 @@ final class SystemEntry {
         if (!flags[index]) {
             return;
         }
-        world.ticking(true);
-        var completed = false;
-        try {
-            var buffer = this.buffer;
-            if (buffer != null) {
-                buffer.recording(true);
-            }
-            system.run(delta);
-            if (buffer != null) {
-                buffer.recording(false);
-                world.flusher().flush(own, 0, 1);
-            }
-            completed = true;
-        } finally {
-            if (!completed) {
-                SystemGroupImpl.discard(own);
-            }
-            world.ticking(false);
-        }
+        SystemGroupImpl.tickOne(world, system, own, delta);
     }
 
     /// Returns a system's host instance as an instance of the class a handle is looked up with.

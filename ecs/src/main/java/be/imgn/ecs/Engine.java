@@ -44,7 +44,8 @@ public interface Engine {
     /// @param <H> the host class
     /// @return the system's handle
     /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `host` declares no system named `method`
+    /// @throws IllegalArgumentException if `host` declares no system named `method`, or if the system's host
+    /// instance is not an instance of `host`, which happens only when `host` comes from another class loader
     /// @since 0.1.0
     <H> SystemHandle<H> system(Class<H> host, String method);
 

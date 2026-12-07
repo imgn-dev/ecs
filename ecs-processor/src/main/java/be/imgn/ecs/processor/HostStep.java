@@ -27,9 +27,8 @@ import org.jspecify.annotations.Nullable;
 
 /// Checks the classes declaring methods annotated with a group or a phase annotation or `@Standalone`, the hosts, and
 /// generates a system class per system method and a contribution per host. Reports `@Flush`, `@Interval`, `@Before` and
-/// `@After`
-/// on a method that is not a system, and aspect annotations outside systems and their `Query` parameters. Once the
-/// rounds are over, reports the ordering cycles of the hosts it generated systems for.
+/// `@After` on a method that is not a system, and aspect annotations outside systems and their `Query` parameters. Once
+/// the rounds are over, reports the ordering cycles of the hosts it generated systems for.
 ///
 /// A host whose components of this compilation are not processed yet, such as one held back for a type another
 /// processor generates, is given back, to be processed in a later round; so is a host one of whose reusable aspects
@@ -147,7 +146,7 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
                             .on(method)
                             .annotation(reader.mirror())
                             .error(name + " applies to systems, and " + method.getSimpleName()
-                                    + " has no group or phase annotation: add one, or remove " + name);
+                                    + " has no group, phase or @Standalone annotation: add one, or remove " + name);
                 }
             }
         }
@@ -247,8 +246,8 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
                                     : method.getSimpleName() + ", which is not a system")
                             + ": remove it"
                     : element.getKind() == ElementKind.METHOD
-                            ? ", and " + element.getSimpleName() + " has no group or phase annotation: add one, or"
-                                    + " remove it"
+                            ? ", and " + element.getSimpleName() + " has no group, phase or @Standalone annotation: add"
+                                    + " one, or remove it"
                             : ": remove it";
             for (var annotation : aspects.annotations(element)) {
                 context.diagnostics()

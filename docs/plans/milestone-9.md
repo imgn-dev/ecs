@@ -27,6 +27,27 @@ off `ecs-design`, each a worktree under `.claude/worktrees/`, squashed and merge
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-9-plan-check.md) found no blocker; these points override the steps below:
+
+- Flush remapping happens inside the run, after its operand resolves and is alive: in `createInto`, after
+  `createEntity` and `resolved[applied++]`, before `copyAdded`; so a value naming the run's own new entity (a child
+  of itself, an `Owner` owning itself) resolves, and a run Milestone 2 skips never resolves its value cells.
+- Non-regression reruns every Milestone 1 and Milestone 2 gate with `ChildOf` registered and unused: `Iteration`,
+  `Fragmentation`, `FieldKinds`, `EntityId`, `GroupOverhead`, `StoreAccess`, `EmptyCommands`, `Commands` and
+  `WorldChurn`.
+- Step 3 tests `ChildOf` from user code on the module path: an `ecs-tests` test compiles a small user module (with
+  ecs-processor) against `ecs` on the module path and runs it in a `ModuleLayer`, using `Store<ChildOf>` and
+  `RelationStore<ChildOf>`.
+- The destruction worklist deduplicates at push (a per-index mark), so its size is bounded by the entity records'
+  capacity and it never grows in steady state.
+- `Relations` uses `0` as the unlinked value of `next` (zero-filled arrays read as unlinked) and a distinct end-of-list
+  value.
+- A destroy with no relationship ever linked skips the worklist entirely: one null check.
+- Decision 2's sentence about dropping `StoreSupport.addRelation` and `checkReference(long)` is void; the milestone has
+  neither.
+
 ## Contract between generated code and the runtime
 
 Steps 1 and 2 run in parallel, so they share these signatures exactly. Everything else is the owning step's choice.

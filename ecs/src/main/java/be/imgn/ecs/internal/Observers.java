@@ -56,6 +56,8 @@ final class Observers implements TableListener {
     // Indexed by table id: whether destroying one of its entities is observed, by a destruction observer or by a
     // removal observer of one of its components.
     private boolean[] destroyHooks = new boolean[INITIAL_CAPACITY];
+    // Indexed by table id: whether a creation observer matches it.
+    private boolean[] createHooks = new boolean[INITIAL_CAPACITY];
 
     // The side tables of the removal events: one per observed component, and one for destructions.
     private final @Nullable Capture[] removeCaptures;
@@ -123,12 +125,18 @@ final class Observers implements TableListener {
         }
         if (id >= destroyHooks.length) {
             destroyHooks = Arrays.copyOf(destroyHooks, Math.max(2 * destroyHooks.length, id + 1));
+            createHooks = Arrays.copyOf(createHooks, destroyHooks.length);
         }
         var hook = destroyCapture != null;
         for (var component : observedRemovals) {
             hook |= table.contains(component);
         }
         destroyHooks[id] = hook;
+        var creates = false;
+        for (var o : createObservers) {
+            creates |= masks[o].matches(table);
+        }
+        createHooks[id] = creates;
     }
 
     /// Starts tracking a component in the side tables capturing it; the world calls it when it starts tracking one.
@@ -176,6 +184,12 @@ final class Observers implements TableListener {
             creations.add(entity);
             pending = true;
         }
+    }
+
+    /// Whether a creation observer matches a table: an entity created straight into it, as a load creates its
+    /// entities, needs no creation record otherwise.
+    boolean createObservedIn(int tableId) {
+        return createHooks[tableId];
     }
 
     /// Records an addition of an observed component to an entity that did not hold it; at most once per entity,

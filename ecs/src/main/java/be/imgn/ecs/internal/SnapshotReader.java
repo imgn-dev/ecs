@@ -497,9 +497,17 @@ final class SnapshotReader {
 
     private void recordEvents(Observers observers, Table table, int[] components) {
         var entities = table.entities();
+        // A creation observer that matches no loaded table sees none of its entities, unless a dead-target policy
+        // moves them to another table first.
+        var creates = observers.createObservedIn(table.id());
+        for (var id : components) {
+            creates |= world.relationTarget(id) >= 0;
+        }
         for (var row = sizes[table.id()]; row < table.size(); row++) {
             var entity = entities[row];
-            observers.created(entity);
+            if (creates) {
+                observers.created(entity);
+            }
             for (var id : components) {
                 if (observers.addObserved(id) && !dropped(table, row, id)) {
                     observers.added(id, entity);

@@ -157,6 +157,24 @@ import be.imgn.ecs.tests.relations.components.$Owner$$Component;
 import be.imgn.ecs.tests.relations.components.$Targets$$Component;
 import be.imgn.ecs.tests.relations.components.$Tether$$Component;
 import be.imgn.ecs.tests.relations.components.$Within$$Component;
+import be.imgn.ecs.tests.snapshots.$Archivists$$Systems;
+import be.imgn.ecs.tests.snapshots.$Forecast$$Systems;
+import be.imgn.ecs.tests.snapshots.$Textures$$Systems;
+import be.imgn.ecs.tests.snapshots.$Weather$$Value;
+import be.imgn.ecs.tests.snapshots.components.$Anchor$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Blend$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Cooldown$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Cue$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Foe$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Gauge$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Hue$$Component;
+import be.imgn.ecs.tests.snapshots.components.$PhysicsHandle$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Pos$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Sealed$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Shadow$$Component;
+import be.imgn.ecs.tests.snapshots.components.$SpriteTexture$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Vel$$Component;
+import be.imgn.ecs.tests.snapshots.components.$Vigor$$Component;
 import be.imgn.ecs.tests.templates.$Foundry$$Systems;
 import be.imgn.ecs.tests.templates.$Lookout$$Systems;
 import be.imgn.ecs.tests.templates.$Muster$$Systems;
@@ -275,7 +293,22 @@ class InjectTest {
             $Speed$$Component.class,
             $Sprout$$Component.class,
             $Ttl$$Component.class,
-            $Voltage$$Component.class);
+            $Voltage$$Component.class,
+            $Anchor$$Component.class,
+            $Blend$$Component.class,
+            $Cooldown$$Component.class,
+            $Cue$$Component.class,
+            $Foe$$Component.class,
+            $Gauge$$Component.class,
+            $Hue$$Component.class,
+            be.imgn.ecs.tests.snapshots.components.$Marked$$Component.class,
+            $PhysicsHandle$$Component.class,
+            $Pos$$Component.class,
+            $Sealed$$Component.class,
+            $Shadow$$Component.class,
+            $SpriteTexture$$Component.class,
+            $Vel$$Component.class,
+            $Vigor$$Component.class);
 
     private static final List<Class<?>> CONTRIBUTIONS = List.of(
             $Caretaker$$Systems.class,
@@ -392,7 +425,10 @@ class InjectTest {
             $Switchboard$$Systems.class,
             $Vacancy$$Systems.class,
             $Visits$$Systems.class,
-            $Witness$$Systems.class);
+            $Witness$$Systems.class,
+            $Archivists$$Systems.class,
+            $Forecast$$Systems.class,
+            $Textures$$Systems.class);
 
     private static final List<Class<?>> VALUES = List.of(
             $ActiveCamera$$Value.class,
@@ -411,7 +447,8 @@ class InjectTest {
             $ListenerPosition$$Value.class,
             $Beat$$Value.class,
             $Phase$$Value.class,
-            $Pressure$$Value.class);
+            $Pressure$$Value.class,
+            $Weather$$Value.class);
 
     @Test
     void factoriesExistForTheHosts() {

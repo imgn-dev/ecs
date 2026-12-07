@@ -532,6 +532,11 @@ class ComponentGenerationTest {
                 .contains("if (Double.doubleToRawLongBits($c3[$row]) != Double.doubleToRawLongBits($s3)) {")
                 .contains("if (Float.floatToRawIntBits($c4[$row]) != Float.floatToRawIntBits($s4)) {")
                 .contains("if ($c9[$row] != $s9) {");
+        // A reference accessor may return null: its saved value is nullable, a primitive's is not.
+        assertThat(impl)
+                .contains("private @Nullable Layer $s7;")
+                .contains("private @Nullable String $s9;")
+                .contains("private int $s5;");
     }
 
     @Test

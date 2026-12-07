@@ -14,6 +14,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.invoke.VarHandle;
 import java.lang.reflect.UndeclaredThrowableException;
+import java.util.List;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -59,7 +60,12 @@ final class ImplGenerator {
         }
         for (var member : model.members()) {
             if (member instanceof AccessorMember) {
-                type.addField(member.column().element(), snapshotName(member), Modifier.PRIVATE);
+                // A reference accessor may return null, so its saved value may be null.
+                var saved = member.column().element();
+                if (member.column().kind() == ColumnKind.REFERENCE) {
+                    saved = saved.annotated(List.of(Annotation.of(Names.NULLABLE_TYPE)));
+                }
+                type.addField(saved, snapshotName(member), Modifier.PRIVATE);
             }
         }
         // A tag has no column to place on a row, so its row is never read.

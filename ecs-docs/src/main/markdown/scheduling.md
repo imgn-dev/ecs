@@ -40,8 +40,8 @@ either side of it, and two phases with no order between them impose none on thei
   [`@PostUpdate`](api:be.imgn.ecs.PostUpdate): the simulation, at its own rate;
 - [`@Render`](api:be.imgn.ecs.Render), with [`@PreRender`](api:be.imgn.ecs.PreRender) and
   [`@PostRender`](api:be.imgn.ecs.PostRender): drawing, once per frame. `@Render` is declared
-  `@GroupingAnnotation(parallel = false)`: with [worker threads](parallelism.md), its systems still run on the thread
-  that ticks it, as rendering APIs need.
+  `@GroupingAnnotation(parallel = false)`: with [worker threads](parallelism.md#between-systems), its systems still
+  run on the thread that ticks it, as rendering APIs need.
 
 They are declared exactly like your own groups, and get no special treatment. A game loop ticks each at its rate:
 

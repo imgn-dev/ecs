@@ -18,8 +18,8 @@ once per tick of its group whatever the world holds. Check, in that order:
   standalone system only through its handle ([scheduling](scheduling.md#groups-and-phases));
 - that entities have every component its parameters and its aspect require, and none it excludes
   ([aspects](aspects-and-queries.md#aspects));
-- that it is active ([handles and activation](handles-and-activation.md)), and for an interval system, that its
-  interval has elapsed;
+- that it is active ([handles and activation](handles-and-activation.md#activation)), and for an interval system,
+  that its interval has elapsed;
 - that the engine built it: a [filter](modularity.md#filters) or an inject condition may have left its host out.
   `engine.hasSystem(Host.class, "method")` answers that one.
 

@@ -43,10 +43,10 @@ public interface Target {
 }
 ```
 
-After the load, `entity()` names the new handle of the entity it named when saved, or `0L` if that entity was not in
-the snapshot. A `long` without `@EntityRef` is copied as it is: the engine cannot tell a handle from a score.
-[Relationships](relationships.md) are references too: they are remapped, and keep the order in which their sources
-are walked.
+After the load, `entity()` names the new handle of the entity it named when saved, or `0L` if that entity was not
+in the snapshot. A `long` without `@EntityRef` is copied as it is: the engine cannot tell a handle from a score.
+[Relationships](relationships.md#declaring-a-relationship) are references too: they are remapped, and keep the
+order in which their sources are walked.
 
 ## What is written
 
@@ -93,8 +93,8 @@ accumulators and change stamps.
 
 ## Restoring what is not saved
 
-Loaded rows count as added for [change detection](change-detection.md), so a system filtered on `@Added` sees every
-loaded entity on its next run. That is the place to rebuild what a snapshot leaves out:
+Loaded rows count as added for [change detection](change-detection.md#changed-and-added), so a system filtered on
+`@Added` sees every loaded entity on its next run. That is the place to rebuild what a snapshot leaves out:
 
 ```java
 @Frame
@@ -104,11 +104,11 @@ void load(Sprite sprite) {
 }
 ```
 
-The same system resolves the texture of a sprite added in play, so loading needs no code path of its own. A load is
-also one round for [observers](observers.md): once it is applied, the `@OnCreate` and `@OnAdd` observers run, before
-`readSnapshot` returns. An `@OnAdd` observer that initializes the component it observes therefore overwrites the
-loaded values; have it test the component's own state first, for example by setting only a member still at its
-default, so that a loaded entity keeps what it was saved with.
+The same system resolves the texture of a sprite added in play, so loading needs no code path of its own. A load
+is also one round for [observers](observers.md#rounds-and-order): once it is applied, the `@OnCreate` and `@OnAdd`
+observers run, before `readSnapshot` returns. An `@OnAdd` observer that initializes the component it observes
+therefore overwrites the loaded values; have it test the component's own state first, for example by setting only
+a member still at its default, so that a loaded entity keeps what it was saved with.
 
 ## Evolving components
 
@@ -133,6 +133,7 @@ are those it would have given. Only tables the load created, and grown capacitie
 
 ## Templates
 
-A [template](templates.md) is written and read the same way, with `writeTemplate` and `readTemplate`, under the same
-matching rules. A template is immutable, so it may be written at any time, during a tick included. The references it
-holds are read back as written, so a template holding them is read back only in the world that wrote it.
+A [template](templates.md#building-a-template) is written and read the same way, with `writeTemplate` and
+`readTemplate`, under the same matching rules. A template is immutable, so it may be written at any time, during
+a tick included. The references it holds are read back as written, so a template holding them is read back only
+in the world that wrote it.

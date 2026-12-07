@@ -73,7 +73,7 @@ one by one, events and change stamps included.
 ## Templates and relationships
 
 A template may hold a relationship, such as a `ChildOf` naming a parent: every spawn is then linked under that
-target. `build()` checks the target is alive. If the target dies later, a spawn applies the relationship's policy as
-if the target had just been destroyed: `REMOVE` spawns the entity without the relationship, `DESTROY_SOURCE` destroys
-it once spawned, and `NONE` stores it unlinked; between ticks, `world.spawn` throws `IllegalArgumentException`
-instead. A template can be written to a stream and read into another world, as [snapshots](serialization.md) describe.
+target. `build()` checks the target is alive. If the target dies later, a spawn applies the relationship's policy as if
+the target had just been destroyed: `REMOVE` spawns the entity without the relationship, `DESTROY_SOURCE` destroys it
+once spawned, and `NONE` stores it unlinked; between ticks, `world.spawn` throws `IllegalArgumentException` instead. A
+template can be written to a stream and read into another world, as [snapshots](serialization.md#templates) describe.

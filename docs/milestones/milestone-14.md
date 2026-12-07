@@ -72,6 +72,25 @@ two differ. In particular:
 - **Relationships:** `@Relation(onTargetDestroyed = …)`, `ChildOf`, `RelationStore` and `world.relationStore`.
 - **Parallelism:** `@Parallel`, `@Reads`, `@Writes`, `Engine.close()`.
 
+### As built
+
+Where the guide differs from the text above ([plan](../plans/milestone-14.md), its plan check amendments and skeleton
+notes; [guide](../decisions/guide.md)):
+
+- The generator is `ecs-docs`' own, started from json's copy; it also rejects a second level-1 heading, `http://`
+  links, empty links, indented code and fences other than `java`, `java invalid`, `xml`, `text` and `shell`.
+- Examples live in one package per page under `src/test/java/be/imgn/ecs/docs/examples/`, invalid examples under
+  `src/test/resources/invalid/<page>/`, module examples under `src/test/resources/modules/<page>/<module>/`; each page
+  has its `<Page>ExamplesTest`.
+- Coverage is one map per page, `src/test/resources/coverage/<page>.txt`, parsed against the two feature columns of
+  the milestone index; `CoverageTest` also fails on a page still holding a placeholder paragraph.
+- `ecs-docs` joins `excludeArtifacts`; its test compilation adds `-Xlint:-processing`, and a Checkstyle suppression
+  lets example components use public fields ([build-overrides](../decisions/build-overrides.md)).
+- `performance.md` quotes the latest reports by name (Milestone 4 run 2, Milestones 5–10 runs 2 to 4, Milestones
+  11–13 and their sweep), with a section on the paths slower than hand-written code and why, and sections on
+  parallelism and snapshots.
+- Publishing: `scripts/docs-site.sh` is written; the owner runs it.
+
 ## Non-goals
 
 - Reference documentation: the Javadoc stays the reference, and the guide links to it rather than repeating it.

@@ -19,7 +19,7 @@ reviewed, fixed and recorded; the guide (Milestone 14) is written and reviewed, 
 | 11 | done | done | done | done | done | done (thresholds partly set from measurement) | done | done | done |
 | 12 | done | done | done | done | done | done (thresholds partly set from measurement) | done | done | done |
 | 13 | done | done | done | done (legacy path removed) | done | done (thresholds partly set from measurement) | done | done | done |
-| 14 (guide) | done | done | skeleton and all 19 pages done | — | — | — | done | done except the benchmark numbers | to do |
+| 14 (guide) | done | done | skeleton and all 19 pages done | — | — | — | done | done | done |
 
 - Benchmarks run one milestone at a time on a quiet machine; JMH holds `/tmp/jmh.lock`, so verifies meanwhile use
   `-DargLine=-Djmh.ignoreLock=true`.

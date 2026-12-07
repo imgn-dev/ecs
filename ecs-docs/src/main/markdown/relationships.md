@@ -138,8 +138,8 @@ When a target is destroyed, its list is unlinked and each source follows the rel
 - `NONE`: the source keeps the relationship, its target a dead handle, unlinked from any list.
 
 Every removal and destruction a policy causes belongs to the round of the destruction and raises its
-[observer](observers.md) events. A destroy where no relationship was ever linked costs one check.
+[observer](observers.md#adds-and-removes) events. A destroy where no relationship was ever linked costs one check.
 
 The same policies apply when a relationship is added in a buffer with a target that died earlier in the same flush.
 Between ticks, adding a relationship whose target is provisional, `0L` or dead throws `IllegalArgumentException` and
-changes nothing. A [snapshot](serialization.md) keeps relationships and their walk order.
+changes nothing. A [snapshot](serialization.md#what-is-written) keeps relationships and their walk order.

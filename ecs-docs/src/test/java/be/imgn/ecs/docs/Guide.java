@@ -34,8 +34,11 @@ final class Guide {
     /// The invalid examples, one directory per page.
     static final Path INVALID = Path.of("src/test/resources/invalid");
 
-    /// The paragraph a page holds while it is still being written; [CoverageTest] skips its headings.
+    /// The paragraph a page held while it was being written; no page of the finished guide holds it.
     static final String BEING_WRITTEN = "This page is being written.";
+
+    /// How a paragraph standing in for numbers or text still to come starts; no page of the finished guide holds one.
+    static final String PENDING = "Pending:";
 
     private static final Parser PARSER = Parser.builder()
             .extensions(List.of(TablesExtension.create()))
@@ -70,18 +73,20 @@ final class Guide {
         return page.substring(0, page.length() - ".md".length()).replace("-", "");
     }
 
-    /// Returns whether a page holds the [#BEING_WRITTEN] paragraph.
-    static boolean beingWritten(String page) {
-        var found = new boolean[1];
+    /// Returns the paragraphs of a page that stand in for what is still to come: the [#BEING_WRITTEN] paragraph, or
+    /// one starting with [#PENDING].
+    static List<String> placeholders(String page) {
+        var found = new ArrayList<String>();
         page(page).document().accept(new AbstractVisitor() {
             @Override
             public void visit(Paragraph paragraph) {
-                if (text(paragraph).strip().equals(BEING_WRITTEN)) {
-                    found[0] = true;
+                var text = text(paragraph).strip();
+                if (text.equals(BEING_WRITTEN) || text.startsWith(PENDING)) {
+                    found.add(text);
                 }
             }
         });
-        return found[0];
+        return found;
     }
 
     /// Returns the fenced code blocks of every page.

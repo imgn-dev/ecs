@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 /// Every feature of the [milestone index](../docs/milestones/index.md), Milestones 1 to 13, has its section in the
 /// guide. Each page lists the features it covers in `src/test/resources/coverage/<page>.txt`, one `feature =>
-/// heading` per line; a page still being written has its headings checked once it is written.
+/// heading` per line, and every heading exists. No page still holds a placeholder.
 class CoverageTest {
 
     private static final Path INDEX = Path.of("../docs/milestones/index.md");
@@ -39,7 +39,7 @@ class CoverageTest {
         assertThat(problems).isEmpty();
     }
 
-    // Reads one page's map: a page still being written has its headings checked once it is written.
+    // Reads one page's map, checking that every heading exists.
     private static void map(Path file, Map<String, String> mapped, List<String> problems) {
         var name = file.getFileName().toString();
         var page = name.substring(0, name.length() - ".txt".length()) + ".md";
@@ -47,7 +47,6 @@ class CoverageTest {
             problems.add(name + ": no page " + page);
             return;
         }
-        var written = !Guide.beingWritten(page);
         for (var line : Guide.lines(file)) {
             if (line.isBlank() || line.startsWith("#")) {
                 continue;
@@ -57,7 +56,7 @@ class CoverageTest {
             if (mapped.put(parts[0].strip(), target) != null) {
                 problems.add(name + ": " + parts[0].strip() + " is mapped twice");
             }
-            if (written && !Guide.page(page).hasAnchor(parts[1].strip())) {
+            if (!Guide.page(page).hasAnchor(parts[1].strip())) {
                 problems.add(name + ": no heading " + target);
             }
         }
@@ -102,6 +101,18 @@ class CoverageTest {
         if (!stripped.isEmpty() && !stripped.equals("—")) {
             features.add(stripped);
         }
+    }
+
+    @Test
+    void noPageHoldsAPlaceholder() {
+        var placeholders = new ArrayList<String>();
+        for (var page : Guide.pages()) {
+            for (var text : Guide.placeholders(page)) {
+                placeholders.add(page + ": " + text);
+            }
+        }
+
+        assertThat(placeholders).isEmpty();
     }
 
     @Test

@@ -30,10 +30,11 @@ try (var test = TestEngine.builder().hosts(Poison.class).build()) {
     test.tick(Battle.class, 1);
 ```
 
-`hosts(Poison.class)` keeps `Poison`'s systems and observers and builds no other: the other hosts on the test class
-path are not even created, so their systems cannot interfere, however many the module holds. inject still checks
-their dependencies, so whatever they inject must be bound. `groups(...)` filters by group the same way. Both are the [filters](modularity.md#filters) of the engine's configuration, combined with any
-filter the test's own configuration sets.
+`hosts(Poison.class)` keeps `Poison`'s systems and observers and builds no other: the other hosts on the test
+class path are not even created, so their systems cannot interfere, however many the module holds. inject still
+checks their dependencies, so whatever they inject must be bound. `groups(...)` filters by group the same way. Both
+are the [filters](modularity.md#filters) of the engine's configuration, combined with any filter the test's own
+configuration sets.
 
 ## Assertions
 
@@ -65,5 +66,5 @@ The builder takes the engine's configuration with `config(EngineConfig)`, and bi
 `bind(type, instance)`: a fixed clock, a fake network, a recording service. An `EngineConfig` cannot be bound that way,
 since the builder adds its filters to the configuration it is given.
 
-A test of [parallelism](parallelism.md) passes a configuration with workers, and compares the outcome with the same
-test run without them: under the parallel contract, both must be equal.
+A test of [parallelism](parallelism.md#workers) passes a configuration with workers, and compares the outcome with
+the same test run without them: under the parallel contract, both must be equal.

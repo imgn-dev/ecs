@@ -46,9 +46,9 @@ public class Health {
 ```
 
 The fields are copied from the row into an instance before each system call, and back after it. That copy costs every
-member on every call, whatever the system touches: in the Milestone 1 benchmarks, a system updating two small
-components ran 1.9 to 3.5 times faster with accessors than with fields, and a component of many members much more
-than that. [Performance](performance.md) has the measurements.
+member on every call, whatever the system touches: in the latest measurements, a system updating two small components
+ran 2.2 to 2.7 times faster with accessors than with fields, and one reading a component of 16 members more than a
+hundred times faster. [Performance](performance.md#why-accessors-are-faster) has the measurements.
 
 ```java
 public class Regeneration {
@@ -129,9 +129,10 @@ then within a type its fields by name, then its accessor pairs by name. Static f
 
 ## Snapshots and member types
 
-Components are written to [snapshots](serialization.md) unless marked `@Component(serialized = false)`. A serialized
-component's members are primitives, `String`, enums or entity references; any other reference field is marked
-`transient`, which keeps it in its column but leaves it out of snapshots:
+Components are written to [snapshots](serialization.md#what-is-written) unless marked
+`@Component(serialized = false)`. A serialized component's members are primitives, `String`, enums or entity
+references; any other reference field is marked `transient`, which keeps it in its column but leaves it out of
+snapshots:
 
 ```java
 @Component

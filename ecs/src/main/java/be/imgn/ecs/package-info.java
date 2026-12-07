@@ -173,6 +173,32 @@
 ///   that ticks, the others suppressed; the commands recorded since the last flush are discarded.
 /// - **Lifecycle.** The workers start when the engine is built and stop on [Engine#close()], which closing the
 ///   injector calls.
+///
+/// ## Composing an engine
+///
+/// An engine holds the systems and observers of every host whose contribution is on the path. Four ways shape it:
+///
+/// - **Conditions.** A host's inject conditioning annotations, such as `@ConditionalOnProperty`, are copied onto its
+///   contribution, so a host a condition excludes takes its systems and observers with it. Loop code tests an
+///   optional feature with [Engine#hasSystem(Class, String)].
+/// - **Filters.** [EngineConfig#hostFilter(java.util.function.Predicate)] and
+///   [EngineConfig#groupFilter(java.util.function.Predicate)] build only the members of the hosts, and the systems of
+///   the groups, they accept; a system in a phase is filtered by its group, a standalone system and an observer by
+///   their host only. A host none of whose members is built is never created, but its dependencies must still be
+///   bound.
+/// - **Required groups.** [EngineConfig#requireGroups(java.util.Set)] makes engine build fail when a group ends up
+///   with no system built, telling a missing module or a filtered group from one meant to be empty.
+/// - **Several engines.** Each injector holds one world and one engine, sharing no mutable state with the others:
+///   several engines tick in one process, each from its own loop thread.
+///
+/// Components and systems may live in separately compiled modules. Every system and observer records the layout of
+/// each component it was compiled against, and engine build compares it with the component on the path before any
+/// generated class is instantiated:
+///
+/// ```
+/// game.physics.Movement.move (module game.physics) was compiled against component game.core.Position with layout
+/// 0x3c1f6a2be8d0947f, but game.core.Position on the path has layout 0x9a07b1c2d3e4f506: recompile game.physics
+/// ```
 @NullMarked
 package be.imgn.ecs;
 

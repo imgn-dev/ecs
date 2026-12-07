@@ -31,13 +31,16 @@ import be.imgn.inject.Singleton;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ThreadFactory;
 import org.jspecify.annotations.Nullable;
 
@@ -66,19 +69,25 @@ public final class EngineImpl implements Engine {
     private final @Nullable ParallelNode[] nodes;
     private boolean closed;
 
-    /// Builds the engine.
+    /// Builds the engine, in this order: the contributions sorted by host name and the host filter applied; the
+    /// checks of phases over every system of an included host; the members built decided by the group filter; the
+    /// layouts and provided values of the built members checked; the ordering checks; the members created; the
+    /// order computed; the required groups checked.
     ///
     /// @param world the world
     /// @param contributions the systems of every host
     /// @param phases the descriptors of every phase
     /// @param values the descriptors of every provided value
     /// @param config the engine configuration
-    /// @throws IllegalStateException if a check of the provided values fails (before any contribution creates its
-    /// systems), if a system uses a component the world has no descriptor for, if an engine-build check of the
-    /// systems' phases and ordering constraints fails, or if they form a cycle; if systems of one group disagree on
-    /// its parallel declaration, or if the configuration overrides the parallelism of a phase; with workers, if the
-    /// thread factory returns `null`, a virtual thread or a started thread, or if a worker cannot create its
-    /// instance of a `@Parallel` system, every started worker being joined first
+    /// @throws IllegalStateException if a member uses a component whose layout differs from the one it was compiled
+    /// against, or has no descriptor, or if a check of the provided values fails (both before any contribution
+    /// creates a member); if a contribution creates a member engine build did not decide to build, or misses one;
+    /// if a required group has no system built, or is a phase; if a system uses a component the world has no
+    /// descriptor for, if an engine-build check of the systems' phases and ordering constraints fails, or if they
+    /// form a cycle; if systems of one group disagree on its parallel declaration, or if the configuration
+    /// overrides the parallelism of a phase; with workers, if the thread factory returns `null`, a virtual thread
+    /// or a started thread, or if a worker cannot create its instance of a `@Parallel` system, every started
+    /// worker being joined first
     @Inject
     public EngineImpl(
             WorldImpl world,
@@ -88,20 +97,26 @@ public final class EngineImpl implements Engine {
             EngineConfig config) {
         requireNonNull(config, "config");
         this.world = world;
-        var uses = new ArrayList<ValueUse>();
-        for (var contribution : contributions) {
-            uses.addAll(contribution.values());
-        }
+        var configs = ApiAccess.configs();
+        // 1. Order and host filter; 2. phase checks over every system of an included host; 3. the built set.
+        var composition = new Composition(contributions, configs.hostFilter(config));
+        Schedule.checkPhases(composition.known(), phases);
+        composition.decide(configs.groupFilter(config));
+        // 4. Layouts, before any generated class is instantiated; 5. values of the built members.
+        composition.checkLayouts(world);
+        var uses = composition.valueUses();
         var provided = new Values(values, uses);
-        context = new Context(world, provided);
-        var created = new ArrayList<GeneratedSystem>();
+        // 7, checks first: without legacy contributions, every system built is known before creation.
+        var built = composition.builtSystems();
+        var ordered = composition.hasLegacy()
+                ? null
+                : new Schedule(built, composition.known(), phases, provided.edges(built, composition.builtObservers()));
+        // 6. Creation.
+        context = new Context(world, provided, composition);
         var observed = new ArrayList<GeneratedObserver>();
-        for (var contribution : contributions) {
-            created.addAll(List.of(contribution.create(context)));
-            observed.addAll(List.of(contribution.observers(context)));
-        }
+        var created = create(composition, observed);
         context.built();
-        systems = created.toArray(GeneratedSystem[]::new);
+        systems = ordered == null ? created.toArray(GeneratedSystem[]::new) : inOrder(created, composition);
         observed.sort(OBSERVER_ORDER);
         var observers = observed.toArray(GeneratedObserver[]::new);
         attach(observers);
@@ -113,12 +128,15 @@ public final class EngineImpl implements Engine {
             masks[i] = mask(systems[i]);
             infos.add(systems[i].info());
         }
-        schedule = new Schedule(infos, phases, provided.edges(infos, observerNames));
+        schedule = ordered != null
+                ? ordered
+                : new Schedule(infos, known(composition, infos), phases, provided.edges(infos, observerNames));
+        // 8. Required groups.
+        requireGroups(configs.requiredGroups(config));
         index();
         nodes = new ParallelNode[systems.length];
         checkGroups(config);
         world.listen(this::match);
-        var configs = ApiAccess.configs();
         var factory = configs.threadFactory(config);
         var count = configs.workerCount(config);
         if (count < 0) {
@@ -186,6 +204,82 @@ public final class EngineImpl implements Engine {
         var workers = this.workers;
         if (workers != null) {
             workers.stop();
+        }
+    }
+
+    // Asks every contribution for its members, checking that each created only members engine build decided to build.
+    private List<GeneratedSystem> create(Composition composition, List<GeneratedObserver> observed) {
+        var created = new ArrayList<GeneratedSystem>();
+        for (var contribution : composition.contributions()) {
+            for (var system : contribution.create(context)) {
+                composition.checkCreated(contribution, system.info());
+                created.add(system);
+            }
+            for (var observer : contribution.observers(context)) {
+                composition.checkCreated(contribution, observer.info());
+                observed.add(observer);
+            }
+        }
+        return created;
+    }
+
+    // Every system of the included hosts, and those legacy contributions created.
+    private static List<SystemInfo> known(Composition composition, List<SystemInfo> created) {
+        var known = new ArrayList<SystemInfo>(composition.known());
+        var listed = Collections.newSetFromMap(new IdentityHashMap<SystemInfo, Boolean>());
+        listed.addAll(known);
+        for (var info : created) {
+            if (!listed.contains(info)) {
+                known.add(info);
+            }
+        }
+        return known;
+    }
+
+    // The created systems in the order of the built systems, which the schedule computed before creation indexes.
+    private static GeneratedSystem[] inOrder(List<GeneratedSystem> created, Composition composition) {
+        var built = composition.builtSystems();
+        var positions = new IdentityHashMap<SystemInfo, Integer>();
+        for (var i = 0; i < built.size(); i++) {
+            positions.put(built.get(i), i);
+        }
+        var ordered = new GeneratedSystem[built.size()];
+        for (var system : created) {
+            var position = requireNonNull(positions.get(system.info()), "position");
+            checkState(ordered[position] == null, "System %s was created twice", system.info());
+            ordered[position] = system;
+        }
+        for (var i = 0; i < ordered.length; i++) {
+            checkState(
+                    ordered[i] != null,
+                    "System %s was not created by its contribution, though engine build decided to build it",
+                    built.get(i));
+        }
+        return ordered;
+    }
+
+    // A required group must have a built system, in it or in its phases, active or not; a phase is no group.
+    private void requireGroups(Set<Class<? extends Annotation>> required) {
+        var names = new TreeSet<String>();
+        for (var group : required) {
+            names.add(group.getName());
+        }
+        for (var name : names) {
+            var owner = schedule.groupOf(name);
+            if (owner != null) {
+                throw new IllegalStateException(name + " is a phase of group " + owner + ": require " + owner);
+            }
+        }
+        for (var system : systems) {
+            var group = system.info().group();
+            if (group != null) {
+                names.remove(group);
+            }
+        }
+        if (!names.isEmpty()) {
+            throw new IllegalStateException("Required groups have no system built: " + String.join(", ", names)
+                    + ". A group filter or a host filter may exclude their systems, an inject condition may remove"
+                    + " their hosts, their module may be absent, or the annotation may be no group of any system");
         }
     }
 
@@ -440,6 +534,7 @@ public final class EngineImpl implements Engine {
     private static final class Context implements EngineContext {
         private final WorldImpl world;
         private final Values values;
+        private final Composition composition;
         private final Map<MemberKey, CommandBuffer> buffers = new HashMap<>();
         // The components the filtered Query parameters track once every system is created.
         private final List<Integer> tracked = new ArrayList<>();
@@ -447,9 +542,16 @@ public final class EngineImpl implements Engine {
         private final Map<MemberKey, List<Query>> queries = new HashMap<>();
         private boolean built;
 
-        Context(WorldImpl world, Values values) {
+        Context(WorldImpl world, Values values, Composition composition) {
             this.world = world;
             this.values = values;
+            this.composition = composition;
+        }
+
+        @Override
+        public boolean builds(MemberInfo member) {
+            checkState(!built, "Members are created only while the engine is built");
+            return composition.builds(member);
         }
 
         @Override

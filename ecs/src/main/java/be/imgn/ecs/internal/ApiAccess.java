@@ -10,9 +10,12 @@ import be.imgn.ecs.Query;
 import be.imgn.ecs.Template;
 import be.imgn.ecs.spi.Columns;
 import be.imgn.ecs.spi.Table;
+import java.lang.annotation.Annotation;
 import java.lang.invoke.MethodHandles;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ThreadFactory;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /// The engine's access to members of API types that are not part of the API.
@@ -160,6 +163,26 @@ public final class ApiAccess {
         /// @param config the configuration
         /// @return whether each group runs in parallel, by its annotation's binary name; unmodifiable
         Map<String, Boolean> parallel(EngineConfig config);
+
+        /// Returns the host filter, the composition of every filter set.
+        ///
+        /// @param config the configuration
+        /// @return the filter on host classes, or `null` when none is set and every host passes
+        @Nullable
+        Predicate<? super Class<?>> hostFilter(EngineConfig config);
+
+        /// Returns the group filter, the composition of every filter set.
+        ///
+        /// @param config the configuration
+        /// @return the filter on group annotations, or `null` when none is set and every group passes
+        @Nullable
+        Predicate<? super Class<? extends Annotation>> groupFilter(EngineConfig config);
+
+        /// Returns the groups that must have a built system.
+        ///
+        /// @param config the configuration
+        /// @return the required groups; unmodifiable
+        Set<Class<? extends Annotation>> requiredGroups(EngineConfig config);
     }
 
     /// The members of [Template] the engine uses.

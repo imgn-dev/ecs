@@ -105,6 +105,14 @@ final class WorkerContext implements EngineContext {
         return descriptor;
     }
 
+    // A worker instance exists only for a built @Parallel system.
+    @Override
+    public boolean builds(MemberInfo member) {
+        checkOpen();
+        requireNonNull(member, "member");
+        return true;
+    }
+
     /// Closes the context and returns the queries it created, in creation order.
     Query[] close() {
         closed = true;

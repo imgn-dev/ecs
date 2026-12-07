@@ -429,6 +429,33 @@ class ScheduleTest {
         assertThat(schedule.order(UPDATE)).hasSize(10_000);
     }
 
+    @Test
+    void systemsKnownButNotBuiltMakeTheirHostPresentButOrderNothing() {
+        var move = system("a.A", "move", 0, UPDATE, after("b.B", "late"), after("b.B", ""));
+        var late = system("b.B", "late", 0, UPDATE);
+
+        var schedule = new Schedule(List.of(move), List.of(move, late), phases, List.of());
+
+        assertThat(schedule.order(UPDATE)).containsExactly(0);
+        assertThatThrownBy(() -> new Schedule(
+                        List.of(move), List.of(move, system("b.B", "other", 1, UPDATE)), phases, List.of()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("System a.A#move's @After(b.B, method = \"late\") names no system of b.B");
+        assertThatThrownBy(() -> new Schedule(List.of(move, late), List.of(move), phases, List.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("systems must be distinct instances, each of them in known");
+    }
+
+    @Test
+    void thePhaseChecksRunAlone() {
+        systems.add(new SystemInfo("a.A", "draw", 0, UPDATE).withPhase("g.Gone"));
+
+        assertThatThrownBy(() -> Schedule.checkPhases(systems, phases))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage(
+                        "System a.A#draw is in phase g.Gone, which has no descriptor: compile it with ecs-processor");
+    }
+
     /// A hand-written phase descriptor, as ecs-processor generates them.
     static final class Phase extends PhaseDescriptor {
         Phase(String phase, String group, List<String> before, List<String> after) {

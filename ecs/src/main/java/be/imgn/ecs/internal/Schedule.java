@@ -1,5 +1,6 @@
 package be.imgn.ecs.internal;
 
+import static be.imgn.gaia.core.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.ecs.spi.OrderingConstraint;
@@ -10,6 +11,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -65,8 +67,41 @@ public final class Schedule {
     /// the value of each provider edge in it)
     public Schedule(
             List<SystemInfo> systems, Collection<? extends PhaseDescriptor> descriptors, Collection<ValueEdge> values) {
+        this(systems, systems, descriptors, values);
+    }
+
+    /// Checks the systems and phases and computes the defined order of the systems an engine builds, which may be
+    /// fewer than those its hosts declare: the others, which filters excluded, still make their hosts present and
+    /// are seen by the checks of ordering constraints, but are no nodes, so a constraint naming one has no effect.
+    ///
+    /// @param systems the metadata of the systems built, the graph's nodes; the order computed does not depend on
+    /// the list's order
+    /// @param known the metadata of every system of the hosts present, every element of `systems` included (by
+    /// identity)
+    /// @param descriptors the phase descriptors present
+    /// @param values the provider-before-consumer edges, as indices into `systems`, each within one group
+    /// @throws IllegalStateException if an engine-build check fails, naming both systems or the system and the
+    /// phase, or if a group's constraints, phases and provided values form a cycle, naming the cycle in order
+    /// @throws IllegalArgumentException if `systems` holds an instance twice, or one absent from `known`
+    public Schedule(
+            List<SystemInfo> systems,
+            List<SystemInfo> known,
+            Collection<? extends PhaseDescriptor> descriptors,
+            Collection<ValueEdge> values) {
         this.systems = List.copyOf(systems);
-        new Builder(this.systems, descriptors, values).build(this);
+        new Builder(this.systems, List.copyOf(known), descriptors, values).build(this);
+    }
+
+    /// Runs the engine-build checks of phases alone: two descriptors for one phase; a system in a phase with
+    /// no descriptor, or recording a group that differs from its phase descriptor's or that is now a phase;
+    /// a descriptor whose group is now a phase; a phase ordered against another group's phase or group.
+    ///
+    /// @param systems the metadata of every system of the hosts present
+    /// @param descriptors the phase descriptors present
+    /// @throws IllegalStateException if a check fails, naming the system and the phase
+    public static void checkPhases(List<SystemInfo> systems, Collection<? extends PhaseDescriptor> descriptors) {
+        var all = List.copyOf(systems);
+        new Builder(all, all, descriptors, List.of()).check(null);
     }
 
     /// Returns the groups known to the engine: those a system or a phase descriptor names.
@@ -241,6 +276,9 @@ public final class Schedule {
     private static final class Builder {
 
         private final List<SystemInfo> systems;
+        // Every system of the hosts present, and the node of each: -1 for one that is not built.
+        private final List<SystemInfo> known;
+        private final int[] nodeOf;
         private final Map<String, PhaseDescriptor> descriptors = new TreeMap<>();
         private final Set<String> groups = new TreeSet<>();
         // The entry node of each phase, main phases included; its exit node is the next one.
@@ -255,10 +293,27 @@ public final class Schedule {
 
         Builder(
                 List<SystemInfo> systems,
+                List<SystemInfo> known,
                 Collection<? extends PhaseDescriptor> descriptors,
                 Collection<ValueEdge> values) {
             this.systems = systems;
+            this.known = known;
             this.values = values;
+            var nodes = new IdentityHashMap<SystemInfo, Integer>();
+            for (var i = 0; i < systems.size(); i++) {
+                nodes.put(systems.get(i), i);
+            }
+            nodeOf = new int[known.size()];
+            var found = 0;
+            for (var i = 0; i < nodeOf.length; i++) {
+                nodeOf[i] = nodes.getOrDefault(known.get(i), -1);
+                if (nodeOf[i] >= 0) {
+                    found++;
+                }
+            }
+            checkArgument(
+                    nodes.size() == systems.size() && found == systems.size(),
+                    "systems must be distinct instances, each of them in known");
             for (var descriptor : descriptors) {
                 requireNonNull(descriptor, "descriptor");
                 var other = this.descriptors.putIfAbsent(descriptor.phase(), descriptor);
@@ -273,8 +328,9 @@ public final class Schedule {
             }
         }
 
-        void build(Schedule schedule) {
-            for (var info : systems) {
+        // Collects the known groups (those a system or a phase descriptor names) and runs the checks of phases.
+        void check(@Nullable Schedule schedule) {
+            for (var info : known) {
                 var group = info.group();
                 if (group != null) {
                     groups.add(group);
@@ -282,14 +338,25 @@ public final class Schedule {
             }
             for (var descriptor : descriptors.values()) {
                 groups.add(descriptor.group());
-                schedule.phases.put(descriptor.phase(), descriptor.group());
+                if (schedule != null) {
+                    schedule.phases.put(descriptor.phase(), descriptor.group());
+                }
             }
             checkSystemPhases();
             checkPhaseGroups();
             checkPhaseEntries();
+        }
+
+        void build(Schedule schedule) {
+            check(schedule);
             var sorted = sortedSystems();
-            for (var index : sorted) {
-                byHost.computeIfAbsent(systems.get(index).host(), host -> new ArrayList<>())
+            var sortedKnown = new Integer[known.size()];
+            for (var i = 0; i < sortedKnown.length; i++) {
+                sortedKnown[i] = i;
+            }
+            Arrays.sort(sortedKnown, (a, b) -> KEY.compare(known.get(a), known.get(b)));
+            for (var index : sortedKnown) {
+                byHost.computeIfAbsent(known.get(index).host(), host -> new ArrayList<>())
                         .add(index);
             }
             var n = systems.size();
@@ -381,7 +448,7 @@ public final class Schedule {
         }
 
         private void checkSystemPhases() {
-            for (var info : systems) {
+            for (var info : known) {
                 var group = info.group();
                 var phase = info.phase();
                 if (group == null || phase == null) {
@@ -463,18 +530,24 @@ public final class Schedule {
             }
             var form = (constraint.before() ? "@Before(" : "@After(") + constraint.host();
             if (!constraint.method().isEmpty()) {
-                return List.of(precise(info, constraint, hosted, form));
+                var node = nodeOf[precise(info, constraint, hosted, form)];
+                return node < 0 ? List.of() : List.of(node);
             }
             var targets = new ArrayList<Integer>();
+            var matched = false;
             for (var target : hosted) {
-                var other = systems.get(target);
+                var other = known.get(target);
                 if (Objects.equals(other.group(), info.group()) && Objects.equals(other.phase(), info.phase())) {
-                    targets.add(target);
+                    matched = true;
+                    // A system no filter let through is absent: it orders nothing.
+                    if (nodeOf[target] >= 0) {
+                        targets.add(nodeOf[target]);
+                    }
                 }
             }
-            if (targets.isEmpty()) {
+            if (!matched) {
                 var inGroup = hosted.stream()
-                        .anyMatch(target -> Objects.equals(systems.get(target).group(), info.group()));
+                        .anyMatch(target -> Objects.equals(known.get(target).group(), info.group()));
                 throw new IllegalStateException("System " + info + "'s " + form + ") names no system of "
                         + constraint.host() + " in group " + info.group() + " and phase " + info.phase()
                         + (inGroup
@@ -485,11 +558,11 @@ public final class Schedule {
         }
 
         // The precise target of a constraint naming a method, which must be a system of the constraining system's
-        // group.
+        // group; its index in known.
         private int precise(SystemInfo info, OrderingConstraint constraint, List<Integer> hosted, String form) {
             var named = form + ", method = \"" + constraint.method() + "\")";
             for (var target : hosted) {
-                var other = systems.get(target);
+                var other = known.get(target);
                 if (other.method().equals(constraint.method())) {
                     if (other.group() == null) {
                         throw new IllegalStateException("System " + info + "'s " + named + " names " + other

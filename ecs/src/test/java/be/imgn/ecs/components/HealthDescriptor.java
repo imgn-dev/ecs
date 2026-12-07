@@ -8,8 +8,15 @@ import be.imgn.ecs.spi.Table;
 
 /// `Health`'s descriptor, hand-written in the generated shape.
 public final class HealthDescriptor extends ComponentDescriptor {
+    public static final long LAYOUT_HASH = 0x77a0c1d2e3f40516L;
+
     public HealthDescriptor() {
         super(Health.class, ColumnKind.INT, ColumnKind.INT, ColumnKind.REFERENCE);
+    }
+
+    @Override
+    public long layoutHash() {
+        return LAYOUT_HASH;
     }
 
     @Override

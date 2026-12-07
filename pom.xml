@@ -94,6 +94,12 @@
                 <artifactId>jol-core</artifactId>
                 <version>${jol.version}</version>
             </dependency>
+            <!-- The static-state rule of ecs's tests; the parent manages only archunit-junit6, at this version. -->
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit</artifactId>
+                <version>${archunit.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 

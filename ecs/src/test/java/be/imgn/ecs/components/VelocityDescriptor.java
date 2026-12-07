@@ -8,8 +8,15 @@ import be.imgn.ecs.spi.Table;
 
 /// `Velocity`'s descriptor, hand-written in the generated shape.
 public final class VelocityDescriptor extends ComponentDescriptor {
+    public static final long LAYOUT_HASH = 0x5b2e7c4d1a0f9e83L;
+
     public VelocityDescriptor() {
         super(Velocity.class, ColumnKind.FLOAT, ColumnKind.FLOAT);
+    }
+
+    @Override
+    public long layoutHash() {
+        return LAYOUT_HASH;
     }
 
     @Override

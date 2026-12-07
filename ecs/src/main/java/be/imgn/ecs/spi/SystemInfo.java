@@ -4,6 +4,7 @@ import static be.imgn.gaia.core.base.Preconditions.checkArgument;
 import static be.imgn.gaia.core.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
+import java.lang.annotation.Annotation;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -57,7 +58,7 @@ public final class SystemInfo extends MemberInfo {
         this.flush = flush;
         this.components = List.of(components);
         aspect = new AspectNames(this.components, List.of(), List.of(), List.of(), List.of());
-        placement = new Placement(group, 0f, List.of(), SystemAccess.DEFAULT);
+        placement = new Placement(group, 0f, List.of(), SystemAccess.DEFAULT, null);
     }
 
     private SystemInfo(SystemInfo info, AspectNames aspect, Placement placement) {
@@ -116,7 +117,14 @@ public final class SystemInfo extends MemberInfo {
         requireNonNull(phase, "phase");
         checkState(group != null, "A standalone system has no phase: %s", this);
         return new SystemInfo(
-                this, aspect, new Placement(phase, placement.interval(), placement.constraints(), placement.access()));
+                this,
+                aspect,
+                new Placement(
+                        phase,
+                        placement.interval(),
+                        placement.constraints(),
+                        placement.access(),
+                        placement.groupType()));
     }
 
     /// Returns a copy of this metadata with an interval: the system runs at most once per tick, once that much time
@@ -130,7 +138,14 @@ public final class SystemInfo extends MemberInfo {
         checkArgument(
                 interval > 0f && interval <= Float.MAX_VALUE, "interval must be positive and finite: %s", interval);
         return new SystemInfo(
-                this, aspect, new Placement(placement.phase(), interval, placement.constraints(), placement.access()));
+                this,
+                aspect,
+                new Placement(
+                        placement.phase(),
+                        interval,
+                        placement.constraints(),
+                        placement.access(),
+                        placement.groupType()));
     }
 
     /// Returns a copy of this metadata with ordering constraints, from the method's `@Before` and `@After`
@@ -146,7 +161,12 @@ public final class SystemInfo extends MemberInfo {
         return new SystemInfo(
                 this,
                 aspect,
-                new Placement(placement.phase(), placement.interval(), List.of(constraints), placement.access()));
+                new Placement(
+                        placement.phase(),
+                        placement.interval(),
+                        List.of(constraints),
+                        placement.access(),
+                        placement.groupType()));
     }
 
     /// Returns the binary name of the system's group annotation.
@@ -252,7 +272,14 @@ public final class SystemInfo extends MemberInfo {
     public SystemInfo withAccess(SystemAccess access) {
         requireNonNull(access, "access");
         return new SystemInfo(
-                this, aspect, new Placement(placement.phase(), placement.interval(), placement.constraints(), access));
+                this,
+                aspect,
+                new Placement(
+                        placement.phase(),
+                        placement.interval(),
+                        placement.constraints(),
+                        access,
+                        placement.groupType()));
     }
 
     /// Returns the system's access, read once when the engine is built. The engine adds the access of provided
@@ -264,6 +291,46 @@ public final class SystemInfo extends MemberInfo {
         return placement.access();
     }
 
+    /// Returns a copy of this metadata with its group's class literal, which an `EngineConfig` group filter is given.
+    /// The generated contribution chains it right after the constructor, on every grouped system; for a system in a
+    /// phase, it is the group the phase names.
+    ///
+    /// @param groupType the group annotation
+    /// @return a copy with that group type
+    /// @throws NullPointerException if `groupType` is `null`
+    /// @throws IllegalStateException if the system is standalone
+    /// @throws IllegalArgumentException if `groupType`'s binary name is not [#group()]
+    /// @since 0.1.0
+    public SystemInfo withGroupType(Class<? extends Annotation> groupType) {
+        requireNonNull(groupType, "groupType");
+        var group = this.group;
+        checkState(group != null, "A standalone system has no group: %s", this);
+        checkArgument(
+                groupType.getName().equals(group),
+                "groupType %s is not the group of %s, %s",
+                groupType.getName(),
+                this,
+                group);
+        return new SystemInfo(
+                this,
+                aspect,
+                new Placement(
+                        placement.phase(),
+                        placement.interval(),
+                        placement.constraints(),
+                        placement.access(),
+                        groupType));
+    }
+
+    /// Returns the class literal of the system's group, which a group filter is given.
+    ///
+    /// @return the group annotation (for a system in a phase, the group the phase names); `null` for a standalone
+    /// system, and until [#withGroupType(Class)] sets it
+    /// @since 0.1.0
+    public @Nullable Class<? extends Annotation> groupType() {
+        return placement.groupType();
+    }
+
     @Override
     public String toString() {
         return host() + "#" + method();
@@ -273,5 +340,9 @@ public final class SystemInfo extends MemberInfo {
             List<String> all, List<String> none, List<String> any, List<String> changed, List<String> added) {}
 
     private record Placement(
-            @Nullable String phase, float interval, List<OrderingConstraint> constraints, SystemAccess access) {}
+            @Nullable String phase,
+            float interval,
+            List<OrderingConstraint> constraints,
+            SystemAccess access,
+            @Nullable Class<? extends Annotation> groupType) {}
 }

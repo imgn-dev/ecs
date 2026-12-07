@@ -8,8 +8,15 @@ import be.imgn.ecs.spi.Table;
 
 /// `Position`'s descriptor, hand-written in the generated shape.
 public final class PositionDescriptor extends ComponentDescriptor {
+    public static final long LAYOUT_HASH = 0x3c1f6a2be8d0947fL;
+
     public PositionDescriptor() {
         super(Position.class, ColumnKind.FLOAT, ColumnKind.FLOAT);
+    }
+
+    @Override
+    public long layoutHash() {
+        return LAYOUT_HASH;
     }
 
     @Override

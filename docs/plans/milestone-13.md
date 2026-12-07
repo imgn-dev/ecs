@@ -457,3 +457,42 @@ filtered empty returns an empty group, as for a group with no system.
 - `ZeroAllocationTest` reads exactly 0 bytes over two engines and their workers.
 - Every benchmark meets its threshold, and the non-regression ratios hold.
 - An implementation review by a separate agent, its blockers and majors fixed.
+
+## Runtime notes for the processor
+
+Written by step 1 (`m13-runtime`); binding for step 2.
+
+- **SPI as built**, with the interim defaults of the order of work:
+  - `ComponentDescriptor.layoutHash()` throws `UnsupportedOperationException` by default.
+  - `SystemContribution.hostType()` is `@Nullable` and returns `null`; `members()` and `layouts()` return
+    `List.of()`. Step 2 makes the three abstract, `hostType()` non-null, and deletes `Composition`'s legacy path
+    (`hasLegacy`, the second `Schedule` in `EngineImpl`).
+  - `EngineContext.builds(MemberInfo)` is abstract already: `IllegalStateException` once the engine is built,
+    `IllegalArgumentException` for an instance no included contribution's `members()` returned.
+  - `SystemInfo.withGroupType(Class)` keeps every other `with...` value, and every other copy keeps the group type, so
+    the chain order is free; the contract's order (right after the constructor) is still the one to generate.
+  - `LayoutUse(String method, String component, long layoutHash)`, NPE on a null name.
+- **What the engine reads, and when**: `hostType()` of every contribution; for an included one, `members()`,
+  `layouts()` and `values()` before any `create`; `create` and `observers` once each, in host-name order. Value uses
+  and layout uses are matched to members by method name within their contribution.
+- **Creation check**: every system and observer a contribution with a non-null `hostType()` returns must be a member
+  `builds` answered `true` for, by identity, and every built system must be returned; the generated `info` fields must
+  therefore be the instances `members()` lists, as the contract shows.
+- **Group filter**: a grouped `SystemInfo` without `withGroupType` fails engine build only when a group filter is set
+  ("System H#m has no group type, which the group filter is given: recompile H with ecs-processor").
+- **Messages** the end-to-end tests can assert:
+  - "`<host binary name>.<method>` (`<origin>`) was compiled against component `<C>` with layout 0x%016x, but `<C>`
+    on the path has layout 0x%016x: recompile `<hint>`";
+  - "`<host>.<method>` (`<origin>`) uses component `<C>`, which has no descriptor on the path: add its module or
+    recompile `<hint>`";
+  - `<origin>` is `module <name>`, the host class's code source location, or `an unknown location`; `<hint>` is the
+    module name or the location.
+  - "Required groups have no system built: `<names, sorted>`. A group filter or a host filter may exclude their
+    systems, an inject condition may remove their hosts, their module may be absent, or the annotation may be no
+    group of any system"; "`<phase>` is a phase of group `<group>`: require `<group>`".
+- **Hand-written fixtures**: `ecs`'s `PositionDescriptor`, `VelocityDescriptor` and `HealthDescriptor` already
+  override `layoutHash()` with a `LAYOUT_HASH` constant; the others, and every hand-written contribution in `ecs`
+  and `ecs-benchmarks`, are step 2's migration.
+- **Static state**: `StaticStateTest` (ArchUnit core, `com.tngtech.archunit:archunit` at the parent's
+  `${archunit.version}`, test scope) checks `ecs/target/classes`, generated classes included. A generated class adding
+  a static field of another type than the rule's must be added to its allow-list with a reason.

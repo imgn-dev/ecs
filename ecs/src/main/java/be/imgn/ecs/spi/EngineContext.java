@@ -98,4 +98,14 @@ public interface EngineContext {
     /// build checks every value use before it calls any contribution)
     /// @since 0.1.0
     ValueDescriptor value(String binaryName);
+
+    /// Tells whether engine build decided to build a member: its contribution creates the member only then, so a
+    /// member a filter excludes is never instantiated, and looks up nothing.
+    ///
+    /// @param member one of the very instances its contribution's [SystemContribution#members()] returned
+    /// @return `true` if the member is built
+    /// @throws NullPointerException if `member` is `null`
+    /// @throws IllegalArgumentException if no contribution listed that instance in its members
+    /// @since 0.1.0
+    boolean builds(MemberInfo member);
 }

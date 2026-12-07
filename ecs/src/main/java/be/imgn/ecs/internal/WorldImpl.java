@@ -501,6 +501,16 @@ public final class WorldImpl implements World {
         return registry.id(binaryName);
     }
 
+    /// Returns a component's descriptor by binary name.
+    ///
+    /// @param binaryName the component type's binary name
+    /// @return its descriptor, or `null` if the world has none for it
+    @Nullable
+    ComponentDescriptor descriptor(String binaryName) {
+        var id = registry.id(binaryName);
+        return id < 0 ? null : registry.type(id).descriptor();
+    }
+
     /// Returns the world's change counter.
     int counter() {
         return support.counter();

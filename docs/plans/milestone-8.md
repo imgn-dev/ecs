@@ -27,6 +27,34 @@ off `ecs-design`, each a worktree under `.claude/worktrees/`, squashed and merge
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-8-plan-check.md) found no blocker; these points override the steps below:
+
+- Step 2 exempts observers from every system-only check, each with a test: `HostStep.checkAspectAnnotations`
+  (aspect annotations on an observer and its parameters), Milestone 6's value placement, Milestone 7's
+  `@Changed`/`@Added` placement, Milestone 4's misplaced-annotation check (`@Interval`, `@Flush`, `@Before`, `@After`
+  on an observer get one observer-specific error, not a second "add a group or phase annotation"), and
+  `SystemChecker`'s kind rule (an observer is never a no-entity system: `@EntityId` and exclusion-only filters are
+  valid on it).
+- `GeneratedObserver`'s match array grows for every new table (`match(int tableId, boolean matches)` called by the
+  tables listener for each table), so it never reads past its end.
+- Add events are deduplicated on the full entity handle (index and generation), never the index alone; create
+  events need no deduplication.
+- Create runs that hold an observed removal are applied one operation at a time, like runs on existing entities.
+- `CommandBuffer` gains `drain()`, which clears operations and value tables but keeps the range, applied and
+  resolved records; unit-tested.
+- Capturing into a side buffer copies only the stamps that buffer tracks, and `track()` reaches the side buffers, so
+  Milestone 7's "both tables track or neither" holds.
+- Each table carries a precomputed "destroy observed" flag set by the tables listener, so a destroy costs one branch.
+- Milestone 7's per-operation presence is computed for observed added components too, not only tracked ones.
+- `EngineImpl` calls `observers(context)` before `context.built()`.
+- `ObserverInfo`'s default `all()` is the observed component plus every component parameter; the contribution always
+  chains `withAspect` when an observer has a `@Nullable` parameter.
+- `begin()`/`since()` are generated for an observer whose only change filter is on a `Query` parameter.
+- The between-ticks failure path of `World` and `Store` calls is new: it discards pending events, side buffers and
+  observer buffers and resets the guard depth.
+
 ## Contract between generated code and the runtime
 
 Steps 1 and 2 run in parallel, so they share these signatures exactly. Everything else is the owning step's choice.

@@ -1,22 +1,5 @@
 # Milestone 11: Parallelism
 
-## Affected by component-shapes
-
-[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
-revised before its own plan. Line numbers refer to this file.
-
-- Lines 53, 282: per-participant "own flyweights" → own `$C$$Impl` instances, allocated on the worker's thread.
-- Lines 82–83: the non-goal "flyweights are the user's classes" is stale: hot-path instances are generated
-  `$C$$Impl` subclasses, which can carry padding fields (the vision's remedy).
-- Lines 612–613: the remedy "padded flyweights generated as subclasses of non-final components" → padding fields
-  in `$C$$Impl` (every component is non-final now).
-- Lines 574–577, 586: the parallel baselines' "flyweight classes" → baselines per component shape, padded alike;
-  `move(Position, ...)` uses accessor interfaces.
-- Line 607: "one field store per entity": with accessors, per-entity writes go to the columns and the instance
-  stores only `$row`, so false-sharing exposure differs by shape.
-- Lines 563, 625: `-prof gc`/`gc.alloc.rate.norm` → exact per-thread allocation counts on every participant
-  thread.
-
 ## Scope
 
 - **Worker threads from a user `ThreadFactory`**: `EngineConfig.workers(threadFactory)` (count
@@ -42,7 +25,10 @@ revised before its own plan. Line numbers refer to this file.
   component's writers in a parallel group, like any state the engine cannot see (a documented misuse).
 - **Conflict edges and the full graph**: one edge from each system to every later system it conflicts with (later in
   the defined order), added to the ordering, phase entry/exit and `@Flush` barrier edges of Milestone 4, then the whole
-  graph reduced transitively (vision §7.11 "Between systems: the graph").
+  graph reduced transitively (vision §7.11 "Between systems: the graph"). Milestone 4 builds that graph only at engine
+  build (`Schedule`) and ticks a flat array with flush indices; a parallel group keeps the reduced graph for its ticks,
+  its keyless phase entry and exit nodes as empty nodes completed inline, while a sequential group keeps Milestone 4's
+  flat array and flush indices.
 - **Graph execution on the workers** (vision §7.11 "Running the graph"): predecessor counts in an
   `AtomicIntegerArray` reset each tick from a preallocated `int[]`, a lock-free ready queue sized to the node count,
   empty barrier nodes completed inline, inactive and non-firing interval systems (and `@Parallel` nodes with no rows)
@@ -50,11 +36,11 @@ revised before its own plan. Line numbers refer to this file.
   a remaining-node counter that ends the tick, a registry of open chunked nodes, the wake rule, and a join protocol
   under which only workers that took part in a tick must leave it.
 - **`@Parallel` per-entity systems**: rows split into chunks fixed per tick, one generated system instance per
-  participant (own flyweights, stores, queries), one command buffer per chunk applied in chunk order, in any group,
-  in a sequential group and in a system's own tick; without workers, Milestone 1's `run(delta)` on the loop thread
-  with the system's own buffer, sequentially in row order (vision §7.11 "Inside a system", §4.1, §7.3 "During a
-  tick"). `@Parallel` combines with `@Flush` (the barrier follows the node's
-  last chunk) and with `@Interval` (one accumulator check per node).
+  participant (own `$C$$Impl` instances, stores, queries), one command buffer per chunk applied in chunk order, in any
+  group, in a sequential group and in a system's own tick; without workers, Milestone 1's `run(delta)` on the loop
+  thread with the system's own buffer, sequentially in row order (vision §7.11 "Inside a system", §4.1, §7.3 "During
+  a tick"). `@Parallel` combines with `@Flush` (the barrier follows the node's last chunk) and with `@Interval` (one
+  accumulator check per node).
 - **Hand-off and failures**: a preallocated reusable barrier on volatile/atomic state with spin-then-park; worker
   throwables caught into preallocated slots, the tick stops starting systems, every participant that joined still
   leaves, the first throwable is rethrown on the loop thread with the others suppressed (vision §4.3 "Failures",
@@ -62,12 +48,12 @@ revised before its own plan. Line numbers refer to this file.
 - **Flushes on workers**: a `@Flush` node in a parallel group applies buffers and dispatches observers on the
   thread that completes it, which may be a worker; observers still never run concurrently with systems or with each
   other (vision §7.11; cross-milestone rule: "observers run on the loop thread" is not a guarantee).
-- **False-sharing measures** (vision §7.11 "False sharing"): every system instance is padded, so it separates the
-  state of systems that run concurrently; per-worker instances allocated by each worker on its own thread; all
-  runtime-owned state written per entity or per hand-off padded on both sides with `byte` padding fields, whose
-  offsets a unit test checks; detection by
-  `FalseSharingBenchmark` against a padded reference after young and full collections, and a remedy chosen here if it
-  fails; the padding's own benefit measured by running the benchmarks against an unpadded build of `ecs` too.
+- **False-sharing measures** (vision §7.11 "False sharing"): every system instance is padded, so it separates the state
+  of systems that run concurrently; per-worker instances allocated by each worker on its own thread; all runtime-owned
+  state written per entity or per hand-off padded on both sides with `byte` padding fields, whose offsets a unit test
+  checks; detection by `FalseSharingBenchmark` against a padded reference after young and full collections, and a remedy
+  chosen here if it fails; the padding's own benefit measured by running the benchmarks against an unpadded build of
+  `ecs` too.
 - **Scaling benchmark** with hardware-neutral speed-up criteria relative to hand-written parallel baselines, and gated
   coordination costs (vision §8.5; [benchmark-criteria](../decisions/benchmark-criteria.md)).
 
@@ -79,8 +65,8 @@ revised before its own plan. Line numbers refer to this file.
 - Snapshots (Milestone 12); several engines per process and `EngineConfig` filters (Milestone 13).
 - Running small parallel groups inline automatically: no switch is built; `smallGroup` bounds the cost of a
   one-system group and `breakEven` reports where splitting starts to pay.
-- Padding user component classes: flyweights are the user's classes (§3); the vision's remedies apply only if
-  `FalseSharingBenchmark` fails.
+- Padding components: hot-path instances are generated `$C$$Impl` subclasses, which could carry padding fields
+  (the vision's remedy), but get none unless `FalseSharingBenchmark` fails.
 
 ## Modules
 
@@ -143,11 +129,14 @@ public record SystemAccess(List<String> reads, List<String> writes,   // keys by
                            boolean groupParallel,                     // the group's parallel declaration
                            boolean parallel) {}                       // @Parallel
 
-public final class SystemInfo {   // Milestones 1 to 7; its constructor takes this too, from generated constants
+public final class SystemInfo {   // Milestones 1 to 10, plus:
+    public SystemInfo withAccess(SystemAccess access);   // copy, chained last by the contribution
     public SystemAccess access(); // read once at engine build; value access is added by the engine (Milestone 6)
-}
+}                                 // default access: no keys, not declared, groupParallel true, parallel false
 
 public abstract class GeneratedSystem {          // extends a package-private class of 128 `byte` padding fields
+    public final int tableCount();                // engine-only: the matching tables, for chunk planning
+    public final Table table(int index);
     // @Parallel systems only: generated overrides; the base methods throw UnsupportedOperationException
     public GeneratedSystem newWorkerInstance(EngineContext context);    // on the worker's own thread
     public boolean openNode(float delta);         // primary instance, on the starting thread; false: no run
@@ -279,22 +268,23 @@ through `query(info, ...)`, each worker instance's through its per-participant c
   holes) with subclass fields that fit, so a superclass of `long` padding leaves subclass `int`, `boolean` and
   compressed reference fields at offset 12, before the padding (checked on JDK 25). Padding is therefore made of `byte`
   fields, which start right after the header and leave no gap. `GeneratedSystem` starts with 128 `byte` padding fields,
-  so every system instance separates the objects allocated after it (its flyweights, stores and queries, created by its
-  constructor) from those of the system allocated before; per-worker instances add allocation on the worker's own
-  thread. Runtime objects written per entity or per hand-off are padded on both sides through their class hierarchy: a
-  padding superclass of 128 `byte` fields, the hot fields, and a padding subclass of 144 `byte` fields (some of its
-  bytes fill holes among the hot fields). They are: `Commands` cursors and `recording` flags and the `Query` in-use
-  bitmask (held in padded internal objects, so the public classes keep their shape), parked slots, failure slots and the
-  `first` word, each node's chunk and finished counters, the queue's `head` and `tail`, the join word with the failed
-  flag, and the world's change counter (advanced at every system start, flush and observer batch, `begin()` and `end()`,
-  on workers too, and at the end of every tick, completed or failed). A unit test checks the result, not the scheme: for
-  every padded class, each field declared below the padding superclass lies at least 128 bytes from the object's start
-  and from its end (instance size), and for `GeneratedSystem` and a generated system class, every field of theirs lies
-  at least 128 bytes from the start; under the default header and under `-XX:+UseCompactObjectHeaders`. Array-backed
-  per-participant slots use strides of 32 `int`s or 16 `long`s, slot `i` at `(i + 1) × stride`, with one extra stride
-  at the end, so no slot shares a line with the array header or with the object after the array. Every array of a
-  per-chunk buffer keeps its last 128 bytes unwritten (capacity checks stop short of them), so buffers of chunks run at
-  the same time never share a written line, wherever a collector places them.
+  so every system instance separates the objects allocated after it (its `$C$$Impl` instances, stores and queries,
+  created by its constructor) from those of the system allocated before; per-worker instances add allocation on the
+  worker's own thread. Runtime objects written per entity or per hand-off are padded on both sides through their class
+  hierarchy: a padding superclass of 128 `byte` fields, the hot fields, and a padding subclass of 144 `byte` fields
+  (some of its bytes fill holes among the hot fields). They are: `Commands` cursors and `recording` flags and the
+  `Query` in-use bitmask (held in padded internal objects, so the public classes keep their shape), parked slots,
+  failure slots and the `first` word, each node's chunk and finished counters, the queue's `head` and `tail`, the join
+  word with the failed flag, and the world's change counter (advanced at every system start, flush and observer batch,
+  `begin()` and `end()`, on workers too, and at the end of every tick, completed or failed). A unit test checks the
+  result, not the scheme: for every padded class, each field declared below the padding superclass lies at least 128
+  bytes from the object's start and from its end (instance size), and for `GeneratedSystem` and a generated system
+  class, every field of theirs lies at least 128 bytes from the start; under the default header and under
+  `-XX:+UseCompactObjectHeaders`. Array-backed per-participant slots use strides of 32 `int`s or 16 `long`s, slot `i` at
+  `(i + 1) × stride`, with one extra stride at the end, so no slot shares a line with the array header or with the
+  object after the array. Every array of a per-chunk buffer keeps its last 128 bytes unwritten (capacity checks stop
+  short of them), so buffers of chunks run at the same time never share a written line, wherever a collector places
+  them.
 
 ## Usage examples
 
@@ -418,8 +408,9 @@ try {
   on the workers), `commands.activate`/`deactivate`.
 - **Milestone 6**: value slots (fields of the `@Singleton` value descriptors) and provider/consumer edges (the value
   resource keys), the per-run null check.
-- **Milestone 7**: the atomic change counter and its failed-tick advance, `begin()`/`since()` called once per system
-  per tick, latest stamps raised once per table in a `finally` (here once per chunk).
+- **Milestone 7**: the change counter (made atomic here once workers exist) and its failed-tick advance,
+  `begin()`/`since()` called once per system per tick, latest stamps raised once per table in a `finally` (here once
+  per chunk).
 - **Milestone 8**: observers dispatched at flushes, including a `@Flush` barrier released on a worker; the observer
   guard (`tick`, `close()` from an observer).
 - **Milestone 9**: `RelationStore<C>` access (a writable one is rejected on `@Parallel`); cascades at flushes.
@@ -560,7 +551,7 @@ to exactly zero; every tenth tick is preceded by a 2 ms busy-wait, so workers pa
 ### Performance
 
 Milestone 1's harness rules apply unchanged (forks, iterations, heap, JDK, ratio errors and the rerun rule), with
-throughput mode unless stated and `-prof gc`. Notation: `e(P)` and `b(P)` are the engine and baseline scores with
+throughput mode unless stated. Notation: `e(P)` and `b(P)` are the engine and baseline scores with
 `P` participants; `P = 1` is the engine without a `ThreadFactory` and the baseline's sequential loop. Ratio
 `r(P) = e(P) / b(P)`; speed-ups `S_e(P) = e(P) / e(1)` and `S_b(P) = b(P) / b(1)`; the speed-up gate
 `S_e(P) / S_b(P)` has the relative error √Σ(eᵢ/sᵢ)² over its four scores, and the rerun rule applies to it.
@@ -570,21 +561,25 @@ to every P not above C, the number of performance cores of Milestone 1's gating 
 (`sysctl -n hw.perflevel0.physicalcpu` on macOS; the physical core count on a machine without core types) and
 stated in the report with the JVM's `availableProcessors()`. Absolute `S_e(P)` and `S_b(P)` are reported for every P.
 
-**Baselines**: every hand-written parallel baseline runs P platform threads synchronized by a hand-written
-spin-then-park barrier, with the engine's chunk sizes, and pads each thread's flyweights and bookkeeping with the
-engine's scheme: the baseline's own flyweight classes (benchmark classes, not user components) extend a padding
-superclass of 128 `byte` fields and are instantiated through a padding subclass of 144 `byte` fields. An
-`ecs-benchmarks` unit test applies the field-offset check of *Padding* to these classes, so the baseline is free of
-false sharing under any collector by construction. The idiomatic
-hand-written parallel SoA loop is reported for each workload.
+**Baselines**: one per component shape (accessors, fields), each library shape gated against its own, as in
+Milestone 1. Every hand-written parallel baseline runs P platform threads synchronized by a hand-written
+spin-then-park barrier, with the engine's chunk sizes, and pads each thread's per-entity instances and bookkeeping
+with the engine's scheme: the baseline's own instance classes of each shape (benchmark classes, not user components:
+each shape's per-entity view of the columns) extend a padding superclass of 128 `byte` fields and
+are instantiated through a padding subclass of 144 `byte` fields. An `ecs-benchmarks` unit test applies the
+field-offset check of *Padding* to these classes, so the baseline is free of false sharing under any collector by
+construction. The idiomatic hand-written parallel SoA loop is reported for each workload. The workloads whose subject
+is the per-entity loop (`parallelHeavy`, `parallelLight`, `breakEven` and `FalseSharingBenchmark`) run in both
+shapes; those whose subject is scheduling (`independentSystems`, `chains`, `smallGroup`) run in the accessor shape.
 
 `ParallelScalingBenchmark` workloads, each gated at every gated P by `r(P) ≥ 0.90` and `S_e(P) ≥ 0.90 × S_b(P)`
 unless stated:
 
 - `parallelHeavy`, 1M and 100k entities: one `@Parallel` system `simulate(Particle, @Read Field, @Delta float)`
   doing 16 dependent multiply-add steps per entity.
-- `parallelLight`, 1M entities: one `@Parallel` `move(Position, @Read Velocity, @Delta float)`, memory-bound:
-  `r(P) ≥ 0.85` and `S_e(P) ≥ 0.85 × S_b(P)`.
+- `parallelLight`, 1M entities: one `@Parallel` `move(Position, @Read Velocity, @Delta float)` (in the accessor shape
+  `position.x(position.x() + velocity.dx() * delta)`, in the field shape `position.x += velocity.dx * delta`),
+  memory-bound: `r(P) ≥ 0.85` and `S_e(P) ≥ 0.85 × S_b(P)`.
 - `independentSystems`, 100k entities in one table holding `C0..C15`: 16 hosts with one `@Update` system each,
   writing its own component with the heavy body. Baseline: system `i` runs on thread `i mod P`, then the barrier.
 - `chains`, 100k entities: 16 systems in 16 hosts forming 4 independent chains of 4 systems writing one component
@@ -603,24 +598,29 @@ unless stated:
 earlier milestone's benchmark still meet their own thresholds, and Milestone 1's per-entity iteration benchmark passes
 Milestone 1's non-regression rule against the build before this milestone.
 
-**`FalseSharingBenchmark`**: workloads `parallelLight` at 1M entities and `independentLight` (`independentSystems`
-with a light body: one field store per entity), at every gated P from 4. Variants: `asBuilt` (engine built and
-entities created in `@Setup(Level.Trial)`, no forced collection), `afterYoungGcs` (`@Setup(Level.Iteration)`
-allocates short-lived garbage until the young collector's `GarbageCollectorMXBean` count rose by at least 3, failing
-otherwise) and `afterFullGc` (three `System.gc()` calls in `@Setup(Level.Iteration)`); each forked with G1 and with
+**`FalseSharingBenchmark`**: workloads `parallelLight` at 1M entities and `independentLight` (`independentSystems` with
+a light body: one member write per entity), at every gated P from 4, in both shapes: a field-shape write is a store into
+the system's `$C$$Impl` instance, which also holds the row, while an accessor-shape write goes to the column and the
+instance stores only `$row`, so the two expose false sharing differently. Variants: `asBuilt` (engine built and entities
+created in `@Setup(Level.Trial)`, no forced collection), `afterYoungGcs` (`@Setup(Level.Iteration)` allocates
+short-lived garbage until the young collector's `GarbageCollectorMXBean` count rose by at least 3, failing otherwise)
+and `afterFullGc` (three `System.gc()` calls in `@Setup(Level.Iteration)`); each forked with G1 and with
 `-XX:+UseParallelGC`. Gate, for every variant, collector and P: `r(P) ≥ 0.85` against the padded baseline in the same
-variant. If it fails, this milestone adopts one of the vision's remedies (re-allocating per-worker state on its
-worker after a collection, or padded flyweights generated as subclasses of non-final components), records the choice
-in a decision record, and the gate must then pass.
+variant. If it fails, this milestone adopts one of the vision's remedies (re-allocating per-worker state on its worker
+after a collection, or padding fields in the generated `$C$$Impl` classes), records the choice in a decision record, and
+the gate must then pass.
 
 **Padded against unpadded** (owner's request at the Phase 2 milestones gate): `FalseSharingBenchmark` and
-`ParallelScalingBenchmark` also run against the unpadded build, by Milestone 1's non-regression protocol (both builds
-in one session on the gating machine, forks alternating, three each), for every workload, variant, collector and gated
-P. Gate: padded / unpadded ≥ 0.95 everywhere (the padding never costs beyond noise). Reported: the ratio with its
-error for each cell, and the same ratio for the hand-written baselines with and without their padding (run in one
-JMH session, as `` variants), which shows whether the workload exposes false sharing on that machine at all.
-If no cell shows a gain above the noise rule's 5 %, the numbers go to the owner, who decides whether the padding
-stays (its cost is at most 272 bytes per padded object and nothing per entity).
+`ParallelScalingBenchmark` also run against the unpadded build, by Milestone 1's non-regression protocol (both builds in
+one session on the gating machine, forks alternating, three each), for every workload, variant, collector and gated P.
+Gate: padded / unpadded ≥ 0.95 everywhere (the padding never costs beyond noise). Reported: the ratio with its error
+for each cell, and the same ratio for the hand-written baselines with and without their padding (run in one JMH session,
+as `@Param padded` variants), which shows whether the workload exposes false sharing on that machine at all. If no cell
+shows a gain above the noise rule's 5 %, the padding still stays (its cost is at most 272 bytes per padded object and
+nothing per entity) and the numbers are recorded in [benchmark-criteria](../decisions/benchmark-criteria.md): the owner
+delegated this decision on 2026-12-07.
 
-**Allocation**: `gc.alloc.rate.norm` < 0.01 B/op for every workload and every P (for `FalseSharingBenchmark`, the
-`asBuilt` variant: the others allocate in their setup on purpose), and the exact zero-allocation test above.
+**Allocation**: exact per-thread counts (`com.sun.management.ThreadMXBean.getThreadAllocatedBytes`), as Milestone 1's
+allocation tests count them, on every participant thread (the benchmark thread and each worker): zero bytes over N
+ticks after warm-up for every workload, shape and P (for `FalseSharingBenchmark`, the `asBuilt` variant: the others
+allocate in their setup on purpose), and the exact zero-allocation test above.

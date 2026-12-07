@@ -38,30 +38,42 @@ import be.imgn.ecs.tests.changes.components.$HealthBar$$Component;
 import be.imgn.ecs.tests.changes.components.$Hunter$$Component;
 import be.imgn.ecs.tests.changes.components.$Meter$$Component;
 import be.imgn.ecs.tests.changes.components.$Prey$$Component;
+import be.imgn.ecs.tests.components.$Armor$$Component;
 import be.imgn.ecs.tests.components.$Brain$$Component;
 import be.imgn.ecs.tests.components.$Burning$$Component;
 import be.imgn.ecs.tests.components.$Charge$$Component;
+import be.imgn.ecs.tests.components.$Chilled$$Component;
+import be.imgn.ecs.tests.components.$Corpse$$Component;
 import be.imgn.ecs.tests.components.$Crate$$Component;
 import be.imgn.ecs.tests.components.$Dead$$Component;
+import be.imgn.ecs.tests.components.$Echo$$Component;
+import be.imgn.ecs.tests.components.$Ember$$Component;
 import be.imgn.ecs.tests.components.$Enemy$$Component;
+import be.imgn.ecs.tests.components.$Exploding$$Component;
 import be.imgn.ecs.tests.components.$Flare$$Component;
 import be.imgn.ecs.tests.components.$Follower$$Component;
 import be.imgn.ecs.tests.components.$Frozen$$Component;
 import be.imgn.ecs.tests.components.$Health$$Component;
 import be.imgn.ecs.tests.components.$Hitbox$$Component;
+import be.imgn.ecs.tests.components.$Hostile$$Component;
 import be.imgn.ecs.tests.components.$Inventory$$Component;
+import be.imgn.ecs.tests.components.$Kindle$$Component;
+import be.imgn.ecs.tests.components.$Locus$$Component;
 import be.imgn.ecs.tests.components.$Mob$$Component;
 import be.imgn.ecs.tests.components.$Poisoned$$Component;
 import be.imgn.ecs.tests.components.$Portal$$Component;
 import be.imgn.ecs.tests.components.$Position$$Component;
 import be.imgn.ecs.tests.components.$Previous$$Component;
 import be.imgn.ecs.tests.components.$Shield$$Component;
+import be.imgn.ecs.tests.components.$Spark$$Component;
 import be.imgn.ecs.tests.components.$Sprite$$Component;
 import be.imgn.ecs.tests.components.$Stamina$$Component;
 import be.imgn.ecs.tests.components.$Target$$Component;
 import be.imgn.ecs.tests.components.$Targeting$$Component;
 import be.imgn.ecs.tests.components.$Temperature$$Component;
+import be.imgn.ecs.tests.components.$Trigger$$Component;
 import be.imgn.ecs.tests.components.$Velocity$$Component;
+import be.imgn.ecs.tests.components.$Vitality$$Component;
 import be.imgn.ecs.tests.components.Position;
 import be.imgn.ecs.tests.components.Simulation;
 import be.imgn.ecs.tests.components.Target;
@@ -71,6 +83,20 @@ import be.imgn.ecs.tests.kinds.$Chores$$Systems;
 import be.imgn.ecs.tests.kinds.$Metronome$$Systems;
 import be.imgn.ecs.tests.kinds.$Rhythm$$Systems;
 import be.imgn.ecs.tests.kinds.$Tamperer$$Systems;
+import be.imgn.ecs.tests.observers.$Alpha$$Systems;
+import be.imgn.ecs.tests.observers.$Armory$$Systems;
+import be.imgn.ecs.tests.observers.$Audio$$Systems;
+import be.imgn.ecs.tests.observers.$Bookkeeping$$Systems;
+import be.imgn.ecs.tests.observers.$Drifter$$Systems;
+import be.imgn.ecs.tests.observers.$Embers$$Systems;
+import be.imgn.ecs.tests.observers.$Failing$$Systems;
+import be.imgn.ecs.tests.observers.$Freeze$$Systems;
+import be.imgn.ecs.tests.observers.$Heat$$Value;
+import be.imgn.ecs.tests.observers.$ListenerPosition$$Value;
+import be.imgn.ecs.tests.observers.$Scripted$$Systems;
+import be.imgn.ecs.tests.observers.$VitalityRules$$Systems;
+import be.imgn.ecs.tests.observers.$Wards$$Systems;
+import be.imgn.ecs.tests.observers.$Zeta$$Systems;
 import be.imgn.ecs.tests.ordering.$Arrow$$Systems;
 import be.imgn.ecs.tests.ordering.$Effects$$Systems;
 import be.imgn.ecs.tests.ordering.$Followers$$Systems;
@@ -139,7 +165,19 @@ class InjectTest {
             $HealthBar$$Component.class,
             $Hunter$$Component.class,
             $Meter$$Component.class,
-            $Prey$$Component.class);
+            $Prey$$Component.class,
+            $Armor$$Component.class,
+            $Chilled$$Component.class,
+            $Corpse$$Component.class,
+            $Echo$$Component.class,
+            $Ember$$Component.class,
+            $Exploding$$Component.class,
+            $Hostile$$Component.class,
+            $Kindle$$Component.class,
+            $Locus$$Component.class,
+            $Spark$$Component.class,
+            $Trigger$$Component.class,
+            $Vitality$$Component.class);
 
     private static final List<Class<?>> CONTRIBUTIONS = List.of(
             $Caretaker$$Systems.class,
@@ -213,7 +251,19 @@ class InjectTest {
             $Survey$$Systems.class,
             $Tallies$$Systems.class,
             $Ward$$Systems.class,
-            $Weathervane$$Systems.class);
+            $Weathervane$$Systems.class,
+            $Alpha$$Systems.class,
+            $Armory$$Systems.class,
+            $Audio$$Systems.class,
+            $Bookkeeping$$Systems.class,
+            $Drifter$$Systems.class,
+            $Embers$$Systems.class,
+            $Failing$$Systems.class,
+            $Freeze$$Systems.class,
+            $Scripted$$Systems.class,
+            $VitalityRules$$Systems.class,
+            $Wards$$Systems.class,
+            $Zeta$$Systems.class);
 
     private static final List<Class<?>> VALUES = List.of(
             $ActiveCamera$$Value.class,
@@ -227,7 +277,9 @@ class InjectTest {
             $RenderAlpha$$Value.class,
             $Small$$Value.class,
             $Tiny$$Value.class,
-            $Gust$$Value.class);
+            $Gust$$Value.class,
+            $Heat$$Value.class,
+            $ListenerPosition$$Value.class);
 
     @Test
     void factoriesExistForTheHosts() {

@@ -29,15 +29,18 @@ import be.imgn.ecs.tests.components.Brain;
 import be.imgn.ecs.tests.components.Burning;
 import be.imgn.ecs.tests.components.Crate;
 import be.imgn.ecs.tests.components.Dead;
+import be.imgn.ecs.tests.components.Ember;
 import be.imgn.ecs.tests.components.Enemy;
 import be.imgn.ecs.tests.components.Frozen;
 import be.imgn.ecs.tests.components.Health;
 import be.imgn.ecs.tests.components.Hitbox;
+import be.imgn.ecs.tests.components.Kindle;
 import be.imgn.ecs.tests.components.Poisoned;
 import be.imgn.ecs.tests.components.Position;
 import be.imgn.ecs.tests.components.Previous;
 import be.imgn.ecs.tests.components.Shield;
 import be.imgn.ecs.tests.components.Simulation;
+import be.imgn.ecs.tests.components.Spark;
 import be.imgn.ecs.tests.components.Sprite;
 import be.imgn.ecs.tests.components.Stamina;
 import be.imgn.ecs.tests.components.Target;
@@ -45,6 +48,8 @@ import be.imgn.ecs.tests.components.Temperature;
 import be.imgn.ecs.tests.components.Velocity;
 import be.imgn.ecs.tests.kinds.Rhythm;
 import be.imgn.ecs.tests.kinds.Steady;
+import be.imgn.ecs.tests.observers.Cycle;
+import be.imgn.ecs.tests.observers.Embers;
 import be.imgn.ecs.tests.values.Camera;
 import be.imgn.ecs.tests.values.Cameras;
 import be.imgn.ecs.tests.values.Dials;
@@ -80,6 +85,7 @@ class ZeroAllocationTest {
     private static final float STEADY_DELTA = 0.25f;
     private static final int SPRITES = 100;
     private static final int TALLIED = 1_000;
+    private static final int OBSERVED = 100;
 
     // Runs a step through the warm-up, then returns the bytes this thread allocates over the measured runs.
     private static long allocatedBytes(Runnable step) {
@@ -354,6 +360,42 @@ class ZeroAllocationTest {
             assertThat(tallies.bodies()).isEqualTo(3 + 2 * ((runs - 1) / 2));
             healths.read(entities[3], health);
             assertThat(health.points).isEqualTo(runs);
+        }
+    }
+
+    /// Observers: every tick creations, additions consuming a provided value, removals captured and cascading into a
+    /// second pass, and destructions all fire, as do the observed world and store calls between ticks.
+    @Test
+    void observersAllocateNothing() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var world = engine.world();
+            var spark = world.newValue(Spark.class);
+            spark.energy = 3;
+            for (var i = 0; i < OBSERVED; i++) {
+                world.add(world.create(), spark);
+                world.add(world.create(), Ember.class);
+            }
+            var anchor = world.create();
+            var kindles = world.store(Kindle.class);
+            var cycle = engine.systems(Cycle.class);
+            var embers = injector.getInstance(Embers.class);
+
+            var allocated = allocatedBytes(() -> {
+                world.add(anchor, Kindle.class);
+                kindles.remove(anchor);
+                cycle.tick(DELTA);
+            });
+
+            assertThat(allocated).isZero();
+            // Not vacuous: each event fired on every run, the removals cascaded into an ember, and the additions
+            // heard every provided heat.
+            var runs = WARM_UP + MEASURED;
+            var created = runs;
+            var added = OBSERVED + runs;
+            assertThat(embers.counts()).containsExactly(created, added, 3 * runs, runs, OBSERVED + runs, runs, runs);
+            assertThat(world.entityCount()).isEqualTo(2 * OBSERVED + 1);
+            assertThat(embers.heard()).isPositive();
         }
     }
 

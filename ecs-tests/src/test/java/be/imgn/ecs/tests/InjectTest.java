@@ -105,6 +105,22 @@ import be.imgn.ecs.tests.ordering.$Kindling$$Systems;
 import be.imgn.ecs.tests.ordering.$Lifecycle$$Systems;
 import be.imgn.ecs.tests.ordering.$Spawning$$Systems;
 import be.imgn.ecs.tests.ordering.$Watch$$Systems;
+import be.imgn.ecs.tests.relations.$Genealogy$$Systems;
+import be.imgn.ecs.tests.relations.$Kinsfolk$$Systems;
+import be.imgn.ecs.tests.relations.$Rewriter$$Systems;
+import be.imgn.ecs.tests.relations.$Squads$$Systems;
+import be.imgn.ecs.tests.relations.$Transforms$$Systems;
+import be.imgn.ecs.tests.relations.components.$Clasp$$Component;
+import be.imgn.ecs.tests.relations.components.$Global$$Component;
+import be.imgn.ecs.tests.relations.components.$Holder$$Component;
+import be.imgn.ecs.tests.relations.components.$Ident$$Component;
+import be.imgn.ecs.tests.relations.components.$LastAttacker$$Component;
+import be.imgn.ecs.tests.relations.components.$Leader$$Component;
+import be.imgn.ecs.tests.relations.components.$Local$$Component;
+import be.imgn.ecs.tests.relations.components.$Owner$$Component;
+import be.imgn.ecs.tests.relations.components.$Targets$$Component;
+import be.imgn.ecs.tests.relations.components.$Tether$$Component;
+import be.imgn.ecs.tests.relations.components.$Within$$Component;
 import be.imgn.ecs.tests.values.$ActiveCamera$$Value;
 import be.imgn.ecs.tests.values.$Big$$Value;
 import be.imgn.ecs.tests.values.$Cameras$$Systems;
@@ -179,7 +195,18 @@ class InjectTest {
             $Muffled$$Component.class,
             $Spark$$Component.class,
             $Trigger$$Component.class,
-            $Vitality$$Component.class);
+            $Vitality$$Component.class,
+            $Clasp$$Component.class,
+            $Global$$Component.class,
+            $Holder$$Component.class,
+            $Ident$$Component.class,
+            $LastAttacker$$Component.class,
+            $Leader$$Component.class,
+            $Local$$Component.class,
+            $Owner$$Component.class,
+            $Targets$$Component.class,
+            $Tether$$Component.class,
+            $Within$$Component.class);
 
     private static final List<Class<?>> CONTRIBUTIONS = List.of(
             $Caretaker$$Systems.class,
@@ -265,7 +292,12 @@ class InjectTest {
             $Scripted$$Systems.class,
             $VitalityRules$$Systems.class,
             $Wards$$Systems.class,
-            $Zeta$$Systems.class);
+            $Zeta$$Systems.class,
+            $Genealogy$$Systems.class,
+            $Kinsfolk$$Systems.class,
+            $Rewriter$$Systems.class,
+            $Squads$$Systems.class,
+            $Transforms$$Systems.class);
 
     private static final List<Class<?>> VALUES = List.of(
             $ActiveCamera$$Value.class,

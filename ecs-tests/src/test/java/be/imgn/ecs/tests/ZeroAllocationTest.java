@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import be.imgn.ecs.Aspect;
+import be.imgn.ecs.ChildOf;
 import be.imgn.ecs.Engine;
 import be.imgn.ecs.Query;
 import be.imgn.ecs.Store;
@@ -50,6 +51,11 @@ import be.imgn.ecs.tests.kinds.Rhythm;
 import be.imgn.ecs.tests.kinds.Steady;
 import be.imgn.ecs.tests.observers.Cycle;
 import be.imgn.ecs.tests.observers.Embers;
+import be.imgn.ecs.tests.relations.Genealogy;
+import be.imgn.ecs.tests.relations.Kindred;
+import be.imgn.ecs.tests.relations.Layout;
+import be.imgn.ecs.tests.relations.components.Global;
+import be.imgn.ecs.tests.relations.components.Local;
 import be.imgn.ecs.tests.values.Camera;
 import be.imgn.ecs.tests.values.Cameras;
 import be.imgn.ecs.tests.values.Dials;
@@ -455,6 +461,64 @@ class ZeroAllocationTest {
             assertThat(sprite.frame).isEqualTo(Math.round((SPRITES - 1) * 0.5f));
             assertThat(sprite.visible).isTrue();
         }
+    }
+
+    /// Relationships: every run re-targets a child between two roots between ticks, the transforms walk both
+    /// hierarchies recursively, and a squad mustered in one buffer with provisional parents and prey is
+    /// disbanded the next tick, its destruction cascading to its members and removing its hunter's prey,
+    /// events the observers count.
+    @Test
+    void relationshipsAllocateNothing() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var world = engine.world();
+            var first = relationNode(world, 1, 0);
+            var second = relationNode(world, 0, 1);
+            var child = relationNode(world, 2, 2);
+            var leaf = relationNode(world, 3, 3);
+            var childOf = new ChildOf();
+            childOf.parent = first;
+            world.add(child, childOf);
+            childOf.parent = child;
+            world.add(leaf, childOf);
+            var layout = engine.systems(Layout.class);
+            var kindred = engine.systems(Kindred.class);
+            var parents = new long[] {first, second};
+            var runs = new int[1];
+
+            var allocated = allocatedBytes(() -> {
+                childOf.parent = parents[runs[0]++ & 1];
+                world.add(child, childOf);
+                layout.tick(DELTA);
+                kindred.tick(DELTA);
+            });
+
+            assertThat(allocated).isZero();
+            // Not vacuous: every squad but the last was disbanded, its hunter losing its prey, and the last run's
+            // walk reached the leaf through the child's current parent.
+            var total = WARM_UP + MEASURED;
+            var genealogy = injector.getInstance(Genealogy.class);
+            assertThat(genealogy.fallen()).isEqualTo(total - 1);
+            assertThat(genealogy.lost()).isEqualTo(total - 1);
+            assertThat(world.entityCount()).isEqualTo(4 + Genealogy.MEMBERS + 2);
+            var global = new Global();
+            world.store(Global.class).read(leaf, global);
+            var parent = parents[(total - 1) & 1];
+            var local = new Local();
+            world.store(Local.class).read(parent, local);
+            assertThat(global.x).isEqualTo(local.x + 2 + 3);
+            assertThat(global.y).isEqualTo(local.y + 2 + 3);
+        }
+    }
+
+    private static long relationNode(World world, float x, float y) {
+        var entity = world.create();
+        var local = new Local();
+        local.x = x;
+        local.y = y;
+        world.add(entity, local);
+        world.add(entity, new Global());
+        return entity;
     }
 
     /// Entities over four tables, `move`'s and `forget`'s, and the churn between ticks: each run destroys 100

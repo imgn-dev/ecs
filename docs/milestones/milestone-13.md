@@ -1,32 +1,18 @@
 # Milestone 13: Modularity and testing support
 
-## Affected by component-shapes
-
-[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
-revised before its own plan. Line numbers refer to this file.
-
-- Lines 24, 60–61: the hash "of its field layout", per field in declaration order → over the published layout:
-  per column in layout order, member name, shape (field or accessor), type, kind and `@EntityRef`.
-- Lines 28–29: fields generated code cannot reach use `VarHandle`s from `privateLookupIn` in the component's own
-  module (still no `opens`); a supertype field in another module is a compile error.
-- Lines 70, 381–382: "no static field other than `static final` primitive or `String` constants" →
-  `$C$$Impl` also declares `static final VarHandle` fields.
-- Line 164: "a flyweight initializer" / stale `load`/`store` call → `$C$$Impl`'s initializer and its generated
-  members (`$attach`, `$row`, `$load`, `$store`).
-- Lines 228–229, 314–316: `final class Position` with fields, `new Position()`, `velocity.dx = 2` → the
-  vision's accessor interfaces: `world.newValue(...)`, `velocity.dx(2)`; 210's factory likewise.
-- Lines 374–375: hash tests add a shape change (field ↔ accessor pair) and accessor renames.
-- Lines 450–458: `flyweightBaseline` → one baseline per component shape; `gc.alloc.rate.norm` → exact
-  per-thread allocation counts.
-
 ## Scope
 
-- **Layout hashes across separately compiled modules**: each component descriptor exposes a hash of its field layout;
-  each contribution records, for every system and observer, the hashes of the components it was compiled against;
-  engine build compares them before any generated system or observer is instantiated, and fails with a clear message
-  when they differ or when a component has no descriptor on the path (vision §7.18 "Separate compilation").
+- **Layout hashes across separately compiled modules**: each component descriptor exposes a hash of its published
+  layout (Milestone 1's `LAYOUT` constant: per column in layout order, its shape, member name, kind, `@EntityRef` flag
+  and type, plus the relation flag); each contribution records, for every system and observer, the hashes of the
+  components it was compiled against; engine build compares them before any generated system or observer is
+  instantiated, and fails with a clear message when they differ or when a component has no descriptor on the path
+  (vision §7.18 "Separate compilation").
 - **Module path**: the `ecs` runtime and user applications run as named JPMS modules, without reflection or opened
-  packages; factories registered with inject's `register-factories` goal or by hand (vision §7.18 "Module path", §5).
+  packages: members generated code cannot reach directly are reached through `VarHandle`s that `$C$$Impl` obtains
+  with `MethodHandles.privateLookupIn` in the component's own module, which needs no `opens` (a stored member
+  inherited from a supertype in another module is a compile error, Milestone 1); factories registered with inject's
+  `register-factories` goal or by hand (vision §7.18 "Module path", §5).
 - **Conditions copied onto contributions**: the host's conditioning annotations are copied onto `$Host$$Systems`, so a
   host excluded by an inject condition takes its systems and observers with it (vision §4.1 "Contribution", §7.18
   "Composing an engine").
@@ -57,9 +43,10 @@ revised before its own plan. Line numbers refer to this file.
 
 ## Modules
 
-- **`ecs-processor`**: computes the layout hash of every component (64-bit FNV-1a over a canonical string of the tag and
-  relation flags and, per field in declaration order, its name, kind, type binary name and `@EntityRef` flag) and emits
-  it as the descriptor's `LAYOUT_HASH` constant; gives every contribution the host's class literal, its members'
+- **`ecs-processor`**: computes the layout hash of every component (64-bit FNV-1a over the UTF-8 bytes of a canonical
+  string: a first line `relation` or `component`, then Milestone 1's `LAYOUT` constant, one line per column in layout
+  order with its shape, field or accessor name, kind, `@EntityRef` flag and type; a tag's layout is empty) and emits it
+  as the descriptor's `LAYOUT_HASH` constant; gives every contribution the host's class literal, its members'
   `SystemInfo` and `ObserverInfo` as `members()` (each `SystemInfo` with its group's class literal, for a phase system
   the group its `@PhaseAnnotation` names), and one `LayoutUse` per (member, component) pair, reading `LAYOUT_HASH` from
   descriptors compiled earlier (`VariableElement.getConstantValue()`) and computing it for components of the same
@@ -67,7 +54,9 @@ revised before its own plan. Line numbers refer to this file.
   member's own `SystemInfo` or `ObserverInfo`, and calls the host provider's `get()` only when the first member passes,
   once per contribution (systems and observers share the instance); copies every host annotation meta-annotated
   `@ConditioningAnnotation` (by qualified name) onto the contribution with gaia's `Annotation.of(AnnotationMirror)`.
-  Generated classes declare no static field other than `static final` primitive or `String` constants.
+  Generated classes declare no static field other than `static final` constants of immutable values: primitives,
+  `String`, `$C$$Impl`'s `VarHandle`s (component-shapes) and Milestone 12's `List<SerializedField>` built with
+  `List.of`.
 - **`ecs`**: the SPI additions below; at engine build, filters and the layout check before any member is instantiated,
   then `requireGroups`; `EngineConfig.hostFilter`, `groupFilter`, `requireGroups`; the module descriptor (below). The
   factory registration chosen in Milestone 1 (`register-factories` or by hand) is kept; this milestone verifies it on
@@ -105,7 +94,8 @@ module be.imgn.ecs.testing {
 ```java
 package be.imgn.ecs;
 
-public final class EngineConfig {                 // each method returns a changed copy
+public final class EngineConfig {                 // Milestones 1 and 11, plus; each returns a changed copy, read by the
+                                                  // engine through ApiAccess (no public getters)
     // A system is built if its host passes the host filter and, unless standalone, its group (for a phase system,
     // the phase's group) passes the group filter. Observers are built if their host passes the host filter. Both
     // accept everything by default; each call is ANDed with the filter already set, so an application's filter and
@@ -124,12 +114,15 @@ declaration and every call site under the parent's `-Xlint:all -Werror`.
 SPI additions (`be.imgn.ecs.spi`):
 
 ```java
-public abstract class ComponentDescriptor {      // plus:
-    public abstract long layoutHash();            // returns the generated LAYOUT_HASH
+public abstract class ComponentDescriptor {      // Milestones 1, 9 and 12, plus:
+    public abstract long layoutHash();            // generated: returns LAYOUT_HASH
     // its @EntityRef flags are those entityRef(column) reports (Milestone 9)
 }
 
-public final class SystemInfo {                  // Milestones 1 to 11, plus; its constructor takes it too:
+public final class SystemInfo {                  // Milestones 1 to 11, plus (a copy, as withAspect and withPhase:
+                                                  // the constructor is at Checkstyle's 7-parameter limit):
+    public SystemInfo withGroupType(Class<? extends Annotation> groupType);   // NPE; IAE unless its binary name
+                                                  // is group(); ISE for a standalone system
     public @Nullable Class<? extends Annotation> groupType();  // the group's class literal (a phase system: the
 }                                                 // group its phase names); null for a standalone system
 public record LayoutUse(String method, String component, long layoutHash) {}   // binary name, hash compiled against
@@ -161,10 +154,12 @@ group that differs from the phase descriptor's) over every system of an included
 decides on a stale `groupType()`; the group filter on each grouped member; for each built member, its
 `LayoutUse`s against the `World`'s descriptors by binary name: a missing descriptor or a different hash fails engine
 build before any generated class is instantiated, so a removed or changed component never surfaces as a
-`NoClassDefFoundError` from a flyweight initializer or a `NoSuchMethodError` from a stale `load`/`store` call. Members
-excluded by a filter are not checked: they never load. Then Milestone 4's ordering checks and Milestone 6's value
-checks over the built members (a filtered ordering target counts as absent), the factory methods, and finally
-`requireGroups`. The message names the host and method, the component, both hashes, and
+`NoClassDefFoundError` from `$C$$Impl`'s initializer or a `NoSuchMethodError` from a stale call to one of its
+generated members (`$attach`, `$row`, `$load`, `$store`, `$copyIn`). Members excluded by a filter are not checked:
+they never load. Then Milestone 4's ordering checks (which see every system of an included host, as Milestone 5's
+standalone systems are seen, while only built systems become nodes; a target on an excluded host counts as absent)
+and Milestone 6's value checks over the built members, the factory methods, and finally `requireGroups`. The message
+names the host and method, the component, both hashes, and
 where the stale code comes from: the host's module when it is named, otherwise its code source location.
 
 ```java
@@ -205,9 +200,9 @@ public final class EntityAssert extends AbstractAssert<EntityAssert, Long> {
     public EntityAssert isDestroyed();
     public EntityAssert has(Class<?>... components);                       // tags included
     public EntityAssert doesNotHave(Class<?>... components);
-    // Reads the entity's C into factory.get() through world.store(type) and asserts on it. Fails when the entity is
-    // dead or lacks C; IAE for a tag (use has).
-    public <C> ObjectAssert<C> component(Class<C> type, Supplier<C> factory);
+    // Reads the entity's C into world.newValue(type) through world.store(type) and asserts on that detached value,
+    // in either component shape. Fails when the entity is dead or lacks C; IAE for a tag (use has).
+    public <C> ObjectAssert<C> component(Class<C> type);
 }
 ```
 
@@ -226,7 +221,7 @@ Components and systems in separate Maven and JPMS modules:
 ```java
 // module game.core
 @Component
-public final class Position { public float x; public float y; }
+public interface Position { float x(); void x(float x); float y(); void y(float y); }   // the vision's accessors
 
 // module game.physics, compiled against game.core
 public final class Movement {
@@ -243,7 +238,8 @@ module game.physics {
 }
 ```
 
-If `game.core` gains a field in `Position` and `game.physics` is not recompiled, engine build fails:
+If `game.core` gains a member in `Position` (or turns an accessor pair into a field, or renames one) and
+`game.physics` is not recompiled, engine build fails:
 
 ```
 Movement.move (module game.physics) was compiled against component game.core.Position with layout 0x3c1f…,
@@ -311,15 +307,15 @@ void moveAppliesVelocity() {
             .build()) {
         var world = test.world();
         long entity = world.create();
-        world.add(entity, new Position());
-        var velocity = new Velocity();
-        velocity.dx = 2;
+        world.add(entity, world.newValue(Position.class));
+        var velocity = world.newValue(Velocity.class);
+        velocity.dx(2);
         world.add(entity, velocity);
 
         test.tick(Update.class, 0.5f);
 
         assertThat(test).entity(entity).isAlive().has(Position.class, Velocity.class)
-                .component(Position.class, Position::new).extracting(p -> p.x).isEqualTo(1f);
+                .component(Position.class).extracting(Position::x).isEqualTo(1f);
         assertThat(test).hasEntitiesMatching(Aspect.with(Position.class).without(Frozen.class), 1);
     }
 }
@@ -341,7 +337,8 @@ void moveAppliesVelocity() {
   in the factory method; method names unique across a class's systems and observers.
 - **Milestone 9**: `RelationStore<C>` uses recorded, the relation flag in the hash.
 - **Milestone 11**: worker threads (several engines each with workers; `TestEngine.close()` stops them).
-- **Milestone 12**: the isolated-compilation harness of `ecs-tests`.
+- **Milestone 12**: the isolated-compilation harness of `ecs-tests` (`IsolatedFixture`'s isolated mode), and the
+  `List<SerializedField>` constant its descriptors declare (the static-field rule allows it).
 
 Milestone 10 adds no system or observer code, so nothing here requires it.
 
@@ -356,30 +353,33 @@ condition evaluation on generated factories, `Injector.create()`, `Injector.buil
 copying annotations; gaia-processing-testing 0.2.0 `TestCompiler` and `Compilation.generatedFiles()` (class files
 included) for compiling modules in sequence.
 
-**Missing: per-injector condition properties.** In inject 0.2.0, conditions read only `System.getProperty`
-(`DefaultContext.systemProperties()`); the constructor taking a property map is package-private and
-`Injector.Builder` offers no property. Two engines in one JVM composed by `@ConditionalOnProperty` (a client and a
-server) cannot differ, and tests that vary properties race when run concurrently.
+**Missing: per-injector condition properties.** In inject 0.2.0, and still on inject's main (0.2.1-SNAPSHOT, checked
+2026-12-07), conditions read only `System.getProperty` (`DefaultContext.systemProperties()`); the constructor taking a
+property map is package-private and `Injector.Builder` offers no property. Two engines in one JVM composed by
+`@ConditionalOnProperty` (a client and a server) cannot differ, and tests that vary properties race when run
+concurrently.
 
 - *Proposed API*: `Injector.Builder.property(String name, String value)` and `properties(Map<String, String>)`,
   consulted by the `ConditionContext` before system properties; `TestEngine.Builder.property(...)` would delegate
   to it.
-- *Workaround inside ecs*: compose engines that differ within one JVM with `EngineConfig` filters (filtered hosts are
-  not created, but their dependencies must be bound; see Non-goals); condition tests load their fixtures through their
-  own class loaders and hold JUnit's `@ResourceLock(Resources.SYSTEM_PROPERTIES)` while they set and restore properties.
+- *Workaround inside ecs* (this milestone uses it): compose engines that differ within one JVM with `EngineConfig`
+  filters (filtered hosts are not created, but their dependencies must be bound; see Non-goals); condition tests load
+  their fixtures through their own class loaders and hold JUnit's `@ResourceLock(Resources.SYSTEM_PROPERTIES)` while
+  they set and restore properties.
 
 ## Test requirements
 
 **Processor tests** (gaia-processing-testing): `LAYOUT_HASH` equal for identical layouts in different compilations
-and different for each single change (field added, removed, renamed, reordered, retyped, `@EntityRef` toggled,
-tag to data, `@Relation` toggled); contributions list every member's `SystemInfo` or `ObserverInfo`, each
-`SystemInfo` with its `groupType()` (a phase system with the phase's group, `null` for a standalone system) and
-one `LayoutUse` per component a member uses (parameters, `@Nullable`, aspects, `Store`, `RelationStore`, `Query`,
-`@Changed`/`@Added`, observed components); a component from an earlier compilation is recorded with its descriptor's
-constant; each member's instantiation is guarded by `builds`; the contribution's constructor takes `Provider<Host>`
-  and calls `get()` at most once, after the first passing `builds`; conditioning annotations, with their values, are
-copied onto `$Host$$Systems`, others are not; generated classes declare only `static final` primitive or `String`
-static fields. This milestone adds no compile error.
+and different for each single change (field or accessor pair added, removed, renamed, reordered, retyped, a field
+turned into an accessor pair or back, `@EntityRef` toggled on a field or a getter, tag to data, `@Relation`
+toggled); contributions list every member's `SystemInfo` or `ObserverInfo`, each `SystemInfo` with its `groupType()`
+(a phase system with the phase's group, `null` for a standalone system) and one `LayoutUse` per component a member
+uses (parameters, `@Nullable`, aspects, `Store`, `RelationStore`, `Query`, `@Changed`/`@Added`, observed components);
+a component from an earlier compilation is recorded with its descriptor's constant; each member's instantiation is
+guarded by `builds`; the contribution's constructor takes `Provider<Host>` and calls `get()` at most once, after the
+first passing `builds`; conditioning annotations, with their values, are copied onto `$Host$$Systems`, others are
+not; generated classes declare only `static final` static fields of the immutable types listed under Modules. This
+milestone adds no compile error.
 
 **Runtime unit tests** (`ecs`):
 
@@ -399,7 +399,9 @@ static fields. This milestone adds no compile error.
   the group's systems are all inactive; `Standalone.class` throws `IllegalArgumentException`; a phase fails engine
   build naming its group; calls add up.
 - An ArchUnit rule: every static field of a class in `be.imgn.ecs..` is `final` and of a primitive type, `String`, an
-  enum, `Class` or `VarHandle`; any other type needs an entry in the rule, with its reason.
+  enum, `Class` or `VarHandle`; any other field needs an entry in the rule, with its reason (today: `ApiAccess`'s
+  bridges, set once by their API class's static initializer and holding no engine state; `EngineConfig.DEFAULTS`, an
+  immutable value; empty arrays; stateless comparators and the `ApiAccess` bridges cached in `static final` fields).
 
 **End-to-end tests** (`ecs-tests`), fixtures compiled and loaded through Milestone 12's harness:
 
@@ -447,14 +449,15 @@ Layout checks and filters run at engine build, and `ecs-testing` is test code: n
 
 - Every earlier benchmark still meets its thresholds; Milestone 1's `IterationBenchmark` passes Milestone 1's
   non-regression rule against the build before this milestone.
-- `SeveralEnginesBenchmark`: an abstract class with `library`, `flyweightBaseline` and `idiomaticBaseline` over a
+- `SeveralEnginesBenchmark`: an abstract class with one baseline per component shape (Milestone 1's method names:
+  `accessor` and `accessorBaseline`, `field` and `fieldBaseline`) and `idiomaticBaseline`, over a
   `Scope.Thread` state holding one engine (its own injector) of 100k entities in one table running Milestone 1's
   `move`, and the baselines over arrays of their own; two subclasses, `OneThread` (`@Threads(1)`) and `TwoThreads`
   (`@Threads(2)`), so each engine runs on its own thread. Milestone 1's harness rules otherwise. A per-thread score is
-  JMH's aggregate score divided by the thread count. Gate: (library per-thread 2T / library 1T) ≥ 0.95 ×
-  (flyweightBaseline per-thread 2T / flyweightBaseline 1T), which isolates shared state in `ecs` from hardware effects
-  (turbo, shared caches and memory bandwidth) that the baseline suffers too; and `library` / `flyweightBaseline` at
-  `TwoThreads` meets `IterationBenchmark`'s 100k threshold (≥ 0.95). The idiomatic ratios are reported;
-  `gc.alloc.rate.norm` < 0.01 B/op.
+  JMH's aggregate score divided by the thread count. Gate, in each shape: (library per-thread 2T / library 1T)
+  ≥ 0.95 × (baseline per-thread 2T / baseline 1T), which isolates shared state in `ecs` from hardware effects (turbo,
+  shared caches and memory bandwidth) that the baseline suffers too; and library / baseline at `TwoThreads` meets
+  `IterationBenchmark`'s 100k threshold of that shape. The idiomatic ratios are reported. Allocation is measured
+  exactly per thread (Milestone 1's harness): 0 bytes per tick in steady state on both loop threads.
 - Engine build: reported only (time and allocation for 100 hosts of 3 systems each, with and without filters), since
   setup may be slow (vision §8.6).

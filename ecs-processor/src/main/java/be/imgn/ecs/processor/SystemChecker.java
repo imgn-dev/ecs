@@ -208,12 +208,17 @@ final class SystemChecker {
             return placement;
         }
         var descriptor = ClassName.of(type).generatedName("Phase");
-        if (placement == null || context.elements().getTypeElement(descriptor.canonicalName()) == null) {
-            diagnostics
-                    .on(method)
-                    .annotation(annotation)
-                    .error("The phase @" + type.getSimpleName() + " has no descriptor, " + descriptor.simpleName()
-                            + ": compile it with ecs-processor");
+        String problem = null;
+        if (placement == null) {
+            problem = "The phase @" + type.getSimpleName() + " cannot place " + method.getSimpleName()
+                    + ": its group is not a @GroupingAnnotation, or it is marked both a group and a phase; recompile @"
+                    + type.getSimpleName();
+        } else if (context.elements().getTypeElement(descriptor.canonicalName()) == null) {
+            problem = "The phase @" + type.getSimpleName() + " has no descriptor, " + descriptor.simpleName()
+                    + ": compile it with ecs-processor";
+        }
+        if (problem != null) {
+            diagnostics.on(method).annotation(annotation).error(problem);
             return null;
         }
         return placement;

@@ -303,6 +303,39 @@ class ScheduleTest {
     }
 
     @Test
+    void aHostLevelTargetWithNoSystemInTheGroupFails() {
+        system("a.A", "x", 0, UPDATE, after("b.B", ""));
+        system("b.B", "y", 0, RENDER);
+
+        assertThatThrownBy(this::schedule)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("System a.A#x's @After(b.B) names no system of b.B in group g.Update and phase g.Update:"
+                        + " name a host with systems in group g.Update");
+    }
+
+    @Test
+    void aSystemWhoseGroupIsNowAPhaseFails() {
+        lifecycle();
+        systems.add(new SystemInfo("a.A", "x", 0, PRE));
+
+        assertThatThrownBy(this::schedule)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("System a.A#x records group g.PreUpdate, which is now a phase of group g.Update: recompile"
+                        + " a.A");
+    }
+
+    @Test
+    void aPhaseWhoseGroupIsNowAPhaseFails() {
+        lifecycle();
+        phase("g.Early", PRE, List.of(PRE), List.of());
+
+        assertThatThrownBy(this::schedule)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Phase g.Early names group g.PreUpdate, which is now a phase of group g.Update: recompile"
+                        + " g.Early");
+    }
+
+    @Test
     void aSystemInAPhaseWithoutDescriptorFails() {
         system("a.A", "x", 0, PRE);
 

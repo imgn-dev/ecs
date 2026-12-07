@@ -190,11 +190,12 @@ final class Ordering {
             nodes.add(new Boundary(group, false));
         }
         nodes.addAll(systems);
+        var graph = new SystemGraph(systems);
         var order = Comparator.comparing(SystemNode::host).thenComparingInt(SystemNode::index);
         var cycles = new ArrayList<Cycle>();
         for (var cycle : Cycles.find(
                 nodes,
-                node -> successors(node, systems),
+                graph::successors,
                 component -> component.stream()
                         .filter(SystemNode.class::isInstance)
                         .map(SystemNode.class::cast)
@@ -216,38 +217,6 @@ final class Ordering {
         phases.values().stream().map(PhaseNode::group).distinct().forEach(nodes::add);
         return nodes;
     }
-
-    private Collection<Node> successors(Node node, List<SystemNode> systems) {
-        var successors = new ArrayList<Node>();
-        switch (node) {
-            case Boundary boundary
-            when boundary.entry() -> {
-                successors.add(new Boundary(boundary.phase(), false));
-                systems.stream()
-                        .filter(system -> system.phase().equals(boundary.phase()))
-                        .forEach(successors::add);
-            }
-            case Boundary boundary ->
-                phaseSuccessors(boundary.phase()).forEach(next -> successors.add(new Boundary(next, true)));
-            case SystemNode system -> {
-                successors.add(new Boundary(system.phase(), false));
-                for (var constraint : system.constraints()) {
-                    if (constraint.before()) {
-                        targets(system, constraint).forEach(successors::add);
-                    }
-                }
-                for (var other : systems) {
-                    for (var constraint : other.constraints()) {
-                        if (!constraint.before() && targets(other, constraint).contains(system)) {
-                            successors.add(other);
-                        }
-                    }
-                }
-            }
-        }
-        return successors;
-    }
-
     // The systems a constraint names: the precise one, of the same group, or those of the host in the same group and
     // phase. A target class without such a system names none: the host step reports it.
     private List<SystemNode> targets(SystemNode system, Constraint constraint) {
@@ -296,6 +265,52 @@ final class Ordering {
 
     private static List<String> names(ProcessingContext context, List<TypeElement> types) {
         return types.stream().map(type -> binaryName(context, type)).toList();
+    }
+
+    // The edges among systems and phase boundaries, with each system's successors computed once: an @After edge
+    // runs from its target to the constrained system, so it is found from the constrained side.
+    private final class SystemGraph {
+
+        private final Map<String, List<SystemNode>> byPhase = new LinkedHashMap<>();
+        private final Map<SystemNode, List<Node>> next = new LinkedHashMap<>();
+
+        SystemGraph(List<SystemNode> systems) {
+            for (var system : systems) {
+                byPhase.computeIfAbsent(system.phase(), phase -> new ArrayList<>())
+                        .add(system);
+                next.computeIfAbsent(system, key -> new ArrayList<>()).add(new Boundary(system.phase(), false));
+            }
+            for (var system : systems) {
+                for (var constraint : system.constraints()) {
+                    for (var target : targets(system, constraint)) {
+                        if (constraint.before()) {
+                            next.computeIfAbsent(system, key -> new ArrayList<>())
+                                    .add(target);
+                        } else {
+                            next.computeIfAbsent(target, key -> new ArrayList<>())
+                                    .add(system);
+                        }
+                    }
+                }
+            }
+        }
+
+        Collection<Node> successors(Node node) {
+            return switch (node) {
+                case Boundary boundary
+                when boundary.entry() -> {
+                    var successors = new ArrayList<Node>();
+                    successors.add(new Boundary(boundary.phase(), false));
+                    successors.addAll(byPhase.getOrDefault(boundary.phase(), List.of()));
+                    yield successors;
+                }
+                case Boundary boundary ->
+                    phaseSuccessors(boundary.phase()).stream()
+                            .<Node>map(phase -> new Boundary(phase, true))
+                            .toList();
+                case SystemNode system -> next.getOrDefault(system, List.of());
+            };
+        }
     }
 
     /// A cycle to report.

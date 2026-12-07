@@ -143,6 +143,22 @@ class EngineBuildChecksTest {
                         + " descriptor names group fixture.Stage: recompile fixture.user.User");
     }
 
+    @Test
+    void aGroupRecompiledIntoAPhaseFails() {
+        var base = base();
+        var intro = compile("intro", List.of(base), intro("@GroupingAnnotation"));
+        var user = compile("user", List.of(base, intro), user("""
+                @fixture.intro.Intro void act() {}
+                """));
+        var recompiled = compile(
+                "recompiled", List.of(base), intro("@PhaseAnnotation(group = Arena.class, before = Arena.class)"));
+
+        assertFailsEngineBuild(
+                List.of(base, user, recompiled),
+                "System fixture.user.User#act records group fixture.intro.Intro, which is now a phase of group"
+                        + " fixture.Arena: recompile fixture.user.User");
+    }
+
     // Warmup runs after Intro, a phase of the same group when Warmup was compiled; Intro is then recompiled into
     // another group.
     @Test

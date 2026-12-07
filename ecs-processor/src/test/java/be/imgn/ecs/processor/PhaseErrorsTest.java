@@ -4,10 +4,13 @@ import static be.imgn.ecs.processor.Fixtures.assertOneError;
 import static be.imgn.ecs.processor.Fixtures.classPathOf;
 import static be.imgn.ecs.processor.Fixtures.compileWithoutProcessor;
 import static be.imgn.ecs.processor.Fixtures.source;
+import static be.imgn.ecs.processor.Fixtures.write;
 import static be.imgn.ecs.processor.PhaseFixtures.phaseText;
 import static be.imgn.gaia.processing.testing.CompilationAssert.assertThat;
 
+import java.io.File;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import javax.tools.JavaFileObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -218,6 +221,47 @@ class PhaseErrorsTest {
         assertOneError(
                 classPathOf(library, directory),
                 "The phase @Late has no descriptor, $Late$$Phase: compile it with ecs-processor",
+                text,
+                "@Late",
+                source("app.Host", text));
+    }
+
+    @Test
+    void phaseFromAClassFileWhoseGroupIsNoLongerAGroup(@TempDir Path phases, @TempDir Path groups) {
+        var library = Fixtures.compile(
+                PhaseFixtures.UPDATE, PhaseFixtures.phase("Late", "group = Update.class, after = Update.class"));
+        assertThat(library).succeeded();
+        var recompiled = compileWithoutProcessor(source("example.Update", """
+                package example;
+
+                import java.lang.annotation.ElementType;
+                import java.lang.annotation.Target;
+
+                @Target(ElementType.METHOD)
+                public @interface Update {}
+                """));
+        assertThat(recompiled).succeeded();
+        var options = new ArrayList<>(Fixtures.OPTIONS);
+        options.add("-classpath");
+        options.add(write(recompiled, groups)
+                + File.pathSeparator
+                + write(library, phases)
+                + File.pathSeparator
+                + System.getProperty("java.class.path"));
+        var text = """
+                package app;
+
+                import example.Late;
+
+                public final class Host {
+                    @Late
+                    void a() {}
+                }
+                """;
+        assertOneError(
+                options,
+                "The phase @Late cannot place a: its group is not a @GroupingAnnotation, or it is marked both a group"
+                        + " and a phase; recompile @Late",
                 text,
                 "@Late",
                 source("app.Host", text));

@@ -154,6 +154,7 @@ public final class Schedule {
                 schedule.phases.put(descriptor.phase(), descriptor.group());
             }
             checkSystemPhases();
+            checkPhaseGroups();
             checkPhaseEntries();
             var sorted = sortedSystems();
             for (var index : sorted) {
@@ -235,6 +236,11 @@ public final class Schedule {
         private void checkSystemPhases() {
             for (var info : systems) {
                 if (info.phase().equals(info.group())) {
+                    var phase = descriptors.get(info.group());
+                    if (phase != null) {
+                        throw new IllegalStateException("System " + info + " records group " + info.group()
+                                + ", which is now a phase of group " + phase.group() + ": recompile " + info.host());
+                    }
                     continue;
                 }
                 var descriptor = descriptors.get(info.phase());
@@ -246,6 +252,18 @@ public final class Schedule {
                     throw new IllegalStateException("System " + info + " records group " + info.group()
                             + " for phase " + info.phase() + ", whose descriptor names group " + descriptor.group()
                             + ": recompile " + info.host());
+                }
+            }
+        }
+
+        // A descriptor whose group is itself a phase: that group was recompiled into a phase.
+        private void checkPhaseGroups() {
+            for (var descriptor : descriptors.values()) {
+                var group = descriptors.get(descriptor.group());
+                if (group != null) {
+                    throw new IllegalStateException("Phase " + descriptor.phase() + " names group " + descriptor.group()
+                            + ", which is now a phase of group " + group.group() + ": recompile "
+                            + descriptor.phase());
                 }
             }
         }
@@ -315,9 +333,13 @@ public final class Schedule {
                 }
             }
             if (targets.isEmpty()) {
+                var inGroup = hosted.stream()
+                        .anyMatch(target -> systems.get(target).group().equals(info.group()));
                 throw new IllegalStateException("System " + info + "'s " + form + ") names no system of "
                         + constraint.host() + " in group " + info.group() + " and phase " + info.phase()
-                        + ": name a system of another phase with method = \"...\"");
+                        + (inGroup
+                                ? ": name a system of another phase with method = \"...\""
+                                : ": name a host with systems in group " + info.group()));
             }
             return targets;
         }

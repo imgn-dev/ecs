@@ -36,3 +36,15 @@ still controls thread naming, priorities, daemon status and affinity through the
 
 Tests and tools that never configure workers run single-threaded, deterministic by construction. Hosts whose systems
 share undeclared state must declare it as resources before workers are configured.
+
+## Implementation (Milestone 11)
+
+The scheduler is recorded in [parallel-scheduler](parallel-scheduler.md). Where it differs from this record:
+
+- Chunk buffers are allocated on the loop thread, at engine build and when the matching table count grows, and padded,
+  rather than each worker allocating its own.
+- `Cursor`, public API, is not padded; `FalseSharingBenchmark` decides whether it needs a remedy.
+- The machine measured is a Linux VM with 10 visible cores and no core types, so the gated participant counts are 1,
+  2, 4 and 8.
+- `EngineConfig.workers(factory)` / `workers(factory, count)` and `parallel(group, boolean)` are read through
+  `ApiAccess`; `Engine` is `AutoCloseable`, `close()` an idempotent `@PreDestroy` that joins every worker.

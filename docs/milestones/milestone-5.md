@@ -126,6 +126,24 @@ Generated artifacts: no new class. Every generated system class (grouped or stan
 `super(info, host)`. A standalone system's class is the one grouped systems use; its metadata reports no group and no
 phase, and its contribution creates it like any other.
 
+### As built
+
+Where the code differs from the sketch above ([plan](../plans/milestone-5.md)):
+
+- `SystemInfo`'s constructors take a `null` group for a standalone system; `flush = true` with a `null` group is
+  `IllegalArgumentException`, and `withPhase` or a non-empty `withConstraints` on it is `IllegalStateException`.
+- `GeneratedSystem(SystemInfo, Object host)` is the constructor of every generated system; the one-argument form goes
+  once the hand-written benchmark baselines move to the new one
+  ([review](../reviews/milestone-5-implementation-review.md) finding 1).
+- `SystemGroup.host(Class)` makes `SystemGroup` no longer a functional interface (benchmarks wrap loops in
+  `Harness.group(Tick)`).
+- `Engine.system` documents both `IllegalArgumentException` cases: no system of that name, and a bean that is not an
+  instance of the host (another class loader).
+- Recorded activation uses operation codes below `ADD` on 3 bits (`ACTIVATE`, `DEACTIVATE`; since Milestone 10 the
+  codes are `CREATE 0, SPAWN 1, DESTROY 2, ACTIVATE 3, DEACTIVATE 4, ADD 5, REMOVE 6`), targets in a side array.
+- Messages for an annotation that needs a system: "has no group, phase or @Standalone annotation".
+- The end-to-end hosts live in `be.imgn.ecs.tests.activation`, in groups of their own.
+
 ## Usage examples
 
 Handles in the loop, as in the vision (§3.2 "Engine setup and the loop"):

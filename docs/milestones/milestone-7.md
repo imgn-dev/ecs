@@ -264,6 +264,24 @@ A `@Changed(Health.class)` system starts each table with `if (!Stamps.newer(tabl
 continue;` and each row with a `Stamps.within(healthChanged[row], since, start)` test (its operands hoisted into
 locals per run), before placing the `$C$$Impl` instances on the row.
 
+### As built
+
+Where the code differs from the sketch above ([plan](../plans/milestone-7.md), its runtime notes):
+
+- `Aspect.changed(...)` and `added(...)` add one group per call (OR within, AND across), read by `changedGroups()`
+  and `addedGroups()`; `Store.owned()` is `protected final`.
+- The counter lives in `StoreSupport` (`counter()`, `protected final int advance()`); `GeneratedSystem` gains
+  `begin()`, `since()`, engine-only `attach` and `clampStart`; `SystemInfo.withChanges(changed, added)`; a six-array
+  `EngineContext.query`; `Queries.begin(query, since, start)`; `Stamps.newer` and `Stamps.within`; `Table`'s
+  `changedStamps`, `addedStamps`, `latestStamp`, `raiseLatestStamp`, `tracks`, `tracksAny`.
+- Generated writers dispatch each table to `runPlain` or `runStamping`; filtered systems read their filter stamp
+  arrays once per table as non-null locals (`Objects.requireNonNull`), filter-only components get constructor ids;
+  `$copyInChanged` reads every member before writing any cell.
+- The clamp is also checked before a filtered `world.query` build and before `world.commands()` applies at the last
+  cursor close.
+- A run that removes and re-adds a component stamps a fresh add ([change-detection](../decisions/change-detection.md)).
+- The end-to-end types live in `be.imgn.ecs.tests.changes`, in groups of their own.
+
 ## Usage examples
 
 Types used below, beyond the earlier milestones' (`SpatialGrid` and `hud` are plain user objects):

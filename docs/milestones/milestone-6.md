@@ -153,6 +153,22 @@ public final class $ActiveCamera$$Value extends ValueDescriptor {
   consumer's `run` reads `float alpha = renderAlpha.get();` after the interval check (plus `if (camera == null) throw
   ...` for a non-`@Nullable` reference) and passes the local to every call.
 
+### As built
+
+Where the code differs from the sketch above ([plan](../plans/milestone-6.md), its runtime notes):
+
+- Type names in `ValueDescriptor` and `ValueUse` are binary names, primitive names, or a component binary name plus
+  `[]` per array dimension (not the Java-language name).
+- `ValueUse(host, method, value, kind, type, provides, nullable)`; `SystemContribution.values()` returns `List.of()`
+  by default; `EngineContext.value(String)` returns the descriptor, which the contribution casts to `$V$$Value`.
+- The empty `Set<ValueDescriptor>` is a `@Provides @Default` binding, its factory in `ecs`'s `provides`.
+- A value annotation with no `@Target`, or with an array type, is accepted; a `@Target` without both `METHOD` and
+  `PARAMETER` names every missing kind.
+- Cycle messages label a provider edge `" -(provides v.V)-> "` (engine build) or `" -(provides @V)-> "` (compile
+  time); a cycle closed by provider edges suggests moving the consumer or the provider.
+- The generated null check names the value by its binary name; an observer (Milestone 8) checks its values before
+  `begin()`.
+
 ## Usage examples
 
 These continue the vision's loop (§3.2 "Engine setup and the loop"): `engine`, `update` and `render` are declared

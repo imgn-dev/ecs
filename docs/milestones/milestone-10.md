@@ -43,7 +43,8 @@
   `IllegalArgumentException` (one reference comparison).
 - **Per-spawn values** (§7.12 *Per-spawn values*): adding a component the spawned entity already has overwrites it in
   place (Milestone 2), so a parameterized recipe is a plain method of an injected class taking the caller's
-  `Commands` and stores; nothing new is needed beyond spawning, and this milestone tests and benchmarks the pattern.
+  `Commands` and stores. A spawn and the operations that follow it on its handle are applied together, so the
+  overwrite costs no row move; this milestone tests and benchmarks the pattern.
   A relationship whose target varies per spawn stays out of the template and is added per spawn: a template's
   relationship target is fixed when the template is built. In a buffer, a spawn and the adds and removes that follow
   it on its provisional handle form one run, as a create and its run do (Milestone 2): the entity is inserted straight
@@ -131,6 +132,19 @@ public final class Commands {                      // Milestones 2 and 5, plus:
                                                    // the buffer's owner runs; IAE: another world's template
 }
 ```
+
+### As built
+
+Where the code differs from the sketch above ([plan](../plans/milestone-10.md), its runtime notes):
+
+- `World.template()` returns a `Template.Builder`; `Table.copyRow` is the spawn's only per-column work; there is no
+  `Table.transitionCount()`.
+- `build()` refuses a relationship target that is no longer alive, as `with` and snapshot reads do.
+- Check orders: `template()`, `derive()`, `build()` check the observer guard, then the tick, and `build()` the open
+  cursors; `Commands.spawn` checks recording, then `null`, then another world's template.
+- `SPAWN` is operation code 1; a spawn and the operations that follow it on its handle are applied together, every
+  component the entity ends with stamped as a fresh add.
+- The end-to-end hosts live in `be.imgn.ecs.tests.templates`, in groups of their own.
 
 ## Usage examples
 
@@ -283,6 +297,10 @@ Runtime unit tests (`ecs`):
   `world.template()` during a tick and from an observer; `template.derive()` in a system and in an observer;
   `build()` of a builder kept from setup, in a system, in an observer (between ticks and at a flush) and while a
   cursor is open.
+- coalesced spawn runs give the same values, stamps, events and links as their operations applied one at a time: a
+  per-spawn relationship add, a run removing a template component, a run overwriting or removing the template's
+  relationship, a run holding an observed removal, and a dead per-spawn `DESTROY_SOURCE` target under a live
+  template; recipe spawns, bare spawns and `create()` runs interleave in one buffer.
 
 End-to-end tests (`ecs-tests`):
 

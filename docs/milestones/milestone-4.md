@@ -164,6 +164,24 @@ public void run(float delta) {
 }
 ```
 
+### As built
+
+Where the code differs from the sketch above ([plan](../plans/milestone-4.md), its decisions and amendments):
+
+- `SystemInfo` takes ordering metadata through copies, `withPhase(String)`, `withInterval(float)` and
+  `withConstraints(OrderingConstraint...)`, chained after `withAspect` only when not default; constraints list every
+  `@Before`, then every `@After`.
+- The generated phase descriptors' inject factories have escaped names (`be.imgn.ecs.$$0PreUpdate$0$0Phase$$Factory`
+  and the three others), listed in `ecs`'s `provides`; `ecs` declares `requires transitive be.imgn.inject`
+  ([processor-on-ecs](../decisions/processor-on-ecs.md)).
+- Engine-build messages: `Ordering cycle in group G: a.A#x -> … -> a.A#x`; `P is a phase of group G: tick the group,
+  which runs every phase of it`; a group key recompiled into a phase fails too. Compile-time cycle messages use the
+  same `" -> "` arrows and name systems `binary.Host.method`.
+- Misplaced `@Interval`, `@Flush`, `@Before` and `@After` are reported on the annotation.
+- `IterationBenchmark`'s `phased` variant runs its own groups and phases (`AccessorUpdate`, `FieldUpdate` with pre and
+  post phases), since every benchmark engine shares the module's contributions; the end-to-end example lives in
+  `be.imgn.ecs.tests.ordering`, and its `Movement.countFrames` records itself instead of a `frames` field never read.
+
 ## Usage examples
 
 No-entity and interval systems, from the vision's `Movement`:

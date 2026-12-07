@@ -42,3 +42,14 @@ stay those of groups.
 
 The engine indexes systems by (host, name) for both kinds; a standalone tick pays the same fixed cost as a group tick
 (change counter, flush) for a single system.
+
+## Implementation (Milestone 5)
+
+- A standalone system's `SystemInfo` has a `null` group (its `phase()` is `null` too). `withPhase`, and
+  `withConstraints` with any constraint, throw `IllegalStateException` on it, and `flush = true` with a `null` group
+  is `IllegalArgumentException`.
+- The processor discovers `@Standalone` methods by their annotation, so a host whose only systems are standalone
+  still gets a contribution; every check that treats a method as a system counts them (misplaced annotations, aspect
+  annotations, parameter checks, the kind rule, unique names), and a standalone system with a group, phase,
+  `@Before`/`@After` or `@Flush` annotation is a compile error.
+- `engine.systems(Standalone.class)` throws `IllegalArgumentException`.

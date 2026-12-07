@@ -31,3 +31,10 @@ benchmarks out of published artifacts, and avoids a dependency cycle between the
 
 Using a reactor module on `annotationProcessorPaths` must work (verified in Milestone 1; fallback: a hand-written
 `ChildOf` descriptor checked against a generated one).
+
+## Implementation
+
+The reactor resolves `ecs-processor` on `ecs`'s own `annotationProcessorPaths` (Milestone 4,
+[processor-on-ecs](processor-on-ecs.md)), so the hand-written `ChildOf` fallback is not needed. A user module that
+exports a package holding hosts or components needs `requires transitive be.imgn.ecs`, since its generated public
+classes use `ecs` and inject types.

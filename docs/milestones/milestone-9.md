@@ -229,6 +229,23 @@ public final class $Targets$$Store extends RelationStore<Targets> {
 }
 ```
 
+### As built
+
+Where the code differs from the sketch above ([plan](../plans/milestone-9.md), its processor and runtime notes):
+
+- `World.relationStore(Class)` returns the instance `world.store` returns, typed as `RelationStore<C>`.
+- Descriptors of components with references use `ComponentDescriptor`'s second constructor (column kinds, reference
+  flags, target column, policy; `-1, null` for a plain reference holder); `StoreSupport` gains `checkReference`,
+  `firstSource` and `nextSource`.
+- A relationship's `$C$$Impl` has `$copyInBack`, used by `Store.write`; value-less adds of a relationship throw
+  `IllegalArgumentException("A relationship is added with a value: …")`, also through `world.add(entity, Class)`.
+- `@EntityRef` on a field of a type declaring systems or observers is a compile error.
+- `ChildOf` is generated on `ecs`'s compilation, its factory `$$0ChildOf$0$0Component$$Factory` in `provides`, with
+  `checkstyle.visibility.ignoredAnnotations=be.imgn.ecs.EntityRef` in `ecs`'s POM.
+- A user module exporting a package with hosts or components needs `requires transitive be.imgn.ecs`
+  ([processor-on-ecs](../decisions/processor-on-ecs.md)); the module-path test opens its package instead.
+- The end-to-end types live in `be.imgn.ecs.tests.relations`; `Squads` and `Transforms` run in groups of their own.
+
 ## Usage examples
 
 A user relationship, with data next to its target:

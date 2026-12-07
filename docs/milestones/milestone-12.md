@@ -216,6 +216,22 @@ string. Entity references are `long`s.
   templates holding entity references are read back only in the world that wrote them, with no empty-world load in
   between. Writing another world's template throws `IllegalArgumentException`, as spawning it does (Milestone 10).
 
+### As built
+
+Where the code differs from the sketch above ([plan](../plans/milestone-12.md), its runtime notes;
+[serialization](../decisions/serialization.md)):
+
+- The format is version 2: it ends with a link order that keeps every relationship walk across a load.
+- `SnapshotInput.component(...)` takes the column names too (engine-only), for its messages.
+- A column's kind byte is its position in a fixed list; an enum constant is written as its position in declaration
+  order, without `Enum.ordinal()`.
+- Spare records are reserved up to 2^20 indices at once, doubling past it.
+- A load records creation events only for tables a creation observer matches.
+- An accessor component's saved reference values in `$C$$Impl` are `@Nullable`.
+- Processor messages name member types by their qualified names (`example.Texture`).
+- `ecs-tests` uses `jol-core` at test scope (version managed by the root POM) for the load-allocation bound.
+- `Textures` runs in `@Snapshotting`, a group of the tests, not `@Update`.
+
 ## Usage examples
 
 Components, one excluded from snapshots and one with a transient field:

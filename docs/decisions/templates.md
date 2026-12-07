@@ -31,3 +31,26 @@ Spawning costs one row insert regardless of the component count, with no lookups
 ## Consequences
 
 Templates are immutable once built; changing one means building another. Templates are serializable like worlds.
+
+## Implementation (Milestone 10)
+
+- **No generated code:** templates use Milestone 1's descriptors only.
+- **Builder:** one private, never-registered table per data component; `with` copies the value and checks the copied
+  row (references, relationship targets), undoing a failure by removing the row; the last value wins. `build()`
+  resolves the target table through the component-set map (no transition read), checks once that the row table and
+  the target hold the same components (so `Table.copyRow` compares no layouts), and refuses a relationship target that
+  is no longer alive.
+- **State checks:** `world.template()`, `derive()` and `build()` check the observer guard, then the tick; `build()`
+  then checks open cursors. `world.spawn` uses `world.create()`'s checks, then the template's world and its targets.
+  `Commands.spawn` checks recording first, then `null`, then another world's template, so a refused spawn records
+  nothing.
+- **Buffered spawns:** `SPAWN` is operation code 1, its template in a `spawns` side array cleared by `close()` and
+  `drain()`. A spawn and the adds and removes that follow it on its handle are applied together, one row insertion
+  and one `copyRow`, then the run's values; a spawn with no run skips remapping and the value copy. Coalesced spawn
+  runs give the same values, stamps, events and links as applying their operations one at a time, which the unit
+  tests check.
+- **Dead targets at a flush:** `REMOVE` goes straight into the table without the relationship (no stamp, link or event
+  for it), `NONE` is stored unlinked with its events and stamps, `DESTROY_SOURCE` destroys the spawned entity and skips
+  the rest of its run.
+- **Copy memo:** one entry keyed on the source table and the run's operations, so interleaved recipes re-plan each
+  spawn (without allocating).

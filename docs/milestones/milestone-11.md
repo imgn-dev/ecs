@@ -286,6 +286,22 @@ through `query(info, ...)`, each worker instance's through its per-participant c
   short of them), so buffers of chunks run at the same time never share a written line, wherever a collector places
   them.
 
+### As built
+
+Where the code differs from the sketch above ([plan](../plans/milestone-11.md), its runtime notes and deviations;
+[parallel-scheduler](../decisions/parallel-scheduler.md)):
+
+- `SystemAccess(reads, writes, declared, groupParallel, parallel)` with `SystemAccess.DEFAULT`, chained last on every
+  system through `withAccess`; `GeneratedSystem` gains final `tableCount()`/`table(int)` and the four entry points
+  `newWorkerInstance`, `openNode`, `prepareChunks` and the chunk `run`.
+- Engine-only SPI additions: a `Table` constructor with a row reserve, `Table.ensureCapacity`,
+  `StoreSupport.concurrentCounter()`, and `Schedule.graph` returning a `GroupGraph`.
+- Throwables on workers are caught through a reused `FutureTask` (Checkstyle forbids broad catches); per-participant
+  step state and guard tasks are padded; `Cursor`, public API, is not.
+- `@Parallel` on a no-entity system or a provider is an error; `@Reads`/`@Writes` on a standalone system gets a note.
+- `ecs-tests` runs twice, the second time with three workers (`ecs.tests.workers=3`), excluding tests tagged
+  `loop-thread`.
+
 ## Usage examples
 
 Switching parallelism on (the user accepts the contract by providing the factory):

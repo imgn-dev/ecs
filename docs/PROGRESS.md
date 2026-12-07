@@ -8,24 +8,23 @@ amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 | Milestone | Plan | Plan check | Runtime | Processor | End to end | Benchmarks | Review | Fixes | Records |
 |---|---|---|---|---|---|---|---|---|---|
 | 1–3 | done | done | done | done | done | done | done | done | done |
-| 4 | done | done | done | done | done | done | done | done | to do |
-| 5 | done | done | done | done | done | running | done | 5 of 6 (the last in the benchmark fork) | to do |
-| 6 | done | done | done | done | done | running | done | done | to do |
-| 7 | done | done | done | done | done | running | done | done | to do |
-| 8 | done | done | done | done | done | running | done | done | to do |
-| 9 | done | done | done | done | done | running | done | done | to do |
-| 10 | done | done | done | none needed | done | running | done | done | to do |
-| 11 | done | done | done | done | done | to do | running | to do | to do |
-| 12 | done | done | done | done | done | to do | running | to do | to do |
-| 13 | done | done | done | done (legacy-path cleanup after the benchmarks merge) | to do | to do | to do | to do | to do |
+| 4 | done | done | done | done | done | done | done | done | done |
+| 5 | done | done | done | done | done | running | done | 5 of 6 (the last in the benchmark fork) | done except benchmark results |
+| 6 | done | done | done | done | done | running | done | done | done except benchmark results |
+| 7 | done | done | done | done | done | running | done | done | done except benchmark results |
+| 8 | done | done | done | done | done | running | done | done | done except benchmark results |
+| 9 | done | done | done | done | done | running | done | done | done except benchmark results |
+| 10 | done | done | done | none needed | done | running | done | done | done except benchmark results |
+| 11 | done | done | done | done | done | to do | done | done | done except benchmark results |
+| 12 | done | done | done | done | done | to do | done | done | done except benchmark results |
+| 13 | done | done | done | done (legacy-path cleanup after the benchmarks merge) | running | to do | to do | to do | to do |
 | 14 (guide) | to do | to do | — | — | — | — | to do | to do | to do |
 
 - Benchmarks run one milestone at a time on a quiet machine; JMH holds `/tmp/jmh.lock`, so verifies meanwhile use
   `-DargLine=-Djmh.ignoreLock=true`.
-- Records (step 5) per milestone: benchmark results, `DECISIONS.md` lines, decision-record amendments, milestone sketch
-  amendments.
+- Records (step 5) for Milestones 4–12 are written; benchmark results go with each benchmark step.
 - For Milestone 13 and the guide: a user module that exports a package holding hosts needs `requires transitive
-  be.imgn.ecs`, since generated public classes use ecs and inject types (javac `[exports]` lint under `-Werror`).
+  be.imgn.ecs` ([processor-on-ecs](decisions/processor-on-ecs.md)).
 - Dependency: inject 0.2.1-SNAPSHOT. x86-64 is unmeasured.
 - Vision: [vision.md](vision.md) (edited only with the owner's approval); decisions: [DECISIONS.md](DECISIONS.md)
 

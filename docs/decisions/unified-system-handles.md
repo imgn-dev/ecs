@@ -41,3 +41,19 @@ One type and one lookup; any system can be run on demand (a debug step, a test) 
 
 Running a grouped system on its own is the caller's responsibility: the constraints that order it within its group
 do not apply there.
+
+## Implementation (Milestone 5)
+
+- **Generated systems carry their host:** `GeneratedSystem(SystemInfo, Object host)`, so `bean()` needs no lookup.
+- **Views:** a system handle is equal by its entry, a host handle by (group, host binary name). Each entry holds its
+  `Optional<SystemGroup>` preallocated, so `group()` allocates nothing; the milestone's allocation rule outweighs the
+  convention of `Optional` as a return type only.
+- **Handles of another engine** are recognized by their world, after the null and recording checks.
+- **Lookups:** `engine.system` with a class that is not the generated host fails as an unknown system
+  (`IllegalArgumentException`). A bean that is not an instance of the class (another class loader) fails with
+  `IllegalArgumentException`, never `ClassCastException`.
+- **`SystemGroup.host(Class)`** makes `SystemGroup` no longer a functional interface.
+- **Recorded activation:** `Commands.activate`/`deactivate` record operations in the buffer's arrays with codes below
+  `ADD` (since Milestone 10: `CREATE 0, SPAWN 1, DESTROY 2, ACTIVATE 3, DEACTIVATE 4, ADD 5, REMOVE 6` on 3 bits),
+  their targets in a `switches` side array cleared with the buffer. An activation operation is a run of its own and
+  never joins a structural run.

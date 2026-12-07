@@ -43,3 +43,12 @@ special case in the engine.
 
 Phase order adds constraints to the defined order ([system-ordering](system-ordering.md)); an explicit constraint
 that contradicts it is a cycle.
+
+## Implementation (Milestone 4)
+
+- Phase descriptors are generated as `$X$$Phase extends PhaseDescriptor` (`@IntoSet`, a public `@Inject` constructor
+  passing constants), the four shipped ones on `ecs`'s own compilation ([processor-on-ecs](processor-on-ecs.md)).
+- `engine.systems(phase)` throws `IllegalArgumentException` naming the phase and its group.
+- A phase read from a class file needs its `$X$$Phase` beside it, or the system using it is a compile error; a phase
+  whose group is no longer a group annotation gets its own message. At engine build, a group key recompiled into a
+  phase, and a descriptor whose group is a phase, fail naming the system or the phase.

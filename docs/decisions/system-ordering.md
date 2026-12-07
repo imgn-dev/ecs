@@ -49,3 +49,15 @@ break the systems around it.
 
 Each constraint is an edge of the group's graph ([scheduling](scheduling.md)), so it also holds when the group runs
 in parallel, even between systems that do not conflict.
+
+## Implementation (Milestones 4 and 5)
+
+- Contributions record constraints through `SystemInfo.withConstraints(OrderingConstraint...)`, every `@Before`
+  first then every `@After`, each in the order written; a host-level constraint has `method` `""`, and a same-class
+  constraint names the declaring class. Metadata is added by `with...` copies (`withPhase`, `withInterval`,
+  `withConstraints`) rather than constructor parameters.
+- Compile-time cycle detection runs once all rounds are over, over every system and phase of the compilation and the
+  class-file hosts its constraints name, transitively; a cycle is reported once, on its first system in the
+  compilation. A cycle made only of class-file systems is left to engine build.
+- Standalone systems (Milestone 5) are never ordering targets: a precise target that is standalone fails, naming both
+  systems, and a host-level target counts the host's grouped systems only.

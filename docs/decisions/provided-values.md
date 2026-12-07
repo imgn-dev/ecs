@@ -49,3 +49,24 @@ boxing and monomorphic access.
 
 Values are found by annotation at engine build, not visible at the call site; engine-build errors name the provider
 and the consumers.
+
+## Implementation (Milestone 6)
+
+- **Value uses** are listed by each contribution's `values()` as `ValueUse(host, method, value, kind, type,
+  provides, nullable)` strings, keyed by (host, method): the engine checks them before any factory runs, and never
+  loads a class of an absent module. Types are compared as strings: binary names, primitive names, and a component
+  binary name plus `[]` per array dimension.
+- **Engine-build checks** live in the internal `Values`, over uses sorted by (host, method, value, provides), in this
+  order: two descriptors for one value, a use with no descriptor, a kind or type mismatch, two providers, then every
+  missing provider before any nullness mismatch (a `@Nullable` provider with a non-`@Nullable` consumer). A use naming
+  a system its contribution did not create fails too.
+- **The empty `Set<ValueDescriptor>`** is a `@Provides @Default` binding, its factory listed in `ecs`'s `provides`.
+- **Generated code:** one slot cast per value per contribution, resolved lazily by the first built member that uses
+  it (Milestone 13). A consumer reads its slots after the interval check and before `Queries.begin`, with one
+  constant-message `IllegalStateException` check per run for a non-`@Nullable` reference, naming the value by its
+  binary name. An observer (Milestone 8) reads its values before `begin()`, so a failed check leaves no batch begun.
+- **Processor checks** beyond the milestone's list: a value annotation read from a class file needs its `$V$$Value`
+  beside it; `T` is rejected when its erasure differs from the type itself (an inner class of a generic class
+  included); two providers of one value in one host are an error whatever the host's conditions. A conditional
+  provider is one whose host carries an annotation meta-annotated with inject's `ConditioningAnnotation`, read by
+  binary name. A value annotation whose `T` another processor generates waits for it (gaia defers the element).

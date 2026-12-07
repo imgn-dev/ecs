@@ -279,6 +279,23 @@ public void dispatch(EventBatch batch) {
 }
 ```
 
+### As built
+
+Where the code differs from the sketch above ([plan](../plans/milestone-8.md), its runtime notes):
+
+- `ObserverInfo(host, method, declarationIndex, event, observed, components...)` with `withAspect`, `withChanges` and
+  `withCaptured` copies, chained in that order; the default `all()` is the observed component plus every component
+  parameter.
+- `GeneratedObserver` exposes its match flags through `protected final boolean[] matches()`, read once per batch;
+  `EventBatch` gains engine-only `add`, `clear` and `capacity`; `begin`/`since` are shared with `GeneratedSystem`
+  through a package-private `StartClock`.
+- Generated observer classes are package-private final, like system classes; an observer reads and checks its values
+  before `begin()`.
+- `CommandBuffer.drain()` empties a buffer between passes; add events are deduplicated on the full entity handle.
+- Duplicate member names involving an observer read "A class has one system or observer per name"; observers are
+  exempt from the system-only processor checks, each with its own error where an annotation is misplaced on one.
+- The end-to-end types live in `be.imgn.ecs.tests.observers`, with components and groups of their own.
+
 ## Usage examples
 
 Types used below, beyond the earlier milestones' (`Difficulty`, `Stats` and `Mixer` are plain injected services):

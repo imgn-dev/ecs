@@ -52,3 +52,31 @@ Two `int` columns per tracked component per table, a rare clamping pass inside `
 instances. In the stamping variant, a tracked accessor component costs a read and a compare per tracked column per
 row, written or not; the change-detection milestone's benchmarks measure that choice. Writes that bypass ecs (a kept
 reference to a component parameter) are not seen, which is unsupported anyway.
+
+## Implementation (Milestones 7 and later)
+
+- **Stamp columns** are two `int[][]` in the table's `Columns` holder, indexed by component id and `null` while the
+  table tracks nothing; `append` initialises a new row's stamps, and `moveRow` copies them and raises the target's
+  latest stamp.
+- **The counter** is a field of `StoreSupport`, advanced through `protected final int advance()`: a plain increment,
+  and an atomic one once workers exist (Milestone 11, [parallel-scheduler](parallel-scheduler.md)). It advances at
+  each system start, before every flush's first operation, and at the end of every tick, completed or failed; an own
+  tick always flushes, so it advances like a group tick. The clamp is checked at the start of a group or own tick,
+  of a `world.query` pass, before a filtered `world.query` build and before `world.commands()` is applied when the
+  last cursor closes.
+- **Adds:** every add path stamps where it is applied (buffered runs and creation runs, the one-at-a-time path,
+  `world.add` and `Store.add`, spawns, snapshot loads), from whether the entity held the component just before. A run
+  that removes and re-adds a component stamps it as a fresh add, `added` and `changed`; re-adding a present tag stamps
+  nothing. A coalesced spawn run (Milestone 10) stamps every component the entity ends with as a fresh add, the same
+  result as applying its operations one by one, since a flush advances the counter once. Loaded rows (Milestone 12)
+  are stamped as added.
+- **Writes:** `$C$$Impl` compares per member (raw bits for `float` and `double`, identity for references) through
+  `$snapshot`, `$storeChanged`, `$accessorsChanged` and `$copyInChanged`; `$copyInChanged` reads every member before
+  writing any cell, so a throwing getter leaves the row unchanged and unstamped. `Store.owned()` lets a generated
+  `write` stamp with its owner's start or the world's counter.
+- **Generated systems:** a writer dispatches each table to `runPlain` or `runStamping` (on whether a written
+  component is tracked there), with one touched flag per tracked written component; the `catch` exists only for
+  written components with accessor members. A filtered system reads its filter stamp arrays once per table as
+  non-null locals, and filter-only components get constructor ids.
+- **Filtered cursors** read their stamp columns once per table; a world query's pass is tied to an open count covering
+  pooled and dedicated cursors.

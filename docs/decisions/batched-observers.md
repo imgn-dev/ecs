@@ -41,3 +41,24 @@ well-defined values despite row movement.
 
 The world keeps preallocated side buffers and entity lists per observed event; capturing costs a copy per removed
 observed component.
+
+## Implementation (Milestone 8)
+
+- **Metadata:** `ObserverInfo(host, method, declarationIndex, event, observed, components...)`, with
+  `withAspect`, `withChanges` and `withCaptured` copies chained in that order. Declaration indices number systems and
+  observers of a host together. Generated observer classes are package-private, like system classes.
+- **Dispatch:** a generated observer reads its match flags through `matches()` once per batch (a protected array
+  field would break Checkstyle's `VisibilityModifier`), reads its values before `begin()`, and calls `end()` in the
+  `finally` of a begun batch. `EventBatch.source(i)` gives the table whose aspect matched, so `@Nullable` presence in
+  a removal batch is read from it.
+- **Capture:** one side table per removal event key (`REMOVE` per component, `DESTROY`), holding the union of its
+  observers' captured columns and the stamps the world tracks; `track()` reaches the side tables.
+- **Rounds:** each flush buffer is a round; passes drain buffers with `CommandBuffer.drain()`, which keeps the range,
+  applied and resolved records, up to 1,000 passes. Add events are deduplicated per round on the full entity handle.
+  Runs holding an observed removal, creation and spawn runs included, apply one operation at a time; the others keep
+  their single move.
+- **Hooks:** per-table "destroy observed" and "creation observed" flags, set as tables are created, keep unobserved
+  destroys and snapshot loads to one branch (Milestone 12 added the creation flag, so a load records creations only
+  for tables a creation observer matches or whose relationships a policy could move).
+- **Guard:** one depth counter in `WorldImpl`, reached by stores through `StoreSupport.observing()`; a between-ticks
+  call that fails discards its pending events, side tables and observer buffers and resets the depth.

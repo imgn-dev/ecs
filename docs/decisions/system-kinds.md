@@ -32,3 +32,14 @@ Short declarations; predictable interval behaviour under any tick cadence; zero-
 
 Users needing several catch-up runs per tick (fixed-step physics) tick a group several times themselves, which the
 model allows.
+
+## Implementation (Milestones 4 and 5)
+
+- **No-entity systems** are recognized from their `SystemInfo` (no components, empty `all` and `any`) and get no
+  tables. A system whose aspect has exclusions only is a compile error.
+- **Interval systems** keep a `double` accumulator; the generated `run(float tickDelta)` checks it first and declares
+  a local `delta` bound to the amount only when the method takes `@Delta`, so the loop or call after it is generated
+  as for any system.
+- **Activation** (Milestone 5) is a flag in the group runner's `boolean[]`, shared by the group tick, the system's own
+  tick and the handles; an inactive system's flush point still applies. A system's own tick goes through the same
+  per-system steps as a group tick (`SystemGroupImpl.tickOne`), and a failure discards only its own buffer.

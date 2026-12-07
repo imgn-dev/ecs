@@ -10,4 +10,4 @@ minors.
 | 2 | minor | `SystemChecker`: a class-file phase whose group is no longer a group annotation (or which is marked both) was reported as having no descriptor. | Fixed: its own message, "cannot place … recompile"; `PhaseErrorsTest.phaseFromAClassFileWhoseGroupIsNoLongerAGroup`. |
 | 3 | minor | `Schedule`: the host-level message suggested `method = …` even when the target host has no system in the group. | Fixed: it suggests `method = …` only when the host has a system in the group, as the processor does; else it says to name a host with systems in the group. `ScheduleTest` covers both. |
 | 4 | minor | `Ordering`: the compile-time cycle search rescanned every system's constraints for each node (O(S²·C)). | Fixed: successors, `@After` edges included, are computed once per search. |
-| 5 | minor | `docs/decisions/processor-on-ecs.md`, cited by `ecs/pom.xml` and required by the milestone, was missing. | Written with the step 5 records. |
+| 5 | minor | `docs/decisions/processor-on-ecs.md`, cited by `ecs/pom.xml` and required by the milestone, was missing. | Written: [processor-on-ecs](../decisions/processor-on-ecs.md). |

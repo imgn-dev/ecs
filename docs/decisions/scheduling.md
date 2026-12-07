@@ -62,3 +62,21 @@ under the stated contract (mutable state shared only through components and decl
 - A copying GC may later colocate per-worker objects; the scaling benchmark detects it, and the milestone delivering
   parallelism chooses a remedy if needed.
 - Worker coordination costs microseconds per tick; tiny groups may be faster sequentially, which benchmarks report.
+
+## Implementation (Milestones 4, 6 and 11)
+
+- **The order is computed once, at engine build**, by the internal `Schedule`: Kahn's algorithm over constraint,
+  phase and provider edges, releasing every ready keyless node (phase entry and exit) before any system, then the
+  ready system with the lowest (host binary name, declaration index). Every engine-build check of Milestone 4 runs
+  there, including a group key recompiled into a phase (a system recording group `G` while a descriptor makes `G` a
+  phase) and a descriptor whose group is itself a phase. Cycle messages name every node in order, with `" -> "`
+  between nodes and `" -(provides v.V)-> "` on a provider edge (Milestone 6); the processor's compile-time messages
+  use the same arrows.
+- **No graph at tick time in a sequential group:** the group keeps a flat `GeneratedSystem[]` in the defined order,
+  an `int[]` of flush positions and a `boolean[]` of active flags (Milestone 5). A group whose systems have no buffer
+  runs a plain loop and one flush over an empty range at its end, so the counter still advances and observers still
+  run.
+- **Provider edges** (Milestone 6) join a provider to each consumer of the same group, across its phases; standalone
+  systems get none.
+- **Parallel groups** (Milestone 11) keep the graph, reduced transitively, with its keyless nodes:
+  [parallel-scheduler](parallel-scheduler.md).

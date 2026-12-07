@@ -429,7 +429,7 @@ milestone adds no compile error.
   10 000 ticks: worlds independent and equal to single-engine runs; closing one leaves the other running.
 - *`ecs-testing`*: every builder option and assertion, failure messages of each assertion (`component` on a dead
   entity and on one lacking `C`), `bind(EngineConfig.class, …)` rejected, `hosts` and `groups` ANDed with `config`'s
-  filters, a host excluded by `hosts` still constructed (a constructor counter), the query cache reused across
+  filters, a host excluded by `hosts` never constructed (its constructor counter stays 0), the query cache reused across
   assertions with equal aspects, `close()` stopping workers.
 
 **Exact zero-allocation test** extended: two engines built from separately compiled modules, each ticked on its own

@@ -43,6 +43,36 @@ off `ecs-design`, each a worktree under `.claude/worktrees/`, squashed and merge
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-13-plan-check.md) found one blocker, fixed in both documents; these points
+override the steps below:
+
+- **Excluded hosts:** a host excluded by `hosts` is never constructed (its constructor counter stays 0), and its
+  dependencies are still bound. This follows vision §4.1 and the `Provider<Host>` contributions.
+- **POMs:** the parent runs `dependency:analyze-only` with `failOnWarning`, so every used artifact is declared.
+  - `ecs-testing` declares `be.imgn.inject:inject`, and `be.imgn.gaia:gaia-core` if it uses `checkArgument`.
+  - The ArchUnit test declares `com.tngtech.archunit:archunit` at the parent's `${archunit.version}`, beside
+    `archunit-junit6`.
+  - Declaring a dependency overrides no parent setting, and no analyzer ignore is added.
+- **Value slots under the builds guard:** each contribution resolves a value's slot lazily, once, by the first built
+  member that uses it. `context.value` stays legal for a value whose provider was filtered out (the descriptor is
+  still bound); the value checks then report the missing provider for built consumers only.
+- **No new compile error:** a class-file descriptor without `LAYOUT_HASH` is hashed from its `LAYOUT` and relation
+  flag.
+- **Engine build order:** the ordering checks (`Schedule`'s engine-build checks) run before any `create`, from the
+  `SystemInfo`s in `members()`; only node building runs after creation.
+- **Decision 1:** `withGroupType` stays a copy, for consistency with the other `with...` copies. The 7-parameter
+  reason is wrong: the constructor has 6.
+- **`groupType()`:** non-null for every grouped system once the processor branch makes the methods abstract; null only
+  for standalone systems.
+- **`StaticStateTest` allow-list** names its known entries, including `ChildOf`'s generated descriptor's
+  `List<SerializedField>` constant; the milestone's "(today: …)" list is updated in step 5.
+- **Decision 9:** the child JVM is what the milestone requires, not the only possible way. The exports and opens checks
+  reuse Milestone 9's `ModuleDescriptorTest`.
+- **`EngineBuildBenchmark`:** its 100 hand-written contributions each have a distinct `hostType()` and distinct method
+  names.
+
 ## Contract between generated code and the runtime
 
 Steps 1 and 2 run in parallel, so they share these signatures exactly. Everything else is the owning step's choice.
@@ -350,7 +380,7 @@ filtered empty returns an empty group, as for a group with no system.
     concurrently from two loop threads for 10,000 ticks. Each world is compared with a single-engine run. Closing one
     engine leaves the other ticking.
   - **`ecs-testing`**: every builder option and assertion and each failure message, as the milestone lists. A host
-    excluded by `hosts` is still constructed, counted by its constructor.
+    excluded by `hosts` is never constructed (its constructor counter stays 0), its dependencies still bound.
 - **`ZeroAllocationTest`** extended: two engines from separately compiled modules, each on its own loop thread with
   two workers created by a recording `ThreadFactory` (Milestone 11). Each runs Milestone 1's warm-up and churn,
   20,000 iterations. The test then reads exactly 0 bytes over 2,000 more iterations, summed over both loop threads and

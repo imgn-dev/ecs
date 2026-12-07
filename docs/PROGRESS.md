@@ -1,18 +1,26 @@
 # Progress
 
-**Phase 3 – Milestone 4, plan written; plan check next.** The owner approved Milestone 3 on 2026-12-07 and asked to
-run the remaining milestones (4–14) without gates or questions; the cursor scan gap was accepted
-([query-cursors](decisions/query-cursors.md)).
+**Phase 3 – Milestones 4–13 in flight, pipelined.** The owner approved Milestone 3 on 2026-12-07, accepted the cursor
+gap, and asked to run every remaining milestone to the end with no gates and no questions, using at most three agents
+at a time. Plans for Milestones 4–13 are written and checked (each `docs/plans/milestone-N.md` carries its "Plan check
+amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 
-- Done: Milestone 4's document revised for component-shapes, and its [plan](plans/milestone-4.md).
-- Next: the plan check by a separate agent, then steps 1–2 (runtime, processor) in parallel worktrees, steps 3–4
-  (end-to-end tests, benchmarks), records, implementation review, fixes.
-- Milestones 5–13 are revised for component-shapes before their own plans. Milestone 14 (the guide) comes last.
-- Dependency: inject 0.2.1-SNAPSHOT (fixes gathered for one inject release; pinned once released).
-- x86-64 (AVX2 or wider) is unmeasured.
+| Milestone | Runtime | Processor | End to end | Benchmarks | Review | Fixes |
+|---|---|---|---|---|---|---|
+| 4 | done | done | done | measuring (m4-bench) | done | done; `processor-on-ecs.md` with the records |
+| 5 | done | done | done | after M4's | done | 2–6 done; 1 (remove `GeneratedSystem(SystemInfo)`) after M4's benchmarks |
+| 6 | done | done | done | after M4's | [done](reviews/milestone-6-implementation-review.md) | pending |
+| 7 | done | done | running (m7-e2e) | after M4's | — | — |
+| 8 | done | running (m8-processor) | — | — | — | — |
+| 9–13 | planned | | | | | |
+| 14 | the guide, planned last | | | | | |
 
-- Milestone: [milestone-4.md](milestones/milestone-4.md); Milestone 3: [plan](plans/milestone-3.md),
-  [results](benchmarks/milestone-3.md), [review](reviews/milestone-3-implementation-review.md)
+- Benchmarks run one milestone at a time on a quiet machine; JMH holds `/tmp/jmh.lock`, so verifies meanwhile use
+  `-DargLine=-Djmh.ignoreLock=true`.
+- Records (step 5) per milestone: benchmark results, `DECISIONS.md` lines, decision-record amendments, milestone sketch
+  amendments.
+- Dependency: inject 0.2.1-SNAPSHOT. x86-64 is unmeasured.
 - Vision: [vision.md](vision.md) (edited only with the owner's approval); decisions: [DECISIONS.md](DECISIONS.md)
 
-**Git:** repository `ecs/`, worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`.
+**Git:** repository `ecs/`, worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; sub-branches
+`m<N>-<step>` under `.claude/worktrees/`, squashed onto `ecs-design`. Nothing is pushed.

@@ -1,6 +1,7 @@
 package be.imgn.ecs.processor;
 
 import be.imgn.ecs.processor.Placements.SystemRef;
+import be.imgn.gaia.processing.AnnotationReader;
 import be.imgn.gaia.processing.MoreElements;
 import be.imgn.gaia.processing.ProcessingContext;
 import java.util.ArrayList;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
@@ -24,8 +26,8 @@ import org.jspecify.annotations.Nullable;
 ///
 /// The graph is the runtime's, without keys: each phase has an entry and an exit node, its systems between them; a
 /// phase before another, or after it, links the exit of the first to the entry of the second; a constraint links two
-/// systems. A cycle made of phases only is reported by the phase step; one with a system, on the first system of the
-/// cycle in this compilation.
+/// systems, and so does a provider and each consumer of its value in its group. A cycle made of phases only is
+/// reported by the phase step; one with a system, on the first system of the cycle in this compilation.
 final class Ordering {
 
     private final Map<String, PhaseNode> phases = new LinkedHashMap<>();
@@ -87,10 +89,33 @@ final class Ordering {
                         binaryName(context, placement.group()),
                         binaryName(context, placement.phase()),
                         context.isFromSource(type),
-                        constraints));
+                        constraints,
+                        providedValue(context, system.method()),
+                        consumedValues(context, system.method())));
             }
             hosts.put(name, systems);
         }
+    }
+
+    // The binary name of the value a system provides, or null if it provides none, or several, which the host step
+    // reports.
+    private static @Nullable String providedValue(ProcessingContext context, ExecutableElement method) {
+        var annotations = context.annotationsAnnotatedWith(method, Names.VALUE_ANNOTATION);
+        return annotations.size() == 1 ? valueName(context, annotations.getFirst()) : null;
+    }
+
+    // The binary names of the values a system consumes, through its parameters.
+    private static List<String> consumedValues(ProcessingContext context, ExecutableElement method) {
+        return method.getParameters().stream()
+                .flatMap(parameter -> context.annotationsAnnotatedWith(parameter, Names.VALUE_ANNOTATION).stream())
+                .map(reader -> valueName(context, reader))
+                .distinct()
+                .toList();
+    }
+
+    private static String valueName(ProcessingContext context, AnnotationReader reader) {
+        return binaryName(
+                context, MoreElements.asType(reader.mirror().getAnnotationType().asElement()));
     }
 
     // The constraints of a system as written, adding the classes they name to the pending ones.
@@ -211,7 +236,8 @@ final class Ordering {
             cycles.add(new Cycle(
                     start.qualifiedHost(),
                     start.method(),
-                    "The systems of @" + simpleName(start.group()) + " form an ordering cycle: " + describe(cycle)
+                    "The systems of @" + simpleName(start.group()) + " form an ordering cycle: "
+                            + describe(cycle, graph)
                             + ": remove or change one of the @Before or @After that close it"));
         }
         return cycles;
@@ -235,28 +261,39 @@ final class Ordering {
     }
 
     // The nodes of a cycle in order, an entry and the exit after it as their phase, and a lone one as the start or
-    // end of its phase.
-    private static String describe(List<Node> cycle) {
-        var parts = new ArrayList<String>();
+    // end of its phase; a provider edge names its value.
+    private static String describe(List<Node> cycle, SystemGraph graph) {
+        var text = new StringBuilder();
+        Node previous = null;
         int index = 0;
         while (index < cycle.size()) {
-            switch (cycle.get(index)) {
-                case SystemNode system -> parts.add(system.host() + "." + system.method());
+            var node = cycle.get(index);
+            if (previous != null) {
+                var value = previous instanceof SystemNode from && node instanceof SystemNode to
+                        ? graph.provided(from, to)
+                        : null;
+                text.append(value == null ? " → " : " -(provides @" + simpleName(value) + ")-> ");
+            }
+            previous = node;
+            switch (node) {
+                case SystemNode system -> text.append(system.host()).append('.').append(system.method());
                 case Boundary boundary -> {
                     var phase = "@" + simpleName(boundary.phase());
                     if (boundary.entry()
                             && index + 1 < cycle.size()
                             && cycle.get(index + 1).equals(new Boundary(boundary.phase(), false))) {
-                        parts.add(phase);
+                        text.append(phase);
                         index++;
+                        previous = cycle.get(index);
                     } else {
-                        parts.add((boundary.entry() ? "the start of " : "the end of ") + phase);
+                        text.append(boundary.entry() ? "the start of " : "the end of ")
+                                .append(phase);
                     }
                 }
             }
             index++;
         }
-        return String.join(" → ", parts);
+        return text.toString();
     }
 
     // The simple name of a binary name, nested classes included: a.B$C is B.C.
@@ -273,11 +310,13 @@ final class Ordering {
     }
 
     // The edges among systems and phase boundaries, with each system's successors computed once: an @After edge
-    // runs from its target to the constrained system, so it is found from the constrained side.
+    // runs from its target to the constrained system, so it is found from the constrained side; a provider edge runs
+    // from a provider to each consumer of its value in its group.
     private final class SystemGraph {
 
         private final Map<String, List<SystemNode>> byPhase = new LinkedHashMap<>();
         private final Map<SystemNode, List<Node>> next = new LinkedHashMap<>();
+        private final Map<SystemNode, Map<SystemNode, String>> provided = new LinkedHashMap<>();
 
         SystemGraph(List<SystemNode> systems) {
             for (var system : systems) {
@@ -298,6 +337,33 @@ final class Ordering {
                     }
                 }
             }
+            addProviderEdges(systems);
+        }
+
+        // A provider runs before the consumers of its value in its group, whatever their phases.
+        private void addProviderEdges(List<SystemNode> systems) {
+            for (var provider : systems) {
+                var value = provider.provides();
+                if (value == null) {
+                    continue;
+                }
+                for (var consumer : systems) {
+                    if (!consumer.equals(provider)
+                            && consumer.group().equals(provider.group())
+                            && consumer.consumes().contains(value)) {
+                        next.computeIfAbsent(provider, key -> new ArrayList<>()).add(consumer);
+                        provided.computeIfAbsent(provider, key -> new LinkedHashMap<>())
+                                .put(consumer, value);
+                    }
+                }
+            }
+        }
+
+        /// Returns the value a provider edge from a system to another carries, or `null` if there is none.
+        @Nullable
+        String provided(SystemNode from, SystemNode to) {
+            var values = provided.get(from);
+            return values == null ? null : values.get(to);
         }
 
         Collection<Node> successors(Node node) {
@@ -344,6 +410,8 @@ final class Ordering {
     /// @param phase the binary name of its phase, the group for the main phase
     /// @param fromSource whether its host is of this compilation
     /// @param constraints its constraints as written
+    /// @param provides the binary name of the value it provides, or `null`
+    /// @param consumes the binary names of the values it consumes
     private record SystemNode(
             String host,
             String qualifiedHost,
@@ -352,7 +420,9 @@ final class Ordering {
             String group,
             String phase,
             boolean fromSource,
-            List<Constraint> constraints)
+            List<Constraint> constraints,
+            @Nullable String provides,
+            List<String> consumes)
             implements Node {}
 
     /// A constraint as written.

@@ -16,4 +16,6 @@ public interface EngineContext {
     Commands commands(MemberInfo member);
 
     Query query(MemberInfo member, String[] all, String[] none, String[] any);
+
+    ValueDescriptor value(String binaryName);
 }

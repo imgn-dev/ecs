@@ -7,6 +7,7 @@ import be.imgn.ecs.processor.SystemParameter.DeltaParameter;
 import be.imgn.ecs.processor.SystemParameter.EntityIdParameter;
 import be.imgn.ecs.processor.SystemParameter.QueryParameter;
 import be.imgn.ecs.processor.SystemParameter.StoreParameter;
+import be.imgn.ecs.processor.SystemParameter.ValueParameter;
 import be.imgn.ecs.processor.SystemParameter.WorldParameter;
 import be.imgn.gaia.processing.source.ArrayTypeName;
 import be.imgn.gaia.processing.source.ClassName;
@@ -27,7 +28,9 @@ import javax.lang.model.element.TypeElement;
 /// have its component, through a presence local per table, and `null` elsewhere. The system's `Commands`, stores and
 /// queries, created by the contribution, are passed to every call as they are; each query is usable during the run
 /// only, and its pool of cursors is reset after every call. A no-entity system calls its method once per run; an
-/// interval system runs behind a clamped accumulator, with the interval's amount as its delta.
+/// interval system runs behind a clamped accumulator, with the interval's amount as its delta. A provider stores its
+/// method's return value into its value's slot on each run; a consumer reads each value once per run, after the
+/// interval check, into a local, and checks a non-`@Nullable` reference one for `null`.
 final class SystemGenerator {
 
     private SystemGenerator() {}
@@ -84,6 +87,18 @@ final class SystemGenerator {
             type.addField(Names.QUERY_TYPE, "q" + index, Modifier.PRIVATE, Modifier.FINAL);
             constructor.addParameter(Names.QUERY_TYPE, "q" + index).addStatement("this.q$L = q$L", index, index);
         }
+        var values = system.values();
+        for (int index = 0; index < values.size(); index++) {
+            var slot = values.get(index).value().slotType();
+            type.addField(slot, "v" + index, Modifier.PRIVATE, Modifier.FINAL);
+            constructor.addParameter(slot, "v" + index).addStatement("this.v$L = v$L", index, index);
+        }
+        var provision = system.provision();
+        if (provision != null) {
+            var slot = provision.value().slotType();
+            type.addField(slot, "slot", Modifier.PRIVATE, Modifier.FINAL);
+            constructor.addParameter(slot, "slot").addStatement("this.slot = slot");
+        }
         if (system.interval() > 0) {
             type.addField(PrimitiveTypeName.DOUBLE, "accumulator", Modifier.PRIVATE);
         }
@@ -102,6 +117,7 @@ final class SystemGenerator {
         if (interval) {
             prelude(run, system);
         }
+        read(run, system);
         var body = system.noEntity() ? call(system) : loop(system, components);
         var queries = system.queries().size();
         if (queries == 0) {
@@ -136,9 +152,29 @@ final class SystemGenerator {
         return Float.toString(value) + "f";
     }
 
-    // A no-entity system: one call per run.
+    // Each value a system consumes, read once per run into a local; a non-null reference one checked once.
+    private static void read(Method.Builder run, SystemModel system) {
+        var values = system.values();
+        for (int index = 0; index < values.size(); index++) {
+            var parameter = values.get(index);
+            run.addStatement("var value$L = v$L.get()", index, index);
+            if (!parameter.nullable() && !parameter.value().type().getKind().isPrimitive()) {
+                run.beginControlFlow("if (value$L == null)", index)
+                        .addStatement(
+                                "throw new $T($S)",
+                                IllegalStateException.class,
+                                "Value " + parameter.value().annotation().getQualifiedName() + " has not been provided,"
+                                        + " or its provider returned null: annotate the parameter @Nullable, or tick"
+                                        + " the provider first")
+                        .endControlFlow();
+            }
+        }
+    }
+
+    // A no-entity system: one call per run, whose return value a provider stores into its value's slot.
     private static CodeBlock call(SystemModel system) {
-        return CodeBlock.of("host.$L($L);\n", system.method().getSimpleName().toString(), arguments(system));
+        var call = CodeBlock.of("host.$L($L)", system.method().getSimpleName().toString(), arguments(system));
+        return system.provision() == null ? CodeBlock.of("$L;\n", call) : CodeBlock.of("slot.set($L);\n", call);
     }
 
     private static CodeBlock loop(SystemModel system, Map<TypeElement, Generated> components) {
@@ -209,6 +245,7 @@ final class SystemGenerator {
         int component = 0;
         int store = 0;
         int query = 0;
+        int value = 0;
         for (var parameter : system.parameters()) {
             arguments.add(
                     switch (parameter) {
@@ -224,6 +261,7 @@ final class SystemGenerator {
                         case CommandsParameter _ -> CodeBlock.of("commands");
                         case StoreParameter _ -> CodeBlock.of("s$L", store++);
                         case QueryParameter _ -> CodeBlock.of("q$L", query++);
+                        case ValueParameter _ -> CodeBlock.of("value$L", value++);
                     });
         }
         return CodeBlock.join(arguments, ", ");

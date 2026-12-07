@@ -4,6 +4,7 @@ import be.imgn.ecs.processor.SystemParameter.CommandsParameter;
 import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
 import be.imgn.ecs.processor.SystemParameter.QueryParameter;
 import be.imgn.ecs.processor.SystemParameter.StoreParameter;
+import be.imgn.ecs.processor.SystemParameter.ValueParameter;
 import be.imgn.ecs.processor.SystemParameter.WorldParameter;
 import java.util.List;
 import javax.lang.model.element.ExecutableElement;
@@ -20,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 /// @param aspect its aspect: the non-null component parameters and the aspect annotations of the method
 /// @param interval its `@Interval` amount, or 0 without one
 /// @param constraints its ordering constraints, `@Before` first, then `@After`, each in the order written
+/// @param provision the value it provides, or `null` if it provides none
 record SystemModel(
         ExecutableElement method,
         @Nullable TypeElement group,
@@ -28,7 +30,8 @@ record SystemModel(
         boolean flush,
         AspectModel aspect,
         float interval,
-        List<ConstraintModel> constraints) {
+        List<ConstraintModel> constraints,
+        @Nullable Provision provision) {
 
     /// Returns whether the system is `@Standalone`: in no group, run only when ticked through its handle.
     boolean standalone() {
@@ -65,6 +68,14 @@ record SystemModel(
                 .toList();
     }
 
+    /// Returns the value parameters, in declared order.
+    List<ValueParameter> values() {
+        return parameters.stream()
+                .filter(ValueParameter.class::isInstance)
+                .map(ValueParameter.class::cast)
+                .toList();
+    }
+
     /// Returns whether a parameter takes the `World`.
     boolean takesWorld() {
         return parameters.stream().anyMatch(WorldParameter.class::isInstance);
@@ -89,4 +100,10 @@ record SystemModel(
                 && aspect.none().isEmpty()
                 && aspect.any().isEmpty();
     }
+
+    /// A value a system provides: its run stores the method's return value into the value's slot.
+    ///
+    /// @param value the value annotation
+    /// @param nullable whether the method's return type is `@Nullable`
+    record Provision(ValueModel value, boolean nullable) {}
 }

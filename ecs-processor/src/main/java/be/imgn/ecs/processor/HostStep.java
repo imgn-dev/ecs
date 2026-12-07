@@ -28,7 +28,8 @@ import org.jspecify.annotations.Nullable;
 /// Checks the classes declaring methods annotated with a group or a phase annotation or `@Standalone`, the hosts, and
 /// generates a system class per system method and a contribution per host. Reports `@Flush`, `@Interval`, `@Before` and
 /// `@After` on a method that is not a system, and aspect annotations outside systems and their `Query` parameters. Once
-/// the rounds are over, reports the ordering cycles of the hosts it generated systems for.
+/// the rounds are over, reports the ordering cycles of the hosts it generated systems for, provider edges included, and
+/// the values two unconditional hosts of this compilation both provide.
 ///
 /// A host whose components of this compilation are not processed yet, such as one held back for a type another
 /// processor generates, is given back, to be processed in a later round; so is a host one of whose reusable aspects
@@ -39,7 +40,13 @@ import org.jspecify.annotations.Nullable;
 /// @param waiting the hosts given back for an unresolved class of a reusable aspect, by qualified name, each with the
 /// qualified names of those aspects
 /// @param ordering the ordering graph, which this step adds the hosts it generates systems for to
-record HostStep(ProcessingContext context, Components components, Map<String, Set<String>> waiting, Ordering ordering)
+/// @param values the value annotations of this compilation, and the providers of the hosts generated so far
+record HostStep(
+        ProcessingContext context,
+        Components components,
+        Map<String, Set<String>> waiting,
+        Ordering ordering,
+        ValueRegistry values)
         implements Step {
 
     @Override
@@ -114,6 +121,7 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
             }
         });
         waiting.clear();
+        reportProviderConflicts();
         for (var cycle : ordering.systemCycles()) {
             var host = context.elements().getTypeElement(cycle.type());
             if (host == null) {
@@ -186,7 +194,7 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
 
     // Returns the host's system methods if it waits for a component, else none.
     private List<ExecutableElement> processHost(TypeElement host, List<ExecutableElement> methods) {
-        var checker = new SystemChecker(context, this::isTag);
+        var checker = new SystemChecker(context, this::isTag, values);
         boolean valid = checker.checkHost(host);
         var systems = new ArrayList<SystemModel>();
         var names = new HashSet<String>();
@@ -205,6 +213,7 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
                 valid = false;
             }
         }
+        valid &= checkProviders(host, systems);
         if (!valid) {
             return List.of();
         }
@@ -221,7 +230,77 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
         systems.forEach(system -> noteStoreWrites(system, resolved));
         generate(host, systems, resolved);
         ordering.addHost(context, host);
+        recordProviders(host, systems);
         return List.of();
+    }
+
+    // A value has one provider per engine, so a host never provides one twice, whatever its conditions. Reports each
+    // later provider, naming the first; returns whether there is none.
+    private boolean checkProviders(TypeElement host, List<SystemModel> systems) {
+        var first = new LinkedHashMap<TypeElement, SystemModel>();
+        var valid = true;
+        for (var system : systems) {
+            var provision = system.provision();
+            if (provision == null) {
+                continue;
+            }
+            var earlier = first.putIfAbsent(provision.value().annotation(), system);
+            if (earlier != null) {
+                context.diagnostics()
+                        .on(system.method())
+                        .error(provision.value().display() + " has one provider, and " + host.getSimpleName()
+                                + " provides it with both " + earlier.method().getSimpleName() + " and "
+                                + system.method().getSimpleName() + ": keep one");
+                valid = false;
+            }
+        }
+        return valid;
+    }
+
+    // The providers of a generated host, for the check across hosts once the rounds are over.
+    private void recordProviders(TypeElement host, List<SystemModel> systems) {
+        var name = context.elements().getBinaryName(host).toString();
+        boolean conditional = !context.annotationsAnnotatedWith(host, Names.CONDITIONING_ANNOTATION)
+                .isEmpty();
+        for (int index = 0; index < systems.size(); index++) {
+            var provision = systems.get(index).provision();
+            if (provision != null) {
+                values.provider(
+                        provision.value().binaryName(context.elements()),
+                        new ValueRegistry.Provider(
+                                name,
+                                host.getQualifiedName().toString(),
+                                index,
+                                systems.get(index).method().getSimpleName().toString(),
+                                conditional));
+            }
+        }
+    }
+
+    // Two unconditional providers of one value in this compilation would both be in every engine: each after the
+    // first, by (host binary name, declaration index), is reported, naming the first.
+    private void reportProviderConflicts() {
+        values.conflicts().forEach((value, providers) -> {
+            var first = providers.getFirst();
+            for (var provider : providers.subList(1, providers.size())) {
+                if (provider.host().equals(first.host())) {
+                    continue;
+                }
+                var host = context.elements().getTypeElement(provider.qualifiedHost());
+                if (host == null) {
+                    continue;
+                }
+                var simpleName = value.substring(value.lastIndexOf('.') + 1).replace('$', '.');
+                systemMethods(host).stream()
+                        .filter(method -> method.getSimpleName().contentEquals(provider.method()))
+                        .findFirst()
+                        .ifPresent(method -> context.diagnostics()
+                                .on(method)
+                                .error("@" + simpleName + " has one provider per engine, and both "
+                                        + first.display() + " and " + provider.display() + " provide it"
+                                        + " unconditionally: remove one, or make its host conditional"));
+            }
+        });
     }
 
     // An aspect annotation outside a system: on a method without group or phase annotation, on a parameter of one, or

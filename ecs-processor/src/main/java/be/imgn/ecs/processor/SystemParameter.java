@@ -40,4 +40,11 @@ sealed interface SystemParameter {
     /// @param parameter the parameter
     /// @param aspect its aspect
     record QueryParameter(VariableElement parameter, AspectModel aspect) implements SystemParameter {}
+
+    /// A value, `@V T`, read from its slot once per run.
+    ///
+    /// @param parameter the parameter
+    /// @param value its value annotation
+    /// @param nullable whether the parameter is `@Nullable`, so that it may be `null`
+    record ValueParameter(VariableElement parameter, ValueModel value, boolean nullable) implements SystemParameter {}
 }

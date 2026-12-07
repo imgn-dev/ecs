@@ -10,14 +10,14 @@ import java.util.List;
 import java.util.Set;
 import javax.lang.model.element.Element;
 
-/// Rejects the group, phase and aspect annotations with `SOURCE` retention, used or not: other modules read them
+/// Rejects the group, phase, aspect and value annotations with `SOURCE` retention, used or not: other modules read them
 /// from class files, where such an annotation is gone.
 ///
 /// @param context the processing context
 record RetentionStep(ProcessingContext context) implements Step {
 
     private static final List<String> KINDS =
-            List.of(Names.GROUPING_ANNOTATION, Names.PHASE_ANNOTATION, Names.ASPECT_ANNOTATION);
+            List.of(Names.GROUPING_ANNOTATION, Names.PHASE_ANNOTATION, Names.ASPECT_ANNOTATION, Names.VALUE_ANNOTATION);
 
     @Override
     public Set<String> annotations() {

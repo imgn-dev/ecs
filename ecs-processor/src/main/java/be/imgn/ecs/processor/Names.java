@@ -27,6 +27,8 @@ final class Names {
     static final String BEFORE_LIST = "be.imgn.ecs.Before.List";
     static final String AFTER_LIST = "be.imgn.ecs.After.List";
     static final String STANDALONE = "be.imgn.ecs.Standalone";
+    static final String VALUE_ANNOTATION = "be.imgn.ecs.ValueAnnotation";
+    static final String CONDITIONING_ANNOTATION = "be.imgn.inject.ConditioningAnnotation";
     static final String INTERCEPTING_ANNOTATION = "be.imgn.inject.InterceptingAnnotation";
     static final String NULLABLE = "org.jspecify.annotations.Nullable";
 
@@ -49,8 +51,12 @@ final class Names {
     static final ClassName PHASE_DESCRIPTOR = ClassName.of("be.imgn.ecs.spi", "PhaseDescriptor");
     static final ClassName ORDERING_CONSTRAINT = ClassName.of("be.imgn.ecs.spi", "OrderingConstraint");
     static final ClassName TABLE = ClassName.of("be.imgn.ecs.spi", "Table");
+    static final ClassName VALUE_DESCRIPTOR = ClassName.of("be.imgn.ecs.spi", "ValueDescriptor");
+    static final ClassName VALUE_USE = ClassName.of("be.imgn.ecs.spi", "ValueUse");
+    static final ClassName OBJECT_VALUE = ClassName.of("be.imgn.ecs.spi", "ObjectValue");
     static final ClassName INJECT = ClassName.of("be.imgn.inject", "Inject");
     static final ClassName INTO_SET = ClassName.of("be.imgn.inject", "IntoSet");
+    static final ClassName SINGLETON = ClassName.of("be.imgn.inject", "Singleton");
     static final ClassName PROVIDER = ClassName.of("be.imgn.inject", "Provider");
 
     private Names() {}

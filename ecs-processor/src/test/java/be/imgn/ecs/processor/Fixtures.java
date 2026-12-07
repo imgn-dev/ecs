@@ -41,6 +41,7 @@ final class Fixtures {
             "be.imgn.ecs.Read",
             "be.imgn.ecs.Standalone",
             "be.imgn.ecs.Store",
+            "be.imgn.ecs.ValueAnnotation",
             "be.imgn.ecs.With",
             "be.imgn.ecs.WithAny",
             "be.imgn.ecs.Without",
@@ -58,7 +59,18 @@ final class Fixtures {
             "be.imgn.ecs.spi.StoreSupport",
             "be.imgn.ecs.spi.SystemContribution",
             "be.imgn.ecs.spi.SystemInfo",
-            "be.imgn.ecs.spi.Table");
+            "be.imgn.ecs.spi.Table",
+            "be.imgn.ecs.spi.BooleanValue",
+            "be.imgn.ecs.spi.ByteValue",
+            "be.imgn.ecs.spi.ShortValue",
+            "be.imgn.ecs.spi.CharValue",
+            "be.imgn.ecs.spi.IntValue",
+            "be.imgn.ecs.spi.LongValue",
+            "be.imgn.ecs.spi.FloatValue",
+            "be.imgn.ecs.spi.DoubleValue",
+            "be.imgn.ecs.spi.ObjectValue",
+            "be.imgn.ecs.spi.ValueDescriptor",
+            "be.imgn.ecs.spi.ValueUse");
 
     private Fixtures() {}
 

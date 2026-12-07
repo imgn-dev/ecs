@@ -19,7 +19,9 @@ import javax.lang.model.util.Elements;
 /// Generates `$Host$$Systems`, the contribution inject adds to the runtime's set: it creates the host's systems
 /// with the engine's component ids, sharing one host instance. A system taking `Commands` or a store gets its
 /// buffer from the engine, and one store per store parameter, owned by that buffer; a system taking `Query`
-/// parameters gets one query per parameter, built by the engine from the parameter's aspect.
+/// parameters gets one query per parameter, built by the engine from the parameter's aspect. A contribution whose
+/// systems provide or consume values lists those uses, as constants the engine checks before calling `create`, and
+/// casts each value's slot once, to its descriptor's final class.
 final class ContributionGenerator {
 
     private ContributionGenerator() {}
@@ -46,9 +48,56 @@ final class ContributionGenerator {
                         .addParameter(provider, "provider")
                         .addStatement("this.provider = provider")
                         .build())
-                .addMethod(create(elements, host, systems))
+                .addMethod(create(elements, host, systems));
+        if (systems.stream()
+                .anyMatch(
+                        system -> system.provision() != null || !system.values().isEmpty())) {
+            type.addMethod(values(elements, host, systems));
+        }
+        return JavaFile.newBuilder(name.packageName(), type.build()).build();
+    }
+
+    // The values the systems provide and consume, each provision then each consumed parameter, in declaration order:
+    // constants, which engine build reads before it calls create.
+    private static Method values(Elements elements, TypeElement host, List<SystemModel> systems) {
+        var uses = new ArrayList<CodeBlock>();
+        for (var system : systems) {
+            var method = system.method().getSimpleName().toString();
+            var provision = system.provision();
+            if (provision != null) {
+                uses.add(use(elements, host, method, provision.value(), true, provision.nullable()));
+            }
+            for (var parameter : system.values()) {
+                uses.add(use(elements, host, method, parameter.value(), false, parameter.nullable()));
+            }
+        }
+        return Method.newBuilder("values")
+                .addAnnotation(Override.class)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(ParameterizedTypeName.of(ClassName.of(List.class), Names.VALUE_USE))
+                .addCode(CodeBlock.newBuilder()
+                        .add("return $T.of(\n", List.class)
+                        .indent()
+                        .add(CodeBlock.join(uses, ",\n"))
+                        .unindent()
+                        .add(");\n")
+                        .build())
                 .build();
-        return JavaFile.newBuilder(name.packageName(), type).build();
+    }
+
+    private static CodeBlock use(
+            Elements elements, TypeElement host, String method, ValueModel value, boolean provides, boolean nullable) {
+        return CodeBlock.of(
+                "new $T($S, $S, $S, $T.$L, $S, $L, $L)",
+                Names.VALUE_USE,
+                binaryName(elements, host),
+                method,
+                value.binaryName(elements),
+                Names.COLUMN_KIND,
+                value.kind().name(),
+                value.typeName(elements),
+                provides,
+                nullable);
     }
 
     private static Method create(Elements elements, TypeElement host, List<SystemModel> systems) {
@@ -73,6 +122,7 @@ final class ContributionGenerator {
                 }
             }
         }
+        var slots = slots(elements, systems, create);
         // The engine creates a buffer per system on its first call with the system's info; queries name it too.
         for (int index = 0; index < systems.size(); index++) {
             var system = systems.get(index);
@@ -87,9 +137,34 @@ final class ContributionGenerator {
                 .add("return new $T[] {\n", Names.GENERATED_SYSTEM)
                 .indent();
         for (int index = 0; index < systems.size(); index++) {
-            created.add("$L,\n", newSystem(elements, host, systems.get(index), index, ids));
+            created.add("$L,\n", newSystem(elements, host, systems.get(index), index, ids, slots));
         }
         return create.addCode(created.unindent().add("};\n").build()).build();
+    }
+
+    // A value's slot is cast once per contribution, to its descriptor's final class, which knows its exact type: engine
+    // build has compared the value's kind and type with the descriptor's before calling create. Returns the local of
+    // each value, by binary name.
+    private static Map<String, String> slots(Elements elements, List<SystemModel> systems, Method.Builder create) {
+        var slots = new LinkedHashMap<String, String>();
+        for (var system : systems) {
+            var used = new ArrayList<ValueModel>();
+            system.values().forEach(parameter -> used.add(parameter.value()));
+            var provision = system.provision();
+            if (provision != null) {
+                used.add(provision.value());
+            }
+            for (var value : used) {
+                var binaryName = value.binaryName(elements);
+                if (!slots.containsKey(binaryName)) {
+                    var slot = "value" + slots.size();
+                    slots.put(binaryName, slot);
+                    create.addStatement(
+                            "var $L = (($T) context.value($S)).slot()", slot, value.descriptor(), binaryName);
+                }
+            }
+        }
+        return slots;
     }
 
     // A system names its info in a local when its buffer or its queries are created with it.
@@ -157,7 +232,12 @@ final class ContributionGenerator {
     }
 
     private static CodeBlock newSystem(
-            Elements elements, TypeElement host, SystemModel system, int index, Map<String, String> ids) {
+            Elements elements,
+            TypeElement host,
+            SystemModel system,
+            int index,
+            Map<String, String> ids,
+            Map<String, String> slots) {
         var arguments = new ArrayList<CodeBlock>();
         arguments.add(namesInfo(system) ? CodeBlock.of("info$L", index) : info(elements, host, system, index));
         arguments.add(CodeBlock.of("host"));
@@ -187,6 +267,13 @@ final class ContributionGenerator {
                     names(elements, aspect.all()),
                     names(elements, aspect.none()),
                     names(elements, aspect.any())));
+        }
+        for (var parameter : system.values()) {
+            arguments.add(CodeBlock.of("$L", slots.get(parameter.value().binaryName(elements))));
+        }
+        var provision = system.provision();
+        if (provision != null) {
+            arguments.add(CodeBlock.of("$L", slots.get(provision.value().binaryName(elements))));
         }
         return CodeBlock.of("new $T($L)", SystemGenerator.name(system), CodeBlock.join(arguments, ", "));
     }

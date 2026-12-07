@@ -7,7 +7,9 @@ import be.imgn.ecs.processor.SystemParameter.DeltaParameter;
 import be.imgn.ecs.processor.SystemParameter.EntityIdParameter;
 import be.imgn.ecs.processor.SystemParameter.QueryParameter;
 import be.imgn.ecs.processor.SystemParameter.StoreParameter;
+import be.imgn.ecs.processor.SystemParameter.ValueParameter;
 import be.imgn.ecs.processor.SystemParameter.WorldParameter;
+import be.imgn.gaia.processing.AnnotationReader;
 import be.imgn.gaia.processing.Diagnostics;
 import be.imgn.gaia.processing.MoreElements;
 import be.imgn.gaia.processing.MoreTypes;
@@ -24,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -46,15 +49,18 @@ final class SystemChecker {
     private final Placements placements;
     private final ConstraintChecker constraints;
     private final Predicate<TypeElement> tags;
+    private final ValueRegistry values;
 
     /// Creates a checker.
     ///
     /// @param context the processing context
     /// @param tags tells whether a component is known to be a tag, so that a `@Nullable` tag parameter gets the
     /// tag-parameter error before any aspect check
-    SystemChecker(ProcessingContext context, Predicate<TypeElement> tags) {
+    /// @param values the value annotations of this compilation, not to report again one with errors
+    SystemChecker(ProcessingContext context, Predicate<TypeElement> tags, ValueRegistry values) {
         this.context = context;
         this.tags = tags;
+        this.values = values;
         this.diagnostics = context.diagnostics();
         this.aspects = new AspectReader(context);
         this.placements = new Placements(context);
@@ -111,7 +117,12 @@ final class SystemChecker {
 
     /// Returns whether a parameter's type is annotated `@Nullable`.
     static boolean isNullable(VariableElement parameter) {
-        return parameter.asType().getAnnotationMirrors().stream()
+        return isNullable(parameter.asType());
+    }
+
+    /// Returns whether a type is annotated `@Nullable`.
+    static boolean isNullable(TypeMirror type) {
+        return type.getAnnotationMirrors().stream()
                 .anyMatch(annotation -> MoreTypes.isType(annotation.getAnnotationType(), Names.NULLABLE));
     }
 
@@ -162,26 +173,15 @@ final class SystemChecker {
         }
         var interval = interval(method);
         valid &= interval >= 0;
-        var parameters = new Parameters();
-        var models = new ArrayList<SystemParameter>();
-        for (var parameter : method.getParameters()) {
-            var model = parameters.check(parameter);
-            if (model == null) {
-                valid = false;
-            } else {
-                models.add(model);
-            }
-        }
+        var models = parameters(method);
         var sources = aspects.read(method);
-        if (sources == null) {
-            valid = false;
-        }
         var constraints = constraints(method, standalone, placement);
-        if (!valid || sources == null || constraints == null) {
+        var provision = provision(method);
+        if (!valid || models == null || sources == null || constraints == null || !provision.valid()) {
             return Optional.empty();
         }
         var aspect = systemAspect(method, models, sources);
-        if (aspect == null) {
+        if (aspect == null || !checkProvider(method, provision.provision(), aspect)) {
             return Optional.empty();
         }
         return Optional.of(new SystemModel(
@@ -192,7 +192,120 @@ final class SystemChecker {
                 MoreElements.isAnnotatedWith(method, Names.FLUSH),
                 aspect,
                 interval,
-                constraints));
+                constraints,
+                provision.provision()));
+    }
+
+    // The value a system provides, from its value annotation, if any: one, with a return type of exactly its type, and
+    // not consumed by the system itself.
+    private ProvisionCheck provision(ExecutableElement method) {
+        var annotations = context.annotationsAnnotatedWith(method, Names.VALUE_ANNOTATION);
+        if (annotations.isEmpty()) {
+            return new ProvisionCheck(null, true);
+        }
+        var name = method.getSimpleName();
+        if (annotations.size() > 1) {
+            diagnostics
+                    .on(method)
+                    .error("A system provides one value, and " + name + " has " + annotations.size()
+                            + " value annotations: keep one");
+            return new ProvisionCheck(null, false);
+        }
+        return provided(method, annotations.getFirst().mirror());
+    }
+
+    // The value a value annotation on a system makes it provide, checked.
+    private ProvisionCheck provided(ExecutableElement method, AnnotationMirror mirror) {
+        var name = method.getSimpleName();
+        var value = value(method, mirror);
+        if (value == null) {
+            return new ProvisionCheck(null, false);
+        }
+        var returned = method.getReturnType();
+        boolean nullable = isNullable(returned);
+        String problem = null;
+        if (!sameType(returned, value.type())) {
+            problem = name + " provides " + value.display() + ", whose value is a " + display(value.type())
+                    + ", and returns " + display(returned) + ": return exactly " + display(value.type());
+        } else if (nullable && returned.getKind().isPrimitive()) {
+            problem = name + " provides " + value.display() + ", whose value is a " + display(returned)
+                    + ", which is never null: remove @Nullable";
+        }
+        if (problem != null) {
+            diagnostics.on(method).annotation(mirror).error(problem);
+            return new ProvisionCheck(null, false);
+        }
+        var valid = true;
+        for (var parameter : method.getParameters()) {
+            if (context.annotationsAnnotatedWith(parameter, Names.VALUE_ANNOTATION).stream()
+                    .anyMatch(reader ->
+                            reader.mirror().getAnnotationType().asElement().equals(value.annotation()))) {
+                diagnostics
+                        .on(parameter)
+                        .error(name + " provides " + value.display() + " and takes it as " + parameter.getSimpleName()
+                                + ", and a provider cannot consume the value it provides: remove the parameter");
+                valid = false;
+            }
+        }
+        return new ProvisionCheck(valid ? new SystemModel.Provision(value, nullable) : null, valid);
+    }
+
+    // A provider runs once per tick, with no entity: the kind rule makes it a no-entity system. Returns whether it is.
+    private boolean checkProvider(
+            ExecutableElement method, SystemModel.@Nullable Provision provision, AspectModel aspect) {
+        if (provision == null || !aspect.hasRequirement()) {
+            return true;
+        }
+        var name = method.getSimpleName();
+        diagnostics
+                .on(method)
+                .error(name + " provides " + provision.value().display() + ", and a provider runs once per tick, with"
+                        + " no entity, while " + name + " requires components and runs per entity: remove its"
+                        + " component parameters and requirements, or move the provision to a system of its own");
+        return false;
+    }
+
+    // The value of a value annotation on a method or a parameter, or null if it has errors: its declaration's,
+    // reported by the value step, or, for one of a class file, a missing descriptor, reported here.
+    private @Nullable ValueModel value(Element element, AnnotationMirror mirror) {
+        var annotation = MoreElements.asType(mirror.getAnnotationType().asElement());
+        if (context.isFromSource(annotation)) {
+            return values.isInvalid(annotation) ? null : ValueModel.of(context, annotation);
+        }
+        var descriptor = ValueModel.descriptor(annotation);
+        if (context.elements().getTypeElement(descriptor.canonicalName()) == null) {
+            diagnostics
+                    .on(element)
+                    .annotation(mirror)
+                    .error("The value annotation @" + annotation.getSimpleName() + " has no descriptor, "
+                            + descriptor.simpleName() + ": compile it with ecs-processor");
+            return null;
+        }
+        return ValueModel.of(context, annotation);
+    }
+
+    // Exactly the type of a value: the same primitive, or the same reference type, type annotations aside.
+    private boolean sameType(TypeMirror type, TypeMirror valueType) {
+        if (type.getKind().isPrimitive() || valueType.getKind().isPrimitive()) {
+            return type.getKind() == valueType.getKind();
+        }
+        return type.getKind() != TypeKind.VOID && context.isSameType(type, valueType);
+    }
+
+    // The models of a method's parameters, or null after reporting a problem with one: every parameter is checked.
+    private @Nullable List<SystemParameter> parameters(ExecutableElement method) {
+        var parameters = new Parameters();
+        var models = new ArrayList<SystemParameter>();
+        var valid = true;
+        for (var parameter : method.getParameters()) {
+            var model = parameters.check(parameter);
+            if (model == null) {
+                valid = false;
+            } else {
+                models.add(model);
+            }
+        }
+        return valid ? models : null;
     }
 
     // The ordering constraints of a system: none for a standalone system, which has none to check; null after
@@ -440,8 +553,11 @@ final class SystemChecker {
         if (!method.getTypeParameters().isEmpty()) {
             problems.add("A system method cannot be generic");
         }
-        if (method.getReturnType().getKind() != TypeKind.VOID) {
-            problems.add("A system method must return void");
+        if (method.getReturnType().getKind() != TypeKind.VOID
+                && context.annotationsAnnotatedWith(method, Names.VALUE_ANNOTATION)
+                        .isEmpty()) {
+            problems.add("A system method returns void, unless it provides a value: return void, or annotate "
+                    + method.getSimpleName() + " with the value annotation of the value it returns");
         }
         if (method.getThrownTypes().stream().anyMatch(this::isChecked)) {
             problems.add("A system method cannot declare checked exceptions");
@@ -474,6 +590,10 @@ final class SystemChecker {
             var type = parameter.asType();
             boolean read = MoreElements.isAnnotatedWith(parameter, Names.READ);
             boolean nullable = isNullable(parameter);
+            var values = context.annotationsAnnotatedWith(parameter, Names.VALUE_ANNOTATION);
+            if (!values.isEmpty()) {
+                return value(parameter, values, nullable);
+            }
             if (MoreTypes.isType(type, Names.QUERY)) {
                 return query(parameter, read, nullable);
             }
@@ -535,6 +655,62 @@ final class SystemChecker {
             return aspect == null ? null : new QueryParameter(parameter, aspect);
         }
 
+        // A value parameter: one value annotation, alone but for @Nullable on a reference value, and exactly the
+        // value's type.
+        private @Nullable SystemParameter value(
+                VariableElement parameter, List<AnnotationReader> annotations, boolean nullable) {
+            var problem = annotationProblem(parameter, annotations);
+            if (problem != null) {
+                return report(parameter, problem);
+            }
+            var mirror = annotations.getFirst().mirror();
+            var value = misplaced(parameter, false, false) ? null : SystemChecker.this.value(parameter, mirror);
+            if (value == null) {
+                return null;
+            }
+            problem = typeProblem(parameter, value, nullable);
+            return problem == null ? new ValueParameter(parameter, value, nullable) : report(parameter, problem);
+        }
+
+        // Two value annotations, or one with @Delta, @EntityId or @Read.
+        private static @Nullable String annotationProblem(
+                VariableElement parameter, List<AnnotationReader> annotations) {
+            var name = parameter.getSimpleName();
+            if (annotations.size() > 1) {
+                return "A value parameter takes one value, and " + name + " has " + annotations.size()
+                        + " value annotations: keep one";
+            }
+            var display = "@"
+                    + annotations
+                            .getFirst()
+                            .mirror()
+                            .getAnnotationType()
+                            .asElement()
+                            .getSimpleName();
+            for (var other : List.of(Names.DELTA, Names.ENTITY_ID, Names.READ)) {
+                if (MoreElements.isAnnotatedWith(parameter, other)) {
+                    var simpleName = "@" + other.substring(other.lastIndexOf('.') + 1);
+                    return display + " and " + simpleName + " both annotate " + name + ", which takes the value only:"
+                            + " remove " + simpleName;
+                }
+            }
+            return null;
+        }
+
+        // A type other than exactly the value's, or @Nullable on a primitive value.
+        private @Nullable String typeProblem(VariableElement parameter, ValueModel value, boolean nullable) {
+            var type = parameter.asType();
+            if (!sameType(type, value.type())) {
+                return parameter.getSimpleName() + " consumes " + value.display() + ", whose value is a "
+                        + display(value.type()) + ", and is a " + display(type) + ": declare it "
+                        + display(value.type());
+            }
+            return nullable && type.getKind().isPrimitive()
+                    ? "@Nullable applies to a reference value, and " + value.display() + "'s is a " + display(type)
+                            + ", which is never null: remove @Nullable"
+                    : null;
+        }
+
         // A parameter without @Delta or @EntityId, known by its type.
         private @Nullable SystemParameter typed(VariableElement parameter, boolean read, boolean nullable) {
             var type = parameter.asType();
@@ -556,13 +732,13 @@ final class SystemChecker {
         private static String notComponent(VariableElement parameter, boolean read) {
             var type = parameter.asType();
             if (type.getKind().isPrimitive()) {
-                return "A primitive system parameter is the delta, @Delta float, or the entity handle, @EntityId"
-                        + " long: annotate " + parameter.getSimpleName();
+                return "A primitive system parameter is the delta, @Delta float, the entity handle, @EntityId long, or"
+                        + " a value, with its value annotation: annotate " + parameter.getSimpleName();
             }
             return read
                     ? "@Read applies to component and Store parameters, and " + display(type) + " is not a component"
-                    : "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float or @EntityId"
-                            + " long, and " + parameter.getSimpleName() + " is a " + display(type);
+                    : "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float, @EntityId"
+                            + " long or a value, @V T, and " + parameter.getSimpleName() + " is a " + display(type);
         }
 
         private @Nullable SystemParameter world(VariableElement parameter, boolean read) {
@@ -662,4 +838,10 @@ final class SystemChecker {
             return null;
         }
     }
+
+    /// The value a system provides, if any, and whether its value annotation, if any, is valid.
+    ///
+    /// @param provision the value it provides, or `null`
+    /// @param valid whether no problem was reported
+    private record ProvisionCheck(SystemModel.@Nullable Provision provision, boolean valid) {}
 }

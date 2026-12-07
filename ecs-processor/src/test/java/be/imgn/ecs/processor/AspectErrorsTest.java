@@ -462,8 +462,8 @@ class AspectErrorsTest {
     @Test
     void nullableOnAPlainClass() {
         assertHostError(
-                "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float or @EntityId long,"
-                        + " and s is a java.lang.String",
+                "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float, @EntityId long or"
+                        + " a value, @V T, and s is a java.lang.String",
                 "String s",
                 "@Simulation\n    void a(Position p,\n            @Nullable String s) {}");
     }

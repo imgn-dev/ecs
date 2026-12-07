@@ -38,8 +38,8 @@ class SystemErrorsTest {
     @Test
     void parameterOfAnotherType() {
         assertSystemError(
-                "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float or @EntityId long,"
-                        + " and name is a java.lang.String",
+                "A system parameter is a component, World, Commands, Store<C>, Query, @Delta float, @EntityId long or"
+                        + " a value, @V T, and name is a java.lang.String",
                 "String name",
                 "@Simulation void a(Position position, String name) {}");
     }
@@ -47,7 +47,7 @@ class SystemErrorsTest {
     @Test
     void primitiveWithoutAnnotation() {
         assertSystemError(
-                "A primitive system parameter is the delta, @Delta float, or the entity handle, @EntityId long",
+                "A primitive system parameter is the delta, @Delta float, the entity handle, @EntityId long, or",
                 "float delta",
                 "@Simulation void a(Position position, float delta) {}");
     }
@@ -308,7 +308,9 @@ class SystemErrorsTest {
     @Test
     void methodReturningAValue() {
         assertSystemError(
-                "A system method must return void", "int a", "@Simulation int a(Position position) {\n return 0;\n }");
+                "A system method returns void, unless it provides a value",
+                "int a",
+                "@Simulation int a(Position position) {\n return 0;\n }");
     }
 
     @Test

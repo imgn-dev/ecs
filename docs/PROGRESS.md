@@ -5,16 +5,20 @@ gap, and asked to run every remaining milestone to the end with no gates and no 
 at a time. Plans for Milestones 4–13 are written and checked (each `docs/plans/milestone-N.md` carries its "Plan check
 amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 
-| Milestone | Runtime | Processor | End to end | Benchmarks | Review | Fixes |
-|---|---|---|---|---|---|---|
-| 4 | done | done | done | measuring (m4-bench) | done | done; `processor-on-ecs.md` with the records |
-| 5 | done | done | done | after M4's | done | 2–6 done; 1 (remove `GeneratedSystem(SystemInfo)`) after M4's benchmarks |
-| 6 | done | done | done | after M4's | [done](reviews/milestone-6-implementation-review.md) | done |
-| 7 | done | done | done | after M4's | [done](reviews/milestone-7-implementation-review.md) | 2–6 done |
-| 8 | done | done | done | — | [done](reviews/milestone-8-implementation-review.md) | done |
-| 9 | processor running (m9-processor) | | | | | |
-| 10–13 | planned | | | | | |
-| 14 | the guide, planned last | | | | | |
+| Milestone | Plan | Plan check | Runtime | Processor | End to end | Benchmarks | Review | Fixes | Records |
+|---|---|---|---|---|---|---|---|---|---|
+| 1–3 | done | done | done | done | done | done | done | done | done |
+| 4 | done | done | done | done | done | done | done | done | to do |
+| 5 | done | done | done | done | done | running | done | 5 of 6 (the last in the benchmark fork) | to do |
+| 6 | done | done | done | done | done | running | done | done | to do |
+| 7 | done | done | done | done | done | running | done | done | to do |
+| 8 | done | done | done | done | done | running | done | done | to do |
+| 9 | done | done | done | done | running | running | to do | to do | to do |
+| 10 | done | done | done | none needed | running | running | to do | to do | to do |
+| 11 | done | done | done | done | to do | to do | to do | to do | to do |
+| 12 | done | done | done | done | to do | to do | to do | to do | to do |
+| 13 | done | done | done | done (legacy-path cleanup after the benchmarks merge) | to do | to do | to do | to do | to do |
+| 14 (guide) | to do | to do | — | — | — | — | to do | to do | to do |
 
 - Benchmarks run one milestone at a time on a quiet machine; JMH holds `/tmp/jmh.lock`, so verifies meanwhile use
   `-DargLine=-Djmh.ignoreLock=true`.

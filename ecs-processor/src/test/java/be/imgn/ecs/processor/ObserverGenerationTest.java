@@ -286,6 +286,21 @@ class ObserverGenerationTest {
     }
 
     @Test
+    void valuesAreReadAndCheckedBeforeTheBatchStarts() {
+        var source = generated(
+                compileHost("@OnAdd\n    void aimed(Health health, @ActiveCamera Camera camera) {}"),
+                "example.$Rules$$aimed$$Observer");
+
+        // A value's null check throws before begin(), so a batch that fails it never leaves its start open.
+        assertThat(source.indexOf("var value0 = v0.get();"))
+                .isNotNegative()
+                .isLessThan(source.indexOf("int start = begin();"));
+        assertThat(source.indexOf("throw new IllegalStateException"))
+                .isNotNegative()
+                .isLessThan(source.indexOf("int start = begin();"));
+    }
+
+    @Test
     void aHostWithOnlyObserversGetsAContributionOverridingObservers() {
         var source = generated(compileHost("""
                         @OnAdd

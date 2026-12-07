@@ -10,6 +10,7 @@ import be.imgn.ecs.SystemGroup;
 import be.imgn.ecs.World;
 import be.imgn.ecs.tests.components.Armor;
 import be.imgn.ecs.tests.components.Corpse;
+import be.imgn.ecs.tests.components.Muffled;
 import be.imgn.ecs.tests.components.Trigger;
 import be.imgn.ecs.tests.components.Vitality;
 import be.imgn.ecs.tests.observers.Ledger;
@@ -74,6 +75,23 @@ class ObserverFailuresTest {
         ledger.clear();
         vigil.tick(1);
         assertThat(ledger.entries("Scripted.")).containsExactly("Scripted.act", "Scripted.barrier", "Scripted.late");
+    }
+
+    @Test
+    void anObserverFailingItsValueCheckLeavesNoStartOpen() {
+        var first = world.create();
+        world.add(first, armor(0));
+        var second = world.create();
+        world.add(second, armor(0));
+
+        // The listener position is not provided yet, so the batch fails its value check.
+        assertThatThrownBy(() -> world.add(first, Muffled.class)).isInstanceOf(IllegalStateException.class);
+        world.store(Armor.class).write(second, armor(9));
+        vigil.tick(1);
+        world.add(second, Muffled.class);
+
+        // The write made after the failed batch is seen: the failed batch left no start behind as the next window.
+        assertThat(ledger.entries("muffled ")).containsExactly("muffled " + second + " at 1.0");
     }
 
     @Test
@@ -142,5 +160,11 @@ class ObserverFailuresTest {
         var trigger = world.newValue(Trigger.class);
         trigger.code = code;
         return trigger;
+    }
+
+    private Armor armor(int rating) {
+        var armor = world.newValue(Armor.class);
+        armor.rating = rating;
+        return armor;
     }
 }

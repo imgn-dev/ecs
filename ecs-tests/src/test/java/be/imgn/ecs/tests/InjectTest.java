@@ -60,6 +60,7 @@ import be.imgn.ecs.tests.components.$Inventory$$Component;
 import be.imgn.ecs.tests.components.$Kindle$$Component;
 import be.imgn.ecs.tests.components.$Locus$$Component;
 import be.imgn.ecs.tests.components.$Mob$$Component;
+import be.imgn.ecs.tests.components.$Muffled$$Component;
 import be.imgn.ecs.tests.components.$Poisoned$$Component;
 import be.imgn.ecs.tests.components.$Portal$$Component;
 import be.imgn.ecs.tests.components.$Position$$Component;
@@ -175,6 +176,7 @@ class InjectTest {
             $Hostile$$Component.class,
             $Kindle$$Component.class,
             $Locus$$Component.class,
+            $Muffled$$Component.class,
             $Spark$$Component.class,
             $Trigger$$Component.class,
             $Vitality$$Component.class);

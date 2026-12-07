@@ -115,6 +115,63 @@ class ObserverCommandsTest {
     }
 
     @Test
+    void aRoundFailingInTheMiddleOfABufferKeepsItsEarlierOperationsAndDispatchesNothingOfIt() {
+        var shared = new long[1];
+        var tagged = world.create();
+        var removed = world.create();
+        world.add(removed, trigger(0));
+        var added = world.create();
+        var vitalities = world.query(Aspect.with(Vitality.class)).count();
+        ledger.script("Zeta.drop", call -> {
+            shared[0] = call.commands().create();
+            call.vitality().add(call.commands(), shared[0], vitality(99));
+        });
+        ledger.script("Alpha.take", call -> {
+            if (call.entity() == added) {
+                call.triggers().add(call.commands(), tagged, trigger(5));
+                call.commands().destroy(shared[0]);
+            }
+        });
+        ledger.clear();
+
+        assertThatThrownBy(() -> commands(commands -> {
+                    world.store(Trigger.class).remove(commands, removed);
+                    world.store(Trigger.class).add(commands, added, trigger(1));
+                }))
+                .isInstanceOf(IllegalStateException.class);
+
+        // Alpha's buffer applied its add before the destroy threw; Zeta's buffer, after it, never applied.
+        assertThat(world.has(tagged, Trigger.class)).isTrue();
+        assertThat(world.query(Aspect.with(Vitality.class)).count()).isEqualTo(vitalities);
+        // The failed pass's add of the tag was never dispatched.
+        assertThat(ledger.entries("Alpha.take")).containsExactly("Alpha.take " + added);
+        assertThat(ledger.entries("Scripted.added")).doesNotContain("Scripted.added 5");
+    }
+
+    @Test
+    void aHandleCreatedByALaterObserverAndUsedByAnEarlierOneFailsTheTickDuringATick() {
+        var shared = new long[1];
+        var removed = world.create();
+        world.add(removed, trigger(0));
+        var added = world.create();
+        ledger.script("Scripted.act", call -> {
+            call.triggers().remove(call.commands(), removed);
+            call.triggers().add(call.commands(), added, trigger(1));
+        });
+        ledger.script("Zeta.drop", call -> shared[0] = call.commands().create());
+        ledger.script("Alpha.take", call -> call.commands().destroy(shared[0]));
+
+        assertThatThrownBy(() -> vigil.tick(1)).isInstanceOf(IllegalStateException.class);
+
+        ledger.unscript("Scripted.act");
+        ledger.unscript("Zeta.drop");
+        ledger.unscript("Alpha.take");
+        ledger.clear();
+        vigil.tick(1);
+        assertThat(ledger.entries("Scripted.")).containsExactly("Scripted.act", "Scripted.barrier", "Scripted.late");
+    }
+
+    @Test
     void aHandleCreatedByAnEarlierObserverReachesItsEntityInALaterObserversBuffer() {
         var shared = new long[1];
         var removed = world.create();

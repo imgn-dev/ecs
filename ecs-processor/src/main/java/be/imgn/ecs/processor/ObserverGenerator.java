@@ -126,9 +126,11 @@ final class ObserverGenerator {
         return dispatch.endControlFlow().build();
     }
 
-    // The batch's start, its last start for a change filter, the start handed to each writable store, the values read
-    // once, the queries made usable and the match flags read once.
+    // The values read once, then the batch's start, its last start for a change filter, the start handed to each
+    // writable store, the queries made usable and the match flags read once. The values come first: their null check
+    // may throw, and nothing between begin() and the try may, or end() would be skipped.
     private static void open(Method.Builder dispatch, ObserverModel observer) {
+        SystemGenerator.read(dispatch, observer);
         if (observer.begins()) {
             dispatch.addStatement("int start = begin()");
             if (observer.windowed()) {
@@ -141,7 +143,6 @@ final class ObserverGenerator {
                 }
             }
         }
-        SystemGenerator.read(dispatch, observer);
         var queries = observer.queries();
         for (int index = 0; index < queries.size(); index++) {
             if (queries.get(index).aspect().filtered()) {
@@ -154,9 +155,8 @@ final class ObserverGenerator {
     }
 
     // The locals the loop keeps across entities: the current table run, the presence of the @Nullable components and
-    // the
-    // table it was read from, the stamp columns of the written components and of the change filters, the touched flags
-    // and, for the catch, the current row.
+    // the table it was read from, the stamp columns of the written components and of the change filters, the touched
+    // flags and, for the catch, the current row.
     private static void locals(Method.Builder dispatch, ObserverModel observer, boolean row) {
         if (!perTable(observer)) {
             return;

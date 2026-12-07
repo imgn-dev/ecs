@@ -788,6 +788,31 @@ class ObserversTest {
     }
 
     @Test
+    void aTickRejectedFromAnObserverPastTheClampThresholdLeavesStampsAndTheNextAcceptedTickClamps() {
+        var engine = engine(info("added", ObserverEvent.ADD, HEALTH).withChanges(new String[0], new String[] {HEALTH}));
+        var group = engine.systems(Simulation.class);
+        var old = withHealth(1);
+        var stamp = requireNonNull(world.tableOf(old).addedStamps(healthId))[world.rowOf(old)];
+        var thrown = new ArrayList<Throwable>();
+        recorders.getFirst().action((observer, batch, i, start) -> {
+            if (thrown.isEmpty()) {
+                // Past the threshold only now, after the round's own clamp check.
+                world.seedCounter(world.counter() + CLAMP_PERIOD, world.counter());
+                thrown.add(catchThrowable(() -> group.tick(1f)));
+            }
+        });
+
+        withHealth(2);
+
+        assertThat(thrown).singleElement().isInstanceOf(IllegalStateException.class);
+        assertThat(requireNonNull(world.tableOf(old).addedStamps(healthId))[world.rowOf(old)])
+                .isEqualTo(stamp);
+        group.tick(1f);
+        assertThat(Stamps.newer(requireNonNull(world.tableOf(old).addedStamps(healthId))[world.rowOf(old)], stamp))
+                .isTrue();
+    }
+
+    @Test
     void theWorldCommandsFlushAtTheLastCursorCloseIsARound() {
         engine(info("added", ObserverEvent.ADD, HEALTH));
         var entity = withHealth(1);

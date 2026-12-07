@@ -11,7 +11,7 @@ amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 | 5 | done | done | done | after M4's | done | 2–6 done; 1 (remove `GeneratedSystem(SystemInfo)`) after M4's benchmarks |
 | 6 | done | done | done | after M4's | [done](reviews/milestone-6-implementation-review.md) | done |
 | 7 | done | done | done | after M4's | [done](reviews/milestone-7-implementation-review.md) | 2–6 done |
-| 8 | done | done | running (m8-e2e) | — | — | — |
+| 8 | done | done | done | — | [done](reviews/milestone-8-implementation-review.md) | done |
 | 9 | processor running (m9-processor) | | | | | |
 | 10–13 | planned | | | | | |
 | 14 | the guide, planned last | | | | | |
@@ -20,9 +20,6 @@ amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
   `-DargLine=-Djmh.ignoreLock=true`.
 - Records (step 5) per milestone: benchmark results, `DECISIONS.md` lines, decision-record amendments, milestone sketch
   amendments.
-- Open issue: an anonymous class implementing a `@Component` interface in user code makes a processor generate a
-  reference to `Outer$1`, which does not compile (seen in `ecs-tests`, worked around with a named class); to
-  investigate with Milestone 8's review.
 - Dependency: inject 0.2.1-SNAPSHOT. x86-64 is unmeasured.
 - Vision: [vision.md](vision.md) (edited only with the owner's approval); decisions: [DECISIONS.md](DECISIONS.md)
 

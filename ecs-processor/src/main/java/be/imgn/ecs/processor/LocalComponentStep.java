@@ -58,6 +58,11 @@ record LocalComponentStep(ProcessingContext context) implements Step {
 
         @Override
         public Void visitClass(ClassTree tree, Void unused) {
+            // Only an annotated class can be a component; skipping the others keeps getElement, which may attribute a
+            // local or anonymous class early, away from every class that cannot matter.
+            if (tree.getModifiers().getAnnotations().isEmpty()) {
+                return super.visitClass(tree, null);
+            }
             var element = trees.getElement(getCurrentPath());
             if (element instanceof TypeElement type
                     && type.getNestingKind() == NestingKind.LOCAL

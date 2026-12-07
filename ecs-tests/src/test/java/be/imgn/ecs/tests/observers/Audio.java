@@ -1,10 +1,14 @@
 package be.imgn.ecs.tests.observers;
 
+import be.imgn.ecs.Changed;
+import be.imgn.ecs.EntityId;
 import be.imgn.ecs.OnAdd;
 import be.imgn.ecs.Read;
+import be.imgn.ecs.tests.components.Armor;
 import be.imgn.ecs.tests.components.Echo;
 import be.imgn.ecs.tests.components.Exploding;
 import be.imgn.ecs.tests.components.Locus;
+import be.imgn.ecs.tests.components.Muffled;
 import be.imgn.inject.Inject;
 import org.jspecify.annotations.Nullable;
 
@@ -39,5 +43,11 @@ public final class Audio {
     @OnAdd(Echo.class)
     void echo(@ListenerPosition Vec2 listener) {
         ledger.add("echo " + listener.x());
+    }
+
+    @OnAdd(Muffled.class)
+    @Changed(Armor.class)
+    void muffled(@EntityId long entity, @ListenerPosition Vec2 listener) {
+        ledger.add("muffled " + entity + " at " + listener.x());
     }
 }

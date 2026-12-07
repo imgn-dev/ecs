@@ -38,3 +38,9 @@ The reactor resolves `ecs-processor` on `ecs`'s own `annotationProcessorPaths` (
 [processor-on-ecs](processor-on-ecs.md)), so the hand-written `ChildOf` fallback is not needed. A user module that
 exports a package holding hosts or components needs `requires transitive be.imgn.ecs`, since its generated public
 classes use `ecs` and inject types.
+
+`ecs-testing` (Milestone 13) holds `TestEngine` and the AssertJ entry points `EcsAssertions`, `WorldAssert` and
+`EntityAssert`; it is a named module exporting `be.imgn.ecs.testing` with `requires transitive be.imgn.ecs`, and is
+published with the other libraries. `ecs-docs` (Milestone 14) holds the user guide, its generator and its compiled
+examples; like `ecs-tests` and `ecs-benchmarks`, it is never installed or deployed and is excluded from central
+publishing.

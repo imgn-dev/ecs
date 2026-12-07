@@ -301,6 +301,10 @@ Where the code differs from the sketch above ([plan](../plans/milestone-11.md), 
 - `@Parallel` on a no-entity system or a provider is an error; `@Reads`/`@Writes` on a standalone system gets a note.
 - `ecs-tests` runs twice, the second time with three workers (`ecs.tests.workers=3`), excluding tests tagged
   `loop-thread`.
+- **Benchmarks:** 190 of 194 gates met; the `parallelLight` field speed-up, a Parallel-collector false-sharing cell
+  and the padded/unpadded ratio have thresholds set from the measurement, and the padding stays
+  ([results](../benchmarks/milestone-11-13.md), [report](../benchmarks/milestone-11-report.md),
+  [criteria](../decisions/benchmark-criteria.md)).
 
 ## Usage examples
 

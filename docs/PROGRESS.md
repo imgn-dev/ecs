@@ -1,9 +1,10 @@
 # Progress
 
-**Phase 3 – Milestones 4–13 in flight, pipelined.** The owner approved Milestone 3 on 2026-12-07, accepted the cursor
-gap, and asked to run every remaining milestone to the end with no gates and no questions, using at most three agents
-at a time. Plans for Milestones 4–13 are written and checked (each `docs/plans/milestone-N.md` carries its "Plan check
-amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
+**Phase 3 – every milestone implemented; the guide's final pass and a final verify next.** The owner approved
+Milestone 3 on 2026-12-07, accepted the cursor gap, and asked to run every remaining milestone to the end with no gates
+and no questions, using at most three agents at a time. Milestones 1 to 13 are implemented, tested, benchmarked,
+reviewed, fixed and recorded; the guide (Milestone 14) is written and reviewed, its benchmark numbers pending. Each
+`docs/plans/milestone-N.md` carries its "Plan check amendments"; the checks and reviews are in `docs/reviews/`.
 
 | Milestone | Plan | Plan check | Runtime | Processor | End to end | Benchmarks | Review | Fixes | Records |
 |---|---|---|---|---|---|---|---|---|---|
@@ -17,7 +18,7 @@ amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 | 10 | done | done | done | none needed | done | done (thresholds partly set from measurement) | done | done | done |
 | 11 | done | done | done | done | done | done (thresholds partly set from measurement) | done | done | done |
 | 12 | done | done | done | done | done | done (thresholds partly set from measurement) | done | done | done |
-| 13 | done | done | done | done (legacy path removed) | done | done (thresholds partly set from measurement) | done | done | benchmark records done |
+| 13 | done | done | done | done (legacy path removed) | done | done (thresholds partly set from measurement) | done | done | done |
 | 14 (guide) | done | done | skeleton and all 19 pages done | — | — | — | done | done except the benchmark numbers | to do |
 
 - Benchmarks run one milestone at a time on a quiet machine; JMH holds `/tmp/jmh.lock`, so verifies meanwhile use
@@ -25,7 +26,8 @@ amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 - Records (step 5) for Milestones 4–12 are written; benchmark results go with each benchmark step.
 - For Milestone 13 and the guide: a user module that exports a package holding hosts needs `requires transitive
   be.imgn.ecs` ([processor-on-ecs](decisions/processor-on-ecs.md)).
-- Dependency: inject 0.2.1-SNAPSHOT. x86-64 is unmeasured.
+- Dependency: inject 0.2.1-SNAPSHOT; one open inject request, per-injector condition properties
+  ([engine-composition](decisions/engine-composition.md)). x86-64 is unmeasured.
 - Vision: [vision.md](vision.md) (edited only with the owner's approval); decisions: [DECISIONS.md](DECISIONS.md)
 
 **Git:** repository `ecs/`, worktree branch `ecs-design` in `ecs/.claude/worktrees/ecs-design/`; sub-branches

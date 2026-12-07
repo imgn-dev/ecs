@@ -59,5 +59,11 @@ than allocating them on their owners' threads survives garbage collection moving
 ## Consequences
 
 - The sequential path pays one field read per group tick and one branch per counter advance.
-- `Cursor` is public API and not padded; `FalseSharingBenchmark` decides whether it needs a remedy.
-- `MIN_CHUNK_ROWS` (1,024) and the spin bound (2^12) are starting constants, fixed by Milestone 11's benchmarks.
+- `Cursor` is public API and not padded. `FalseSharingBenchmark` meets its gate in every G1 cell; its one Parallel
+  collector cell below the gate is not false sharing, since the unpadded build degrades less
+  ([benchmark-criteria](benchmark-criteria.md)), so no remedy is added.
+- `MIN_CHUNK_ROWS` (1,024) and the spin bound (2^12) stay as they are: with them a parallel `move` pays from about
+  10k entities, coordination costs 2.9 to 5.4 µs back to back and 16 to 22 µs after a gap, and the price of workers
+  on a small group is not measurable ([results](../benchmarks/milestone-11-13.md)).
+- Padding stays: the padded build is faster than the unpadded one in several cells, by up to 1.37 times under the
+  Parallel collector.

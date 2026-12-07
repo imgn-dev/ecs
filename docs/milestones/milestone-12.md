@@ -231,6 +231,9 @@ Where the code differs from the sketch above ([plan](../plans/milestone-12.md), 
 - Processor messages name member types by their qualified names (`example.Texture`).
 - `ecs-tests` uses `jol-core` at test scope (version managed by the root POM) for the load-allocation bound.
 - `Textures` runs in `@Snapshotting`, a group of the tests, not `@Update`.
+- **Benchmarks:** 24 of 24 gates met, `readEmpty` / `readBaseline` at a threshold set from the measurement (0.64);
+  a 1M-entity snapshot writes in about 66 ms and loads into an emptied world in about 85 ms
+  ([results](../benchmarks/milestone-11-13.md), [report](../benchmarks/milestone-12-report.md)).
 
 ## Usage examples
 

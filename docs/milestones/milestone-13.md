@@ -232,6 +232,10 @@ table list (Milestone 10), so `WorldAssert` expects none: template rows count to
   computed before creation too.
 - **Required groups** are checked before any member is created, as soon as the built systems are known.
 - **`SeveralEnginesTest`** ticks a `@Parallel` system over 4,096 rows, so both engines' workers run chunks.
+- **Benchmarks:** 4 of 4 gates met, the two-thread library / baseline ratios at thresholds set from the
+  measurement; two engines scale exactly as their baselines, and building 100 hosts of 3 systems takes about 93 ms
+  ([results](../benchmarks/milestone-11-13.md), [report](../benchmarks/milestone-13-report.md)). The decisions are
+  in [engine-composition](../decisions/engine-composition.md).
 
 ## Usage examples
 

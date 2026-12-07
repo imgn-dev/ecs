@@ -64,6 +64,9 @@ record HostStep(
                 Names.BEFORE_LIST,
                 Names.AFTER_LIST,
                 Names.STANDALONE,
+                Names.READS,
+                Names.WRITES,
+                Names.PARALLEL,
                 Names.CHANGED,
                 Names.ADDED,
                 Names.ON_ADD,
@@ -149,15 +152,30 @@ record HostStep(
     // the last two also in their containers.
     private void checkMisplaced(AnnotatedElements elements) {
         var methods = new LinkedHashSet<Element>();
-        for (var annotation :
-                List.of(Names.FLUSH, Names.INTERVAL, Names.BEFORE, Names.AFTER, Names.BEFORE_LIST, Names.AFTER_LIST)) {
+        for (var annotation : List.of(
+                Names.FLUSH,
+                Names.INTERVAL,
+                Names.BEFORE,
+                Names.AFTER,
+                Names.BEFORE_LIST,
+                Names.AFTER_LIST,
+                Names.READS,
+                Names.WRITES,
+                Names.PARALLEL)) {
             methods.addAll(elements.annotatedWith(annotation));
         }
         for (var method : methods) {
             if (isMember(method)) {
                 continue;
             }
-            for (var annotation : List.of(Names.FLUSH, Names.INTERVAL, Names.BEFORE, Names.AFTER)) {
+            for (var annotation : List.of(
+                    Names.FLUSH,
+                    Names.INTERVAL,
+                    Names.BEFORE,
+                    Names.AFTER,
+                    Names.READS,
+                    Names.WRITES,
+                    Names.PARALLEL)) {
                 for (var reader : context.annotations(method, annotation)) {
                     var name = "@"
                             + reader.mirror().getAnnotationType().asElement().getSimpleName();
@@ -548,7 +566,7 @@ record HostStep(
     private void generate(TypeElement host, List<MemberModel> members, Map<TypeElement, Generated> resolved) {
         for (var member : members) {
             var source = switch (member) {
-                case SystemModel system -> SystemGenerator.generate(host, system, resolved);
+                case SystemModel system -> SystemGenerator.generate(context.elements(), host, system, resolved);
                 case ObserverModel observer -> ObserverGenerator.generate(host, observer, resolved);
             };
             context.sources().write(source, host);

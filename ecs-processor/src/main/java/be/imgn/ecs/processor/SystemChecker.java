@@ -50,6 +50,7 @@ final class SystemChecker {
     private final AspectReader aspects;
     private final Placements placements;
     private final ConstraintChecker constraints;
+    private final AccessChecker access;
     private final Predicate<TypeElement> tags;
     private final ValueRegistry values;
 
@@ -67,6 +68,7 @@ final class SystemChecker {
         this.aspects = new AspectReader(context);
         this.placements = new Placements(context);
         this.constraints = new ConstraintChecker(context, placements);
+        this.access = new AccessChecker(context);
     }
 
     /// Returns a type as written, without its type annotations, for messages: `java.lang.String` for
@@ -190,16 +192,22 @@ final class SystemChecker {
         if (aspect == null || !checkProvider(method, provision.provision(), aspect)) {
             return Optional.empty();
         }
+        var group = placement == null ? null : placement.group();
+        var accessModel = access.check(method, models, aspect, group, provision.provision() != null);
+        if (accessModel == null) {
+            return Optional.empty();
+        }
         return Optional.of(new SystemModel(
                 method,
-                placement == null ? null : placement.group(),
+                group,
                 placement == null ? null : placement.phase(),
                 models,
                 MoreElements.isAnnotatedWith(method, Names.FLUSH),
                 aspect,
                 interval,
                 constraints,
-                provision.provision()));
+                provision.provision(),
+                accessModel));
     }
 
     /// Checks an observer method, and returns its model, or empty after reporting its problems.
@@ -250,7 +258,15 @@ final class SystemChecker {
     private boolean checkObserverOnly(ExecutableElement method) {
         var name = method.getSimpleName();
         var misplaced = new ArrayList<AnnotationMirror>(placements.annotations(method));
-        for (var annotation : List.of(Names.STANDALONE, Names.INTERVAL, Names.FLUSH, Names.BEFORE, Names.AFTER)) {
+        for (var annotation : List.of(
+                Names.STANDALONE,
+                Names.INTERVAL,
+                Names.FLUSH,
+                Names.BEFORE,
+                Names.AFTER,
+                Names.READS,
+                Names.WRITES,
+                Names.PARALLEL)) {
             context.annotations(method, annotation).forEach(reader -> misplaced.add(reader.mirror()));
         }
         for (var annotation : misplaced) {

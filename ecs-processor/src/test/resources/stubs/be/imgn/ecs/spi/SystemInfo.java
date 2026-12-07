@@ -14,6 +14,7 @@ public final class SystemInfo extends MemberInfo {
     private final List<OrderingConstraint> constraints;
     private final List<String> changed;
     private final List<String> added;
+    private SystemAccess access = new SystemAccess(List.of(), List.of(), false, true, false);
 
     public SystemInfo(String host, String method, int declarationIndex, String group, String... components) {
         this(host, method, declarationIndex, group, false, components);
@@ -81,6 +82,16 @@ public final class SystemInfo extends MemberInfo {
 
     public SystemInfo withConstraints(OrderingConstraint... constraints) {
         return new SystemInfo(this, all, none, any, phase, interval, List.of(constraints), changed, added);
+    }
+
+    public SystemInfo withAccess(SystemAccess access) {
+        var copy = new SystemInfo(this, all, none, any, phase, interval, constraints, changed, added);
+        copy.access = access;
+        return copy;
+    }
+
+    public SystemAccess access() {
+        return access;
     }
 
     public String group() {

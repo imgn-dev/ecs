@@ -195,7 +195,8 @@ class ValueGenerationTest {
                         + String.join(",\n            ", uses) + ");\n    }\n")
                 .contains("var value0 = (($RenderAlpha$$Value) context.value(\"example.RenderAlpha\")).slot();")
                 .contains("var value1 = (($ActiveCamera$$Value) context.value(\"example.ActiveCamera\")).slot();")
-                .contains("new $Values$$select$$System(new SystemInfo(\"example.Values\", \"select\", 1, null), host,"
+                .contains("new $Values$$select$$System(new SystemInfo(\"example.Values\", \"select\", 1, null)"
+                        + ".withAccess(new SystemAccess(List.of(), List.of(), false, true, false)), host,"
                         + " value0, value1)");
     }
 

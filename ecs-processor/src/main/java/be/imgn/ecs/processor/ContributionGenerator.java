@@ -220,8 +220,8 @@ final class ContributionGenerator {
 
     // The constructor, then a copy for each of the aspect, the change filters, the phase, the interval and the
     // constraints that differ from the defaults: the component parameters, no filter, the group's main phase, no
-    // interval and no constraint. A
-    // standalone system has a null group and no flush flag, phase or constraint.
+    // interval and no constraint; then, always, the access. A standalone system has a null group and no flush flag,
+    // phase or constraint.
     private static CodeBlock info(Elements elements, TypeElement host, SystemModel system, int index) {
         var info = new ArrayList<CodeBlock>();
         info.add(CodeBlock.of("$S", binaryName(elements, host)));
@@ -272,7 +272,27 @@ final class ContributionGenerator {
                     .toList();
             created = CodeBlock.of("$L.withConstraints($L)", created, CodeBlock.join(constraints, ", "));
         }
-        return created;
+        return CodeBlock.of("$L.withAccess($L)", created, access(elements, system.access()));
+    }
+
+    // What the system reads and writes, its keys by binary name.
+    private static CodeBlock access(Elements elements, AccessModel access) {
+        return CodeBlock.of(
+                "new $T($L, $L, $L, $L, $L)",
+                Names.SYSTEM_ACCESS,
+                keys(elements, access.reads()),
+                keys(elements, access.writes()),
+                access.declared(),
+                access.groupParallel(),
+                access.parallel());
+    }
+
+    // A List<String> of binary names.
+    private static CodeBlock keys(Elements elements, List<TypeElement> types) {
+        var names = types.stream()
+                .map(type -> CodeBlock.of("$S", binaryName(elements, type)))
+                .toList();
+        return CodeBlock.of("$T.of($L)", List.class, CodeBlock.join(names, ", "));
     }
 
     // A String[] of binary names.

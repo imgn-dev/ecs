@@ -109,7 +109,8 @@ class OrderingGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$Systems")
                 .contains("new $Movement$$countFrames$$System(new SystemInfo(\"example.Movement\", \"countFrames\", 0,"
-                        + " \"example.Update\", false), host),");
+                        + " \"example.Update\", false)"
+                        + ".withAccess(new SystemAccess(List.of(), List.of(), false, true, false)), host),");
     }
 
     @Test

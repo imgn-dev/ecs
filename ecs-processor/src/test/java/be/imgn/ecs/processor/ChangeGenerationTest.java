@@ -187,7 +187,10 @@ class ChangeGenerationTest {
                 .generatedSourceFile("example.$Hud$$Systems")
                 .contains("new $Hud$$refresh$$System(new SystemInfo(\"example.Hud\", \"refresh\", 0,"
                         + " \"example.Simulation\", false, \"example.Health\", \"example.HealthBar\").withChanges(new"
-                        + " String[] {\"example.Health\"}, new String[] {}), host, id0, id1),");
+                        + " String[] {\"example.Health\"}, new String[] {})"
+                        + ".withAccess(new SystemAccess(List.of(\"example.Health\"), List.of(\"example.HealthBar\"),"
+                        + " false,"
+                        + " true, false)), host, id0, id1),");
     }
 
     @Test
@@ -297,7 +300,10 @@ class ChangeGenerationTest {
                         + " \"example.HealthBar\").withAspect(new String[] {\"example.HealthBar\", \"example.Health\","
                         + " \"example.Position\", \"example.Enemy\"}, new String[] {}, new String[] {})"
                         + ".withChanges(new String[] {\"example.Health\", \"example.Position\"}, new String[]"
-                        + " {\"example.Enemy\"}), host, id0, id1, id2, id3),");
+                        + " {\"example.Enemy\"})"
+                        + ".withAccess(new SystemAccess(List.of(\"example.Health\", \"example.Position\","
+                        + " \"example.Enemy\"),"
+                        + " List.of(\"example.HealthBar\"), false, true, false)), host, id0, id1, id2, id3),");
     }
 
     @Test

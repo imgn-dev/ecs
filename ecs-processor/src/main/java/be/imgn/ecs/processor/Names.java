@@ -32,6 +32,9 @@ final class Names {
     static final String BEFORE_LIST = "be.imgn.ecs.Before.List";
     static final String AFTER_LIST = "be.imgn.ecs.After.List";
     static final String STANDALONE = "be.imgn.ecs.Standalone";
+    static final String READS = "be.imgn.ecs.Reads";
+    static final String WRITES = "be.imgn.ecs.Writes";
+    static final String PARALLEL = "be.imgn.ecs.Parallel";
     static final String VALUE_ANNOTATION = "be.imgn.ecs.ValueAnnotation";
     static final String ON_ADD = "be.imgn.ecs.OnAdd";
     static final String ON_REMOVE = "be.imgn.ecs.OnRemove";
@@ -62,6 +65,7 @@ final class Names {
     static final ClassName EVENT_BATCH = ClassName.of("be.imgn.ecs.spi", "EventBatch");
     static final ClassName SYSTEM_CONTRIBUTION = ClassName.of("be.imgn.ecs.spi", "SystemContribution");
     static final ClassName SYSTEM_INFO = ClassName.of("be.imgn.ecs.spi", "SystemInfo");
+    static final ClassName SYSTEM_ACCESS = ClassName.of("be.imgn.ecs.spi", "SystemAccess");
     static final ClassName OBSERVER_INFO = ClassName.of("be.imgn.ecs.spi", "ObserverInfo");
     static final ClassName OBSERVER_EVENT = ClassName.of("be.imgn.ecs.spi", "ObserverEvent");
     static final ClassName PHASE_DESCRIPTOR = ClassName.of("be.imgn.ecs.spi", "PhaseDescriptor");

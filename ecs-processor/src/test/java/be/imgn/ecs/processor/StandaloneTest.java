@@ -205,8 +205,8 @@ class StandaloneTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Mistakes$$Systems")
-                .contains("new $Mistakes$$a$$System(new SystemInfo(\"example.Mistakes\", \"a\", 0, null), host,"
-                        + " world),");
+                .contains("new $Mistakes$$a$$System(new SystemInfo(\"example.Mistakes\", \"a\", 0, null)"
+                        + ".withAccess(new SystemAccess(List.of(), List.of(), false, true, false)), host, world),");
     }
 
     @Test

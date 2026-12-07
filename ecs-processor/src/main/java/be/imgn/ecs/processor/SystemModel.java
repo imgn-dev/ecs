@@ -18,6 +18,7 @@ import org.jspecify.annotations.Nullable;
 /// @param interval its `@Interval` amount, or 0 without one
 /// @param constraints its ordering constraints, `@Before` first, then `@After`, each in the order written
 /// @param provision the value it provides, or `null` if it provides none
+/// @param access what it reads and writes, and whether it is `@Parallel`
 record SystemModel(
         ExecutableElement method,
         @Nullable TypeElement group,
@@ -27,7 +28,8 @@ record SystemModel(
         AspectModel aspect,
         float interval,
         List<ConstraintModel> constraints,
-        @Nullable Provision provision)
+        @Nullable Provision provision,
+        AccessModel access)
         implements MemberModel {
 
     /// Returns whether the system is `@Standalone`: in no group, run only when ticked through its handle.

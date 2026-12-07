@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 
 /// Generates `$Host$$method$$System`, the loop of one system method over its matching tables: one `$C$$Impl` per
 /// component parameter, attached once per table and placed once per row; a `@Nullable` one only on the tables that
@@ -55,10 +56,12 @@ final class SystemGenerator {
 
     /// Returns the source of the system class of a system method.
     ///
+    /// @param elements the element utilities, for the binary names a `@Parallel` system's worker instances use
     /// @param host the host class
     /// @param system the system method
     /// @param components what was generated for each component the system takes
-    static JavaFile generate(TypeElement host, SystemModel system, Map<TypeElement, Generated> components) {
+    static JavaFile generate(
+            Elements elements, TypeElement host, SystemModel system, Map<TypeElement, Generated> components) {
         var name = name(system);
         var hostType = ClassName.of(host);
         var type = Type.newClassBuilder(name)
@@ -102,12 +105,15 @@ final class SystemGenerator {
         if (stamping(system)) {
             if (!system.aspect().filtered()) {
                 type.addMethod(tableMethod(system, RUN_PLAIN, false)
-                        .addCode(plain(system, components))
+                        .addCode(plain(system, components, Range.TABLE))
                         .build());
             }
             type.addMethod(tableMethod(system, RUN_STAMPING, true)
-                    .addCode(stamped(system, components))
+                    .addCode(stamped(system, components, Range.TABLE))
                     .build());
+        }
+        if (system.access().parallel()) {
+            ParallelGenerator.add(elements, type, system, components);
         }
         return JavaFile.newBuilder(name.packageName(), type.build()).build();
     }
@@ -145,7 +151,7 @@ final class SystemGenerator {
     }
 
     // Whether a per-entity system has the stamping body: it writes a component, or filters by change.
-    private static boolean stamping(SystemModel system) {
+    static boolean stamping(SystemModel system) {
         return !system.noEntity()
                 && (!system.written().isEmpty() || system.aspect().filtered());
     }
@@ -159,7 +165,7 @@ final class SystemGenerator {
                 .addModifiers(Modifier.PUBLIC)
                 .addParameter(PrimitiveTypeName.FLOAT, interval ? "tickDelta" : "delta");
         if (interval) {
-            prelude(run, system);
+            prelude(run, system, "return");
         }
         if (system.begins()) {
             begin(run, system);
@@ -207,11 +213,11 @@ final class SystemGenerator {
 
     // The clamped accumulator of an interval system: it gains the tick's delta, up to twice the amount, and the system
     // runs at most once per tick, when it holds the amount, with the amount as its delta.
-    private static void prelude(Method.Builder run, SystemModel system) {
+    static void prelude(Method.Builder run, SystemModel system, String exit) {
         var amount = floatLiteral(system.interval());
         run.addStatement("accumulator = $T.min(accumulator + tickDelta, 2.0 * $L)", Math.class, amount)
                 .beginControlFlow("if (accumulator < $L)", amount)
-                .addStatement("return")
+                .addStatement(exit)
                 .endControlFlow()
                 .addStatement("accumulator -= $L", amount);
         if (takesDelta(system)) {
@@ -219,7 +225,7 @@ final class SystemGenerator {
         }
     }
 
-    private static boolean takesDelta(SystemModel system) {
+    static boolean takesDelta(SystemModel system) {
         return system.parameters().stream().anyMatch(DeltaParameter.class::isInstance);
     }
 
@@ -265,7 +271,7 @@ final class SystemGenerator {
                 .addStatement("continue")
                 .endControlFlow();
         attach(loop, system);
-        rows(loop, system, components);
+        rows(loop, system, components, Range.TABLE);
         return loop.endControlFlow().build();
     }
 
@@ -350,10 +356,10 @@ final class SystemGenerator {
     }
 
     // The plain body for one table: the loop of a system that only reads.
-    private static CodeBlock plain(SystemModel system, Map<TypeElement, Generated> components) {
-        var body = CodeBlock.newBuilder().addStatement("int n = table.size()");
+    static CodeBlock plain(SystemModel system, Map<TypeElement, Generated> components, Range range) {
+        var body = range.start();
         attach(body, system);
-        rows(body, system, components);
+        rows(body, system, components, range);
         return body.build();
     }
 
@@ -362,8 +368,8 @@ final class SystemGenerator {
     // stored back as in the plain body. The latest stamp of each component written is raised once, in a finally, so
     // that the rows written before a throwing call are covered; accessor writes made before the throw persist, so a
     // catch compares and stamps the current row too.
-    private static CodeBlock stamped(SystemModel system, Map<TypeElement, Generated> components) {
-        var body = CodeBlock.newBuilder().addStatement("int n = table.size()");
+    static CodeBlock stamped(SystemModel system, Map<TypeElement, Generated> components, Range range) {
+        var body = range.start();
         attach(body, system);
         var written = system.written();
         for (var parameter : written) {
@@ -389,11 +395,13 @@ final class SystemGenerator {
             body.addStatement("boolean touched$L = false", index(system, parameter));
         }
         if (written.isEmpty()) {
-            body.beginControlFlow("for (int row = 0; row < n; row++)");
+            body.beginControlFlow("for (int row = $L; row < $L; row++)", range.from(), range.to());
             row(body, system, components);
             return body.endControlFlow().build();
         }
-        body.addStatement("int row = 0").beginControlFlow("try").beginControlFlow("for (; row < n; row++)");
+        body.addStatement("int row = $L", range.from())
+                .beginControlFlow("try")
+                .beginControlFlow("for (; row < $L; row++)", range.to());
         row(body, system, components);
         body.endControlFlow();
         var accessors = written.stream()
@@ -480,7 +488,7 @@ final class SystemGenerator {
 
     // Each component attached to the table's columns, a @Nullable one only where the table has it; and the entity
     // handles, if the method takes them.
-    private static void attach(CodeBlock.Builder loop, SystemModel system) {
+    static void attach(CodeBlock.Builder loop, SystemModel system) {
         var parameters = system.components();
         for (int index = 0; index < parameters.size(); index++) {
             if (parameters.get(index).nullable()) {
@@ -499,9 +507,9 @@ final class SystemGenerator {
     }
 
     // The rows of the plain body: place, call, store back.
-    private static void rows(CodeBlock.Builder loop, SystemModel system, Map<TypeElement, Generated> components) {
+    static void rows(CodeBlock.Builder loop, SystemModel system, Map<TypeElement, Generated> components, Range range) {
         var parameters = system.components();
-        loop.beginControlFlow("for (int row = 0; row < n; row++)");
+        loop.beginControlFlow("for (int row = $L; row < $L; row++)", range.from(), range.to());
         place(loop, system, components);
         invoke(loop, system);
         for (int index = 0; index < parameters.size(); index++) {
@@ -600,5 +608,25 @@ final class SystemGenerator {
                     });
         }
         return CodeBlock.join(arguments, ", ");
+    }
+
+    /// The rows a per-table body runs over: a whole table, its size in a local `n`, or a chunk's range.
+    ///
+    /// @param from the first row, an expression
+    /// @param to the bound, exclusive, an expression
+    /// @param sized whether the body starts by reading the table's size into `n`
+    record Range(String from, String to, boolean sized) {
+
+        /// Every row of the table.
+        static final Range TABLE = new Range("0", "n", true);
+
+        /// The rows of a chunk, `[fromRow, toRow)`.
+        static final Range CHUNK = new Range("fromRow", "toRow", false);
+
+        /// Returns a body builder, which reads the table's size first for a whole table.
+        CodeBlock.Builder start() {
+            var body = CodeBlock.newBuilder();
+            return sized ? body.addStatement("int n = table.size()") : body;
+        }
     }
 }

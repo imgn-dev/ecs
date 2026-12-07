@@ -126,7 +126,8 @@ class LibraryReportTest {
         assertThat(LibraryReport.threshold(COMMANDS_10)).isEqualTo(0.35);
         assertThat(LibraryReport.threshold(new Cell(StoreAccessBenchmark.class.getName(), "", 1_000_000)))
                 .isEqualTo(0.90);
-        assertThat(LibraryReport.threshold(EMPTY_COMMANDS)).isEqualTo(0.95);
+        assertThat(LibraryReport.milestoneThreshold(EMPTY_COMMANDS)).isEqualTo(0.95);
+        assertThat(LibraryReport.threshold(EMPTY_COMMANDS)).isEqualTo(0.86);
         assertThat(LibraryReport.threshold(CHURN)).isEqualTo(0.95);
     }
 

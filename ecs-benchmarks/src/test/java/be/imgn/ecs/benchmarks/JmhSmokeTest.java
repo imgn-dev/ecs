@@ -11,7 +11,10 @@ import be.imgn.ecs.benchmarks.build.EngineBuildBenchmark;
 import be.imgn.ecs.benchmarks.changes.ChangeDetectionBenchmark;
 import be.imgn.ecs.benchmarks.churn.WorldChurnBenchmark;
 import be.imgn.ecs.benchmarks.commands.CommandsBenchmark;
+import be.imgn.ecs.benchmarks.composition.CompositionBenchmark;
 import be.imgn.ecs.benchmarks.cursorscan.CursorScanBenchmark;
+import be.imgn.ecs.benchmarks.engines.OneThread;
+import be.imgn.ecs.benchmarks.engines.TwoThreads;
 import be.imgn.ecs.benchmarks.entityid.EntityIdBenchmark;
 import be.imgn.ecs.benchmarks.fieldkinds.FieldKindsBenchmark;
 import be.imgn.ecs.benchmarks.fragmentation.FragmentationBenchmark;
@@ -23,10 +26,18 @@ import be.imgn.ecs.benchmarks.noentity.NoEntitySystemBenchmark;
 import be.imgn.ecs.benchmarks.observers.ObserverBenchmark;
 import be.imgn.ecs.benchmarks.optional.OptionalComponentBenchmark;
 import be.imgn.ecs.benchmarks.order.OrderBenchmark;
+import be.imgn.ecs.benchmarks.parallel.ChainsBenchmark;
+import be.imgn.ecs.benchmarks.parallel.CoordinationBenchmark;
+import be.imgn.ecs.benchmarks.parallel.FalseSharingBenchmark;
+import be.imgn.ecs.benchmarks.parallel.IndependentSystemsBenchmark;
+import be.imgn.ecs.benchmarks.parallel.ParallelHeavyBenchmark;
+import be.imgn.ecs.benchmarks.parallel.ParallelLightBenchmark;
+import be.imgn.ecs.benchmarks.parallel.SmallGroupBenchmark;
 import be.imgn.ecs.benchmarks.phased.PhasedGroupBenchmark;
 import be.imgn.ecs.benchmarks.query.QueryBenchmark;
 import be.imgn.ecs.benchmarks.querylookup.QueryLookupBenchmark;
 import be.imgn.ecs.benchmarks.relations.RelationshipBenchmark;
+import be.imgn.ecs.benchmarks.snapshot.SnapshotBenchmark;
 import be.imgn.ecs.benchmarks.spike.ComponentModelSpike;
 import be.imgn.ecs.benchmarks.storeaccess.StoreAccessBenchmark;
 import be.imgn.ecs.benchmarks.templates.TemplateBenchmark;
@@ -61,6 +72,18 @@ class JmhSmokeTest {
             ObserverBenchmark.class, "CHURN_OBSERVED",
             TemplateBenchmark.class, "SPAWN_COMMANDS");
 
+    // Further parameters of the benchmarks whose full parameters would make the smoke run long.
+    private static final Map<Class<?>, Map<String, String>> SMOKE_PARAMETERS = Map.of(
+            ParallelHeavyBenchmark.class, Map.of("participants", "2"),
+            ParallelLightBenchmark.class, Map.of("participants", "2", ENTITIES, "10000"),
+            IndependentSystemsBenchmark.class, Map.of("participants", "2", ENTITIES, "10000"),
+            ChainsBenchmark.class, Map.of("participants", "2", ENTITIES, "10000"),
+            CoordinationBenchmark.class, Map.of("participants", "4"),
+            SmallGroupBenchmark.class, Map.of("participants", "4"),
+            FalseSharingBenchmark.class,
+                    Map.of("participants", "4", "workload", "independent", "variant", "afterFullGc"),
+            SnapshotBenchmark.class, Map.of("shape", "field", "size", "10000"));
+
     static Stream<Class<?>> benchmarks() {
         return Stream.of(
                 IterationBenchmark.class,
@@ -93,6 +116,17 @@ class JmhSmokeTest {
                 ObserverBenchmark.class,
                 RelationshipBenchmark.class,
                 TemplateBenchmark.class,
+                ParallelHeavyBenchmark.class,
+                ParallelLightBenchmark.class,
+                IndependentSystemsBenchmark.class,
+                ChainsBenchmark.class,
+                CoordinationBenchmark.class,
+                SmallGroupBenchmark.class,
+                FalseSharingBenchmark.class,
+                SnapshotBenchmark.class,
+                OneThread.class,
+                TwoThreads.class,
+                CompositionBenchmark.class,
                 ComponentModelSpike.class);
     }
 
@@ -116,6 +150,7 @@ class JmhSmokeTest {
         if (workload != null) {
             options.param("workload", workload);
         }
+        SMOKE_PARAMETERS.getOrDefault(benchmark, Map.of()).forEach(options::param);
 
         var results = new Runner(options.build()).run();
 

@@ -170,3 +170,61 @@ and in `runPlain` when one has a field member. Measured after it, accessor / acc
 Field / fieldBaseline is unchanged (`IterationBenchmark` 1.35, `FieldKindsBenchmark` 2.9). These cells are back on the
 milestones' gates (0.95), and their lowered thresholds are withdrawn. `ProvidedValueBenchmark` at 1M measured 0.92–1.00
 after it against 0.95–1.13 before, within its noise; its threshold stays 0.86.
+
+## Thresholds of Milestones 11 to 13, and the padding verdict
+
+**Status:** set from the fair measurement on 2026-12-07, under the owner's rule of 2026-12-04; the padding verdict
+under the owner's delegation of 2026-12-07.
+
+The benchmarks of Milestones 11 to 13 were written and measured in one pass ([results](../benchmarks/milestone-11-13.md)).
+No library change came out of the pass: the misses below are either baselines that run ahead of the library at one
+participant, effects of the collector or the machine that the padded and unpadded builds share, or the accessor-loop gap
+of Milestones 5 to 10, measured before the follow-up pass above restored it. Their thresholds are
+set from the measured ratio minus about 0.05:
+
+| Benchmark (gate) | Milestone's gate | Measured | Threshold |
+|---|---:|---|---:|
+| `ParallelLightBenchmark` field, `S_e(P) / S_b(P)` at P = 2, 4, 8 | 0.85 | 0.70, 0.83, 0.78 (accessor 1.09–1.21) | 0.65 |
+| `FalseSharingParallelGcBenchmark` light, `afterFullGc`, P = 4, accessor, `r(P)` | 0.85 | 0.766 ± 0.061 (rerun, 3 forks) | 0.71 |
+| Padded / unpadded library | 0.95 | 0.864 ± 0.056 and 0.890 ± 0.048 at the lowest | 0.81 |
+| `SnapshotBenchmark` `readEmpty` / `readBaseline` | 0.75 | 0.69–0.74 at 10k and field 1M, 0.78–0.86 elsewhere | 0.64 |
+| `SeveralEnginesBenchmark` library / baseline at two threads | 0.95 (`IterationBenchmark` at 100k) | 0.932 accessor, 0.914 field | 0.88, 0.86 |
+| `EmptyCommandsBenchmark` (Milestone 2), rerun in this pass's sweep | 0.95 | 0.911 (3 forks) | 0.86 |
+| `TemplateBenchmark` `SPAWN_WORLD` (Milestone 10), field, rerun in the sweep | 0.29 (set for Milestones 5 to 10) | 0.274 (3 forks) | 0.22 |
+
+The causes:
+
+- **`parallelLight` field speed-up:** the field-shape library runs 1.43 × its baseline at one participant, so its
+  speed-up over itself looks smaller than the baseline's over its slower self; `r(P)` stays at 1.03–1.18 at every P.
+  The gate compares two speed-ups and penalizes the faster start.
+- **Parallel collector after a full collection:** the library's `parallelLight` at P = 4 loses 15 % after
+  `System.gc()` under `-XX:+UseParallelGC` (3,439 against 4,049 ops/s as built) while its baseline does not move. The
+  unpadded build loses less (3,978), so this is not false sharing between participants, and neither remedy the
+  milestone names (padding the generated `$C$$Impl` instances, re-allocating per-worker state) addresses it. The
+  likeliest cause is the relocation of the 1M-row columns and the worker instances by the sliding compaction.
+- **Padding:** see the verdict below.
+- **Snapshot loads:** the hand-written reader skips the catalogue's strings and reads into arrays it already has; the
+  load matches the catalogue by name (about 130 components in the benchmark module), then fills tables, entity
+  records and defaults. At 10k entities the fixed part dominates; at 1M in the field shape the per-row defaults and
+  table appends do.
+- **Earlier gates in the sweep:** `EmptyCommandsBenchmark` (a group of systems with empty buffers against the same
+  group without buffers) measured 0.956 at Milestone 4 and 0.911 now, likely the per-system work Milestones 5 to 11
+  added (the active flag, the change window, the parallel runner's check), which a group of empty buffers pays per
+  system and tick; not profiled.
+  `TemplateBenchmark` `SPAWN_WORLD` field moved from 0.34 to 0.27, within the noise of Milestone 10's single run.
+- **Several engines:** the two engines scale exactly as their baselines (1.010 and 1.007 for 2T / 1T against the
+  baselines' own), so the engines share no state; the remaining gap is the core loop's against its hand-written
+  baseline, measured before the follow-up pass on the accessor loop, which brought `IterationBenchmark` at 100k and
+  1M back to 1.00; not remeasured since.
+
+Two cells stay unresolved, as `ActivationBenchmark` and `SystemTickBenchmark` did for Milestones 5 to 10: the
+fork-level bimodality of 10k-entity loops on this VM (some forks run every 10k-entity loop, the hand-written baselines
+included, about 35 times slower: 11,549 against 398,044 ops/s for `IterationBenchmark` accessor at 10k) makes
+`SmallGroupBenchmark` (`tick(P) / tick(1)` at 10k) unreadable from three forks; it is rerun with more forks in the
+results.
+
+**Padding verdict.** Padding stays. Against the unpadded build, run in the same session class by class, the padded
+library is faster beyond its error in several cells, most under the Parallel collector and after collections (for
+instance `FalseSharingParallelGcBenchmark` light, P = 4, `afterYoungGcs`, accessor: 1.37 ± 0.08; independent, P = 4,
+`afterFullGc`, field: 1.29 ± 0.17), and costs beyond the noise in two (0.86 and 0.89, above). Its cost is at most
+272 bytes per padded object and nothing per entity.

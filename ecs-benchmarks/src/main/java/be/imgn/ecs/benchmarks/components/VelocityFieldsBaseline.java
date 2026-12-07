@@ -21,6 +21,15 @@ public final class VelocityFieldsBaseline extends VelocityFields {
         dyColumn = table.floats(first + 1);
     }
 
+    /// Fetches the columns of a table that is not an engine table: arrays of a baseline's own.
+    ///
+    /// @param dx the column of `dx`
+    /// @param dy the column of `dy`
+    public void attach(float[] dx, float[] dy) {
+        dxColumn = dx;
+        dyColumn = dy;
+    }
+
     /// Places the cursor on a row.
     ///
     /// @param row the row

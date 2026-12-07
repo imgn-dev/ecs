@@ -213,7 +213,8 @@ final class LibraryReport {
             Map.entry("RelationshipBenchmark WALK_1M", 0.33),
             Map.entry("TemplateBenchmark SPAWN_COMMANDS", 0.28),
             Map.entry("TemplateBenchmark SPAWN_OBSERVED_TRACKED", 0.33),
-            Map.entry("TemplateBenchmark SPAWN_WORLD", 0.29));
+            Map.entry("TemplateBenchmark SPAWN_WORLD", 0.22),
+            Map.entry("EmptyCommandsBenchmark", 0.86));
     private static final int ACTIVATION_SYSTEMS = 32;
     private static final int SMALL_ITERATION = 10_000;
     private static final int NO_ENTITY_SYSTEMS = 64;

@@ -21,6 +21,15 @@ public final class PositionFieldsBaseline extends PositionFields {
         yColumn = table.floats(first + 1);
     }
 
+    /// Fetches the columns of a table that is not an engine table: arrays of a baseline's own.
+    ///
+    /// @param x the column of `x`
+    /// @param y the column of `y`
+    public void attach(float[] x, float[] y) {
+        xColumn = x;
+        yColumn = y;
+    }
+
     /// Places the cursor on a row.
     ///
     /// @param row the row

@@ -2,8 +2,7 @@ package be.imgn.ecs.benchmarks.engines;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.sun.management.ThreadMXBean;
-import java.lang.management.ManagementFactory;
+import be.imgn.ecs.benchmarks.AllocationProbe;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
@@ -14,8 +13,6 @@ import org.junit.jupiter.api.Test;
 class SeveralEnginesTest {
 
     private static final int ENTITIES = 1_000;
-    private static final int WARM_UP = 20_000;
-    private static final int MEASURED = 2_000;
 
     @Test
     void twoEnginesOnTwoThreadsAllocateNothing() throws InterruptedException, ExecutionException {
@@ -35,9 +32,9 @@ class SeveralEnginesTest {
         }
     }
 
-    // The bytes the calling thread allocates over the measured ticks of each method, after warm-up.
+    // The bytes the calling thread allocates over the measured ticks of each method, after warm-up, as
+    // AllocationProbe measures them.
     private static long run(SeveralEnginesBenchmark benchmark, SeveralEnginesBenchmark.Loop loop) {
-        var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
         var total = 0L;
         for (var method : new Runnable[] {
             () -> benchmark.accessor(loop),
@@ -46,14 +43,7 @@ class SeveralEnginesTest {
             () -> benchmark.fieldBaseline(loop),
             () -> benchmark.idiomaticBaseline(loop)
         }) {
-            for (var i = 0; i < WARM_UP; i++) {
-                method.run();
-            }
-            var before = threads.getCurrentThreadAllocatedBytes();
-            for (var i = 0; i < MEASURED; i++) {
-                method.run();
-            }
-            total += threads.getCurrentThreadAllocatedBytes() - before;
+            total += AllocationProbe.allocatedBytes(method);
         }
         return total;
     }

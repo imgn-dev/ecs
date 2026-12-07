@@ -26,7 +26,11 @@ run on. Components may have fields, accessors, or both ([component-shapes](compo
   separately for vectorizing and non-vectorizing hardware when they differ.
 - Allocation: an exact test reads the allocated bytes of the loop thread and of every worker over N ticks after
   warm-up (with entity churn where the benchmark has it) and expects zero, in `ecs-tests` and per benchmark workload.
-  JMH's `-prof gc` counts every thread, JMH's own included, so it is not a criterion.
+  JMH's `-prof gc` counts every thread, JMH's own included, so it is not a criterion. The JVM's per-thread count is
+  not exact under load: it was seen to move by 896 bytes between two readings in a row on one thread, with none of
+  that thread's code running between them. So the benchmark workloads' tests (`AllocationProbe`) measure a window
+  again when it reads more than zero, up to three windows in a row, and keep the smallest count. An allocation on
+  every tick, or recurring within one window, shows in every window and still fails the test.
 - Parallel features add a scaling benchmark: speed-up per worker count.
 - Results are reported at every code review with JVM, CPU and core count; forks, warm-up and measurement iterations
   are fixed in the benchmark classes. A short smoke run is part of each milestone's build check.

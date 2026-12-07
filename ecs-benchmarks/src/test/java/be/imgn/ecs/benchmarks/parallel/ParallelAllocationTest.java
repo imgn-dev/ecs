@@ -2,9 +2,11 @@ package be.imgn.ecs.benchmarks.parallel;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.ecs.benchmarks.AllocationProbe;
 import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -110,13 +112,24 @@ class ParallelAllocationTest {
             for (var i = 0; i < WARM_UP; i++) {
                 operation.run();
             }
-            var before = threads.getThreadAllocatedBytes(ids);
-            for (var i = 0; i < MEASURED; i++) {
-                operation.run();
+            // The smallest count of each thread over up to ATTEMPTS windows, as AllocationProbe measures one thread.
+            var smallest = new long[ids.length];
+            Arrays.fill(smallest, Long.MAX_VALUE);
+            var allocating = true;
+            for (var attempt = 0; attempt < AllocationProbe.ATTEMPTS && allocating; attempt++) {
+                var before = threads.getThreadAllocatedBytes(ids);
+                for (var i = 0; i < MEASURED; i++) {
+                    operation.run();
+                }
+                var after = threads.getThreadAllocatedBytes(ids);
+                allocating = false;
+                for (var i = 0; i < ids.length; i++) {
+                    smallest[i] = Math.min(smallest[i], after[i] - before[i] - reading[i]);
+                    allocating |= smallest[i] != 0;
+                }
             }
-            var after = threads.getThreadAllocatedBytes(ids);
             for (var i = 0; i < participants.size(); i++) {
-                assertThat(after[i] - before[i] - reading[i])
+                assertThat(smallest[i])
                         .as("bytes allocated by %s", participants.get(i).getName())
                         .isZero();
             }

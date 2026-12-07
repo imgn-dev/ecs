@@ -11,6 +11,7 @@ import be.imgn.gaia.processing.ProcessingContext;
 import be.imgn.gaia.processing.Step;
 import be.imgn.gaia.processing.source.ClassName;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,9 +25,10 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
 import org.jspecify.annotations.Nullable;
 
-/// Checks the classes declaring methods annotated with a group annotation, the hosts, and generates a system class
-/// per system method and a contribution per host. Reports `@Flush` on a method that is not a system, and aspect
-/// annotations outside systems and their `Query` parameters.
+/// Checks the classes declaring methods annotated with a group or a phase annotation, the hosts, and generates a
+/// system class per system method and a contribution per host. Reports `@Flush`, `@Interval`, `@Before` and `@After`
+/// on a method that is not a system, and aspect annotations outside systems and their `Query` parameters. Once the
+/// rounds are over, reports the ordering cycles of the hosts it generated systems for.
 ///
 /// A host whose components of this compilation are not processed yet, such as one held back for a type another
 /// processor generates, is given back, to be processed in a later round; so is a host one of whose reusable aspects
@@ -36,34 +38,39 @@ import org.jspecify.annotations.Nullable;
 /// @param components the components of this compilation processed so far
 /// @param waiting the hosts given back for an unresolved class of a reusable aspect, by qualified name, each with the
 /// qualified names of those aspects
-record HostStep(ProcessingContext context, Components components, Map<String, Set<String>> waiting) implements Step {
+/// @param ordering the ordering graph, which this step adds the hosts it generates systems for to
+record HostStep(ProcessingContext context, Components components, Map<String, Set<String>> waiting, Ordering ordering)
+        implements Step {
 
     @Override
     public Set<String> annotations() {
-        return Set.of(Names.FLUSH, Names.WITH, Names.WITHOUT, Names.WITH_ANY);
+        return Set.of(
+                Names.FLUSH,
+                Names.WITH,
+                Names.WITHOUT,
+                Names.WITH_ANY,
+                Names.INTERVAL,
+                Names.BEFORE,
+                Names.AFTER,
+                Names.BEFORE_LIST,
+                Names.AFTER_LIST);
     }
 
     @Override
     public Set<String> metaAnnotations() {
-        return Set.of(Names.GROUPING_ANNOTATION, Names.ASPECT_ANNOTATION);
+        return Set.of(Names.GROUPING_ANNOTATION, Names.PHASE_ANNOTATION, Names.ASPECT_ANNOTATION);
     }
 
     @Override
     public Set<? extends Element> process(AnnotatedElements elements) {
-        for (var method : elements.annotatedWith(Names.FLUSH)) {
-            if (context.annotationsAnnotatedWith(method, Names.GROUPING_ANNOTATION)
-                    .isEmpty()) {
-                context.diagnostics()
-                        .on(method)
-                        .error("@Flush applies to systems, and " + method.getSimpleName()
-                                + " has no group annotation: add one, or remove @Flush");
-            }
-        }
+        checkMisplaced(elements);
         checkAspectAnnotations(elements);
         var hosts = new LinkedHashSet<TypeElement>();
-        for (var element : elements.withAnnotationsAnnotatedWith(Names.GROUPING_ANNOTATION)) {
-            if (element.getKind() == ElementKind.METHOD) {
-                hosts.add(MoreElements.enclosingType(element).orElseThrow());
+        for (var meta : List.of(Names.GROUPING_ANNOTATION, Names.PHASE_ANNOTATION)) {
+            for (var element : elements.withAnnotationsAnnotatedWith(meta)) {
+                if (element.getKind() == ElementKind.METHOD) {
+                    hosts.add(MoreElements.enclosingType(element).orElseThrow());
+                }
             }
         }
         var deferred = new LinkedHashSet<Element>();
@@ -103,12 +110,47 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
             }
         });
         waiting.clear();
+        for (var cycle : ordering.systemCycles()) {
+            var host = context.elements().getTypeElement(cycle.type());
+            if (host == null) {
+                continue;
+            }
+            systemMethods(host).stream()
+                    .filter(method -> method.getSimpleName().contentEquals(Objects.requireNonNull(cycle.method())))
+                    .findFirst()
+                    .ifPresent(method -> context.diagnostics().on(method).error(cycle.message()));
+        }
+    }
+
+    // The annotations that apply to systems only, on a method that is not one: @Flush, @Interval, @Before and @After,
+    // the last two also in their containers.
+    private void checkMisplaced(AnnotatedElements elements) {
+        var methods = new LinkedHashSet<Element>();
+        for (var annotation :
+                List.of(Names.FLUSH, Names.INTERVAL, Names.BEFORE, Names.AFTER, Names.BEFORE_LIST, Names.AFTER_LIST)) {
+            methods.addAll(elements.annotatedWith(annotation));
+        }
+        for (var method : methods) {
+            if (isSystem(method)) {
+                continue;
+            }
+            for (var annotation : List.of(Names.FLUSH, Names.INTERVAL, Names.BEFORE, Names.AFTER)) {
+                for (var reader : context.annotations(method, annotation)) {
+                    var name = "@"
+                            + reader.mirror().getAnnotationType().asElement().getSimpleName();
+                    context.diagnostics()
+                            .on(method)
+                            .annotation(reader.mirror())
+                            .error(name + " applies to systems, and " + method.getSimpleName()
+                                    + " has no group or phase annotation: add one, or remove " + name);
+                }
+            }
+        }
     }
 
     private List<ExecutableElement> systemMethods(TypeElement host) {
         return ElementFilter.methodsIn(host.getEnclosedElements()).stream()
-                .filter(method -> !context.annotationsAnnotatedWith(method, Names.GROUPING_ANNOTATION)
-                        .isEmpty())
+                .filter(this::isSystem)
                 .toList();
     }
 
@@ -143,7 +185,15 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
         var checker = new SystemChecker(context, this::isTag);
         boolean valid = checker.checkHost(host);
         var systems = new ArrayList<SystemModel>();
+        var names = new HashSet<String>();
         for (var method : methods) {
+            if (!names.add(method.getSimpleName().toString())) {
+                context.diagnostics()
+                        .on(method)
+                        .error("A class has one system per name, and " + host.getSimpleName() + " already has a system"
+                                + " named " + method.getSimpleName() + ": rename one of them");
+                valid = false;
+            }
             var system = checker.check(method);
             if (system.isPresent()) {
                 systems.add(system.get());
@@ -166,11 +216,12 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
         }
         systems.forEach(system -> noteStoreWrites(system, resolved));
         generate(host, systems, resolved);
+        ordering.addHost(context, host);
         return List.of();
     }
 
-    // An aspect annotation outside a system: on a method without group annotation, on a parameter of one, or on an
-    // element that is neither a method nor a parameter. A system's own are checked with the system.
+    // An aspect annotation outside a system: on a method without group or phase annotation, on a parameter of one, or
+    // on an element that is neither a method nor a parameter. A system's own are checked with the system.
     private void checkAspectAnnotations(AnnotatedElements elements) {
         var annotated = new LinkedHashSet<Element>();
         for (var annotation : List.of(Names.WITH, Names.WITHOUT, Names.WITH_ANY)) {
@@ -191,7 +242,8 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
                                     : method.getSimpleName() + ", which is not a system")
                             + ": remove it"
                     : element.getKind() == ElementKind.METHOD
-                            ? ", and " + element.getSimpleName() + " has no group annotation: add one, or remove it"
+                            ? ", and " + element.getSimpleName() + " has no group or phase annotation: add one, or"
+                                    + " remove it"
                             : ": remove it";
             for (var annotation : aspects.annotations(element)) {
                 context.diagnostics()
@@ -204,8 +256,7 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
     }
 
     private boolean isSystem(Element method) {
-        return !context.annotationsAnnotatedWith(method, Names.GROUPING_ANNOTATION)
-                .isEmpty();
+        return new Placements(context).isSystem(method);
     }
 
     // Resolves the components of the component parameters into what was generated for each, and rejects tags.

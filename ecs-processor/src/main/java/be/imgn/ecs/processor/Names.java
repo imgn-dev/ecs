@@ -20,6 +20,12 @@ final class Names {
     static final String WITHOUT = "be.imgn.ecs.Without";
     static final String WITH_ANY = "be.imgn.ecs.WithAny";
     static final String ASPECT_ANNOTATION = "be.imgn.ecs.AspectAnnotation";
+    static final String PHASE_ANNOTATION = "be.imgn.ecs.PhaseAnnotation";
+    static final String INTERVAL = "be.imgn.ecs.Interval";
+    static final String BEFORE = "be.imgn.ecs.Before";
+    static final String AFTER = "be.imgn.ecs.After";
+    static final String BEFORE_LIST = "be.imgn.ecs.Before.List";
+    static final String AFTER_LIST = "be.imgn.ecs.After.List";
     static final String INTERCEPTING_ANNOTATION = "be.imgn.inject.InterceptingAnnotation";
     static final String NULLABLE = "org.jspecify.annotations.Nullable";
 
@@ -39,6 +45,8 @@ final class Names {
     static final ClassName GENERATED_SYSTEM = ClassName.of("be.imgn.ecs.spi", "GeneratedSystem");
     static final ClassName SYSTEM_CONTRIBUTION = ClassName.of("be.imgn.ecs.spi", "SystemContribution");
     static final ClassName SYSTEM_INFO = ClassName.of("be.imgn.ecs.spi", "SystemInfo");
+    static final ClassName PHASE_DESCRIPTOR = ClassName.of("be.imgn.ecs.spi", "PhaseDescriptor");
+    static final ClassName ORDERING_CONSTRAINT = ClassName.of("be.imgn.ecs.spi", "OrderingConstraint");
     static final ClassName TABLE = ClassName.of("be.imgn.ecs.spi", "Table");
     static final ClassName INJECT = ClassName.of("be.imgn.inject", "Inject");
     static final ClassName INTO_SET = ClassName.of("be.imgn.inject", "IntoSet");

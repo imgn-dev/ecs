@@ -26,7 +26,8 @@ import javax.lang.model.element.TypeElement;
 /// component parameter, attached once per table and placed once per row; a `@Nullable` one only on the tables that
 /// have its component, through a presence local per table, and `null` elsewhere. The system's `Commands`, stores and
 /// queries, created by the contribution, are passed to every call as they are; each query is usable during the run
-/// only, and its pool of cursors is reset after every call.
+/// only, and its pool of cursors is reset after every call. A no-entity system calls its method once per run; an
+/// interval system runs behind a clamped accumulator, with the interval's amount as its delta.
 final class SystemGenerator {
 
     private SystemGenerator() {}
@@ -83,6 +84,9 @@ final class SystemGenerator {
             type.addField(Names.QUERY_TYPE, "q" + index, Modifier.PRIVATE, Modifier.FINAL);
             constructor.addParameter(Names.QUERY_TYPE, "q" + index).addStatement("this.q$L = q$L", index, index);
         }
+        if (system.interval() > 0) {
+            type.addField(PrimitiveTypeName.DOUBLE, "accumulator", Modifier.PRIVATE);
+        }
         type.addMethod(constructor.build()).addMethod(run(system, components));
         return JavaFile.newBuilder(name.packageName(), type.build()).build();
     }
@@ -90,22 +94,51 @@ final class SystemGenerator {
     // The queries become usable before the loop, are reset after each call, and become unusable after the loop, in a
     // finally, so that a system that throws leaves them unusable.
     private static Method run(SystemModel system, Map<TypeElement, Generated> components) {
+        boolean interval = system.interval() > 0;
         var run = Method.newBuilder("run")
                 .addAnnotation(Override.class)
                 .addModifiers(Modifier.PUBLIC)
-                .addParameter(PrimitiveTypeName.FLOAT, "delta");
+                .addParameter(PrimitiveTypeName.FLOAT, interval ? "tickDelta" : "delta");
+        if (interval) {
+            prelude(run, system);
+        }
+        var body = system.noEntity() ? call(system) : loop(system, components);
         var queries = system.queries().size();
         if (queries == 0) {
-            return run.addCode(loop(system, components)).build();
+            return run.addCode(body).build();
         }
         for (int index = 0; index < queries; index++) {
             run.addStatement("$T.begin(q$L)", Names.QUERIES, index);
         }
-        run.beginControlFlow("try").addCode(loop(system, components)).nextControlFlow("finally");
+        run.beginControlFlow("try").addCode(body).nextControlFlow("finally");
         for (int index = 0; index < queries; index++) {
             run.addStatement("$T.end(q$L)", Names.QUERIES, index);
         }
         return run.endControlFlow().build();
+    }
+
+    // The clamped accumulator of an interval system: it gains the tick's delta, up to twice the amount, and the system
+    // runs at most once per tick, when it holds the amount, with the amount as its delta.
+    private static void prelude(Method.Builder run, SystemModel system) {
+        var amount = floatLiteral(system.interval());
+        run.addStatement("accumulator = $T.min(accumulator + tickDelta, 2.0 * $L)", Math.class, amount)
+                .beginControlFlow("if (accumulator < $L)", amount)
+                .addStatement("return")
+                .endControlFlow()
+                .addStatement("accumulator -= $L", amount);
+        if (system.parameters().stream().anyMatch(DeltaParameter.class::isInstance)) {
+            run.addStatement("float delta = $L", amount);
+        }
+    }
+
+    /// Returns a `float` literal that reads back to the same value.
+    static String floatLiteral(float value) {
+        return Float.toString(value) + "f";
+    }
+
+    // A no-entity system: one call per run.
+    private static CodeBlock call(SystemModel system) {
+        return CodeBlock.of("host.$L($L);\n", system.method().getSimpleName().toString(), arguments(system));
     }
 
     private static CodeBlock loop(SystemModel system, Map<TypeElement, Generated> components) {

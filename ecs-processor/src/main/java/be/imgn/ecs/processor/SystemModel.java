@@ -13,15 +13,27 @@ import javax.lang.model.element.TypeElement;
 ///
 /// @param method the method
 /// @param group its group annotation type
+/// @param phase its phase annotation type, the group for the group's main phase
 /// @param parameters its parameters, in declared order
 /// @param flush whether the method is `@Flush`
 /// @param aspect its aspect: the non-null component parameters and the aspect annotations of the method
+/// @param interval its `@Interval` amount, or 0 without one
+/// @param constraints its ordering constraints, `@Before` first, then `@After`, each in the order written
 record SystemModel(
         ExecutableElement method,
         TypeElement group,
+        TypeElement phase,
         List<SystemParameter> parameters,
         boolean flush,
-        AspectModel aspect) {
+        AspectModel aspect,
+        float interval,
+        List<ConstraintModel> constraints) {
+
+    /// Returns whether the system runs once per tick rather than per entity: it has no non-null component parameter
+    /// and its aspect requires nothing.
+    boolean noEntity() {
+        return !aspect.hasRequirement();
+    }
 
     /// Returns the component parameters, in declared order.
     List<ComponentParameter> components() {

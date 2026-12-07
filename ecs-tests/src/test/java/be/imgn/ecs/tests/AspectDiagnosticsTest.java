@@ -57,7 +57,8 @@ class AspectDiagnosticsTest {
                 .hadErrorContaining("The Query all needs an aspect that requires a component")
                 .onLine(23);
         assertThat(compilation)
-                .hadErrorContaining("the aspect of e requires nothing")
+                .hadErrorContaining(
+                        "The aspect of e requires nothing and only excludes, so e would be a no-entity system")
                 .onLine(25);
         assertThat(compilation)
                 .hadErrorContaining("Velocity is required by the aspect, so v is never null: remove @Nullable")

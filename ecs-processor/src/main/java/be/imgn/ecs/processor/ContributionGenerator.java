@@ -97,7 +97,8 @@ final class ContributionGenerator {
         return system.buffered() || !system.queries().isEmpty();
     }
 
-    // The constructor alone when the aspect is the component parameters, else a copy with the aspect.
+    // The constructor, then a copy for each of the aspect, the phase, the interval and the constraints that differ
+    // from the defaults: the component parameters, the group's main phase, no interval and no constraint.
     private static CodeBlock info(Elements elements, TypeElement host, SystemModel system, int index) {
         var info = new ArrayList<CodeBlock>();
         info.add(CodeBlock.of("$S", binaryName(elements, host)));
@@ -109,16 +110,33 @@ final class ContributionGenerator {
             info.add(CodeBlock.of("$S", binaryName(elements, parameter.component())));
         }
         var created = CodeBlock.of("new $T($L)", Names.SYSTEM_INFO, CodeBlock.join(info, ", "));
-        if (system.plainAspect()) {
-            return created;
+        if (!system.plainAspect()) {
+            var aspect = system.aspect();
+            created = CodeBlock.of(
+                    "$L.withAspect($L, $L, $L)",
+                    created,
+                    names(elements, aspect.all()),
+                    names(elements, aspect.none()),
+                    names(elements, aspect.any()));
         }
-        var aspect = system.aspect();
-        return CodeBlock.of(
-                "$L.withAspect($L, $L, $L)",
-                created,
-                names(elements, aspect.all()),
-                names(elements, aspect.none()),
-                names(elements, aspect.any()));
+        if (!system.phase().equals(system.group())) {
+            created = CodeBlock.of("$L.withPhase($S)", created, binaryName(elements, system.phase()));
+        }
+        if (system.interval() > 0) {
+            created = CodeBlock.of("$L.withInterval($L)", created, SystemGenerator.floatLiteral(system.interval()));
+        }
+        if (!system.constraints().isEmpty()) {
+            var constraints = system.constraints().stream()
+                    .map(constraint -> CodeBlock.of(
+                            "new $T($L, $S, $S)",
+                            Names.ORDERING_CONSTRAINT,
+                            constraint.before(),
+                            binaryName(elements, constraint.host()),
+                            constraint.method()))
+                    .toList();
+            created = CodeBlock.of("$L.withConstraints($L)", created, CodeBlock.join(constraints, ", "));
+        }
+        return created;
     }
 
     // A String[] of binary names.

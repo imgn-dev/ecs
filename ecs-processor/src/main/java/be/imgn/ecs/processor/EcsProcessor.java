@@ -8,10 +8,11 @@ import java.util.List;
 
 /// The annotation processor of imgn ecs. For each `@Component` type it generates `$C$$Impl`, the component's
 /// implementation over the storage columns, `$C$$Component`, its descriptor, and `$C$$Store`, its store; for each
-/// class with methods annotated with a group annotation (an annotation marked `@GroupingAnnotation`), one
-/// `$Host$$method$$System` per such method and the contribution `$Host$$Systems`, which inject adds to the engine.
-/// It checks what it processes and reports each problem on the element at fault. Like inject's processor, it claims
-/// no annotation.
+/// phase annotation (an annotation marked `@PhaseAnnotation`), its descriptor `$P$$Phase`; for each class with
+/// methods annotated with a group or phase annotation (an annotation marked `@GroupingAnnotation` or
+/// `@PhaseAnnotation`), one `$Host$$method$$System` per such method and the contribution `$Host$$Systems`, which
+/// inject adds to the engine. It checks what it processes, the ordering cycles of the compilation included, and
+/// reports each problem on the element at fault. Like inject's processor, it claims no annotation.
 ///
 /// @since 0.1.0
 public final class EcsProcessor extends StepProcessor {
@@ -24,9 +25,12 @@ public final class EcsProcessor extends StepProcessor {
     @Override
     protected Iterable<? extends Step> steps(ProcessingContext context) {
         var components = new Components();
+        var ordering = new Ordering();
         return List.of(
                 new ComponentStep(context, components),
-                new HostStep(context, components, new LinkedHashMap<>()),
+                new RetentionStep(context),
+                new PhaseStep(context, ordering),
+                new HostStep(context, components, new LinkedHashMap<>(), ordering),
                 new LocalComponentStep(context));
     }
 }

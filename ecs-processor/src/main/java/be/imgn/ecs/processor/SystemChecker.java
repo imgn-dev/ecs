@@ -1,5 +1,6 @@
 package be.imgn.ecs.processor;
 
+import be.imgn.ecs.processor.Placements.Placement;
 import be.imgn.ecs.processor.SystemParameter.CommandsParameter;
 import be.imgn.ecs.processor.SystemParameter.ComponentParameter;
 import be.imgn.ecs.processor.SystemParameter.DeltaParameter;
@@ -12,6 +13,7 @@ import be.imgn.gaia.processing.MoreElements;
 import be.imgn.gaia.processing.MoreTypes;
 import be.imgn.gaia.processing.ProcessingContext;
 import be.imgn.gaia.processing.Visibility;
+import be.imgn.gaia.processing.source.ClassName;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -41,6 +43,8 @@ final class SystemChecker {
     private final ProcessingContext context;
     private final Diagnostics diagnostics;
     private final AspectReader aspects;
+    private final Placements placements;
+    private final ConstraintChecker constraints;
     private final Predicate<TypeElement> tags;
 
     /// Creates a checker.
@@ -53,6 +57,8 @@ final class SystemChecker {
         this.tags = tags;
         this.diagnostics = context.diagnostics();
         this.aspects = new AspectReader(context);
+        this.placements = new Placements(context);
+        this.constraints = new ConstraintChecker(context, placements);
     }
 
     /// Returns a type as written, without its type annotations, for messages: `java.lang.String` for
@@ -146,14 +152,10 @@ final class SystemChecker {
     /// Checks a system method, and returns its model, or empty after reporting its problems.
     Optional<SystemModel> check(ExecutableElement method) {
         boolean valid = checkMethod(method);
-        var groups = context.annotationsAnnotatedWith(method, Names.GROUPING_ANNOTATION);
-        if (groups.size() > 1) {
-            diagnostics
-                    .on(method)
-                    .error("A system has one group, and " + method.getSimpleName() + " has " + groups.size()
-                            + " group annotations: keep one");
-            valid = false;
-        }
+        var placement = placement(method);
+        valid &= placement != null;
+        var interval = interval(method);
+        valid &= interval >= 0;
         var parameters = new Parameters();
         var models = new ArrayList<SystemParameter>();
         for (var parameter : method.getParameters()) {
@@ -168,22 +170,77 @@ final class SystemChecker {
         if (sources == null) {
             valid = false;
         }
-        if (!valid || sources == null) {
+        var constraints = placement == null ? null : this.constraints.check(method, placement);
+        if (!valid || sources == null || placement == null || constraints == null) {
             return Optional.empty();
         }
         var aspect = systemAspect(method, models, sources);
         if (aspect == null) {
             return Optional.empty();
         }
-        var group = MoreElements.asType(
-                groups.getFirst().mirror().getAnnotationType().asElement());
-        return Optional.of(
-                new SystemModel(method, group, models, MoreElements.isAnnotatedWith(method, Names.FLUSH), aspect));
+        return Optional.of(new SystemModel(
+                method,
+                placement.group(),
+                placement.phase(),
+                models,
+                MoreElements.isAnnotatedWith(method, Names.FLUSH),
+                aspect,
+                interval,
+                constraints));
+    }
+
+    // Where a system runs, or null after reporting a method with several group or phase annotations, or one whose
+    // phase cannot place it. A phase of this compilation that cannot is reported by the phase step; one of a class
+    // file needs its descriptor, which a processor generated only if the phase is valid.
+    private @Nullable Placement placement(ExecutableElement method) {
+        var annotations = placements.annotations(method);
+        if (annotations.size() > 1) {
+            diagnostics
+                    .on(method)
+                    .error("A system has one group or phase, and " + method.getSimpleName() + " has "
+                            + annotations.size() + " group or phase annotations: keep one");
+            return null;
+        }
+        var annotation = annotations.getFirst();
+        var type = MoreElements.asType(annotation.getAnnotationType().asElement());
+        var placement = placements.placement(annotation);
+        if (context.isFromSource(type) || (placement != null && !Placements.isPhase(type))) {
+            return placement;
+        }
+        var descriptor = ClassName.of(type).generatedName("Phase");
+        if (placement == null || context.elements().getTypeElement(descriptor.canonicalName()) == null) {
+            diagnostics
+                    .on(method)
+                    .annotation(annotation)
+                    .error("The phase @" + type.getSimpleName() + " has no descriptor, " + descriptor.simpleName()
+                            + ": compile it with ecs-processor");
+            return null;
+        }
+        return placement;
+    }
+
+    // The amount of an @Interval, 0 without one, or -1 after reporting one that is not positive and finite.
+    private float interval(ExecutableElement method) {
+        var reader = context.annotation(method, Names.INTERVAL).orElse(null);
+        if (reader == null) {
+            return 0;
+        }
+        float amount = reader.value("value", Float.class);
+        if (amount > 0 && Float.isFinite(amount)) {
+            return amount;
+        }
+        diagnostics
+                .on(method)
+                .annotation(reader.mirror())
+                .attribute("value")
+                .error("An interval is a positive, finite amount of delta, and @Interval(" + amount + ") on "
+                        + method.getSimpleName() + " is not: give it an amount above 0");
+        return -1;
     }
 
     // The aspect of a system: its non-null component parameters and its aspect annotations; null after reporting a
-    // parameter the aspect excludes or makes required, an aspect that can never match, or one that matches every
-    // entity.
+    // parameter the aspect excludes or makes required, an aspect that can never match, or a system the kind rule
+    // rejects.
     private @Nullable AspectModel systemAspect(
             ExecutableElement method, List<SystemParameter> models, AspectReader.Sources sources) {
         var components = models.stream()
@@ -219,22 +276,42 @@ final class SystemChecker {
         var name = "the system " + method.getSimpleName();
         valid &= checkPossible(method, name, all, sources, taken);
         var aspect = aspect(all, sources);
-        if (components.stream().allMatch(ComponentParameter::nullable) && !aspect.hasRequirement()) {
-            diagnostics
-                    .on(method)
-                    .error(
-                            components.isEmpty()
-                                    ? "A system without component parameters runs on the entities its aspect requires,"
-                                            + " and the aspect of " + method.getSimpleName() + " requires nothing:"
-                                            + " add a component parameter, or require a component with @With, @WithAny"
-                                            + " or an aspect annotation"
-                                    : "Every component parameter of " + method.getSimpleName() + " is @Nullable, and"
-                                            + " its aspect requires nothing, so it would run on every entity: make one"
-                                            + " parameter non-null, or require a component with @With, @WithAny or an"
-                                            + " aspect annotation");
-            valid = false;
+        if (!aspect.hasRequirement()) {
+            valid &= checkNoEntity(method, components, aspect);
         }
         return valid ? aspect : null;
+    }
+
+    // The kind rule: a system with no non-null component parameter and no requirement runs once per tick, with no
+    // entity, so it takes no component, excludes nothing and has no entity handle. Returns whether it is valid.
+    private boolean checkNoEntity(ExecutableElement method, List<ComponentParameter> components, AspectModel aspect) {
+        var name = method.getSimpleName();
+        var requirement = "require a component with @With, @WithAny or an aspect annotation";
+        if (!components.isEmpty()) {
+            diagnostics
+                    .on(method)
+                    .error("Every component parameter of " + name + " is @Nullable, and its aspect requires nothing,"
+                            + " so " + name + " would be a no-entity system, which runs once per tick with no entity:"
+                            + " make one parameter non-null, or " + requirement);
+            return false;
+        }
+        if (!aspect.none().isEmpty()) {
+            diagnostics
+                    .on(method)
+                    .error("The aspect of " + name + " requires nothing and only excludes, so " + name + " would be a"
+                            + " no-entity system, which runs once per tick with no entity to exclude: " + requirement
+                            + ", or remove the exclusions");
+            return false;
+        }
+        var entityIds = method.getParameters().stream()
+                .filter(parameter -> MoreElements.isAnnotatedWith(parameter, Names.ENTITY_ID))
+                .toList();
+        entityIds.forEach(parameter -> diagnostics
+                .on(parameter)
+                .error(name + " is a no-entity system, which runs once per tick with no entity, so @EntityId "
+                        + parameter.getSimpleName() + " has no entity to take: remove it, or add a component"
+                        + " parameter"));
+        return entityIds.isEmpty();
     }
 
     // Reports, on an element, the classes both required and excluded (but those of the names already reported) and an

@@ -141,21 +141,12 @@ class SystemErrorsTest {
     }
 
     @Test
-    void noComponentParameter() {
+    void entityIdOnANoEntitySystem() {
         assertSystemError(
-                "A system without component parameters runs on the entities its aspect requires, and the aspect of a"
-                        + " requires nothing: add a component parameter, or require a component with @With, @WithAny or"
-                        + " an aspect annotation",
-                "void a",
-                "@Simulation void a(World world) {}");
-    }
-
-    @Test
-    void onlyCommandsAndStores() {
-        assertSystemError(
-                "A system without component parameters runs on the entities its aspect requires",
-                "void a",
-                "@Simulation void a(Commands commands, Store<Position> positions) {}");
+                "a is a no-entity system, which runs once per tick with no entity, so @EntityId entity has no entity to"
+                        + " take: remove it, or add a component parameter",
+                "long entity",
+                "@Simulation void a(World world,\n            @EntityId long entity) {}");
     }
 
     @Test
@@ -251,8 +242,8 @@ class SystemErrorsTest {
     @Test
     void flushOnAMethodThatIsNotASystem() {
         assertSystemError(
-                "@Flush applies to systems, and helper has no group annotation: add one, or remove @Flush",
-                "void helper",
+                "@Flush applies to systems, and helper has no group or phase annotation: add one, or remove @Flush",
+                "@Flush",
                 "@Simulation void a(Position position) {}\n\n    @Flush\n    void helper() {}");
     }
 
@@ -269,9 +260,9 @@ class SystemErrorsTest {
                 }
                 """;
         assertOneError(
-                "@Flush applies to systems, and helper has no group annotation",
+                "@Flush applies to systems, and helper has no group or phase annotation",
                 text,
-                "void helper",
+                "@Flush",
                 with(source("example.Helper", text)));
     }
 
@@ -330,7 +321,9 @@ class SystemErrorsTest {
     @Test
     void twoGroupAnnotations() {
         assertSystemError(
-                "has 2 group annotations", "void a", "@Simulation\n    @Render\n    void a(Position position) {}");
+                "has 2 group or phase annotations",
+                "void a",
+                "@Simulation\n    @Render\n    void a(Position position) {}");
     }
 
     @Test

@@ -211,9 +211,9 @@ class AspectErrorsTest {
     @Test
     void onlyNullableComponents() {
         assertHostError(
-                "Every component parameter of c is @Nullable, and its aspect requires nothing, so it would run on every"
-                        + " entity: make one parameter non-null, or require a component with @With, @WithAny or an"
-                        + " aspect annotation",
+                "Every component parameter of c is @Nullable, and its aspect requires nothing, so c would be a"
+                        + " no-entity system, which runs once per tick with no entity: make one parameter non-null, or"
+                        + " require a component with @With, @WithAny or an aspect annotation",
                 "void c",
                 "@Simulation\n    void c(@Nullable Position p) {}");
     }
@@ -388,9 +388,9 @@ class AspectErrorsTest {
     @Test
     void noComponentParameterAndOnlyExclusions() {
         assertHostError(
-                "A system without component parameters runs on the entities its aspect requires, and the aspect of e"
-                        + " requires nothing: add a component parameter, or require a component with @With, @WithAny or"
-                        + " an aspect annotation",
+                "The aspect of e requires nothing and only excludes, so e would be a no-entity system, which runs once"
+                        + " per tick with no entity to exclude: require a component with @With, @WithAny or an aspect"
+                        + " annotation, or remove the exclusions",
                 "void e",
                 "@Simulation\n    @Without(Dead.class)\n    void e(@EntityId long entity, Commands commands) {}");
     }
@@ -417,8 +417,8 @@ class AspectErrorsTest {
     @Test
     void aspectAnnotationOnAMethodThatIsNotASystem() {
         assertHostError(
-                "@Without applies to system methods and their Query parameters, and helper has no group annotation: add"
-                        + " one, or remove it",
+                "@Without applies to system methods and their Query parameters, and helper has no group or phase"
+                        + " annotation: add one, or remove it",
                 "@Without(Dead.class)",
                 "@Simulation\n    void a(Position p) {}\n\n    @Without(Dead.class)\n    void helper() {}");
     }
@@ -426,8 +426,8 @@ class AspectErrorsTest {
     @Test
     void reusableAspectOnAMethodThatIsNotASystem() {
         assertHostError(
-                "@ActiveEnemy applies to system methods and their Query parameters, and helper has no group"
-                        + " annotation: add one, or remove it",
+                "@ActiveEnemy applies to system methods and their Query parameters, and helper has no group or"
+                        + " phase annotation: add one, or remove it",
                 "@ActiveEnemy",
                 "@ActiveEnemy\n    void helper() {}");
     }

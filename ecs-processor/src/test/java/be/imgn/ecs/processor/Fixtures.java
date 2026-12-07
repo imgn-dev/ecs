@@ -25,7 +25,9 @@ final class Fixtures {
     private static final String CLASS_OUTPUT = "/CLASS_OUTPUT/";
 
     private static final List<String> STUBS = List.of(
+            "be.imgn.ecs.After",
             "be.imgn.ecs.AspectAnnotation",
+            "be.imgn.ecs.Before",
             "be.imgn.ecs.Commands",
             "be.imgn.ecs.Component",
             "be.imgn.ecs.Cursor",
@@ -33,6 +35,8 @@ final class Fixtures {
             "be.imgn.ecs.EntityId",
             "be.imgn.ecs.Flush",
             "be.imgn.ecs.GroupingAnnotation",
+            "be.imgn.ecs.Interval",
+            "be.imgn.ecs.PhaseAnnotation",
             "be.imgn.ecs.Query",
             "be.imgn.ecs.Read",
             "be.imgn.ecs.Store",
@@ -47,6 +51,8 @@ final class Fixtures {
             "be.imgn.ecs.spi.EngineContext",
             "be.imgn.ecs.spi.GeneratedSystem",
             "be.imgn.ecs.spi.MemberInfo",
+            "be.imgn.ecs.spi.OrderingConstraint",
+            "be.imgn.ecs.spi.PhaseDescriptor",
             "be.imgn.ecs.spi.Queries",
             "be.imgn.ecs.spi.StoreSupport",
             "be.imgn.ecs.spi.SystemContribution",

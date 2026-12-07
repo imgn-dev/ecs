@@ -38,8 +38,11 @@ class EngineScheduleTest {
     private final List<String> log = new ArrayList<>();
 
     private EngineImpl engine(SystemInfo... infos) {
-        var contribution = new Contribution(context ->
-                Arrays.stream(infos).map(info -> new ScriptedSystem(info, log)).toArray(GeneratedSystem[]::new));
+        var contribution = new Contribution(
+                List.of(infos),
+                context -> Arrays.stream(infos)
+                        .map(info -> new ScriptedSystem(info, log))
+                        .toArray(GeneratedSystem[]::new));
         return new EngineImpl(
                 world, new LinkedHashSet<>(List.of(contribution)), SHIPPED, Set.of(), EngineConfig.defaults());
     }

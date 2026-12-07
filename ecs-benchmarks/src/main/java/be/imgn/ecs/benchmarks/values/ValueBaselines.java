@@ -1,7 +1,9 @@
 package be.imgn.ecs.benchmarks.values;
 
 import static be.imgn.ecs.benchmarks.Harness.BASELINE_GROUP;
+import static be.imgn.ecs.benchmarks.Harness.intern;
 
+import be.imgn.ecs.benchmarks.BaselineContribution;
 import be.imgn.ecs.benchmarks.components.Position;
 import be.imgn.ecs.benchmarks.components.PositionFields;
 import be.imgn.ecs.benchmarks.components.Previous;
@@ -12,6 +14,7 @@ import be.imgn.ecs.benchmarks.components.Visible;
 import be.imgn.ecs.benchmarks.components.VisibleFields;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.inject.Inject;
@@ -23,7 +26,7 @@ import java.util.List;
 /// Contributes the baselines of the milestone 6 benchmarks, so the engine matches its tables to them as to the
 /// generated systems.
 @IntoSet(SystemContribution.class)
-final class ValueBaselines extends SystemContribution {
+final class ValueBaselines extends BaselineContribution {
     private final Baselines baselines;
     private final Provider<AlphaHost> alphaHost;
     private final Provider<CameraHost> cameraHost;
@@ -37,7 +40,22 @@ final class ValueBaselines extends SystemContribution {
     }
 
     @Override
+    public List<MemberInfo> members() {
+        var members = new ArrayList<MemberInfo>();
+        members.add(info(members.size(), Sprite.class, Position.class, Previous.class));
+        members.add(info(members.size(), SpriteFields.class, PositionFields.class, PreviousFields.class));
+        members.add(info(members.size(), Sprite.class, Position.class, Previous.class));
+        for (var nullable = 0; nullable < 2; nullable++) {
+            members.add(info(members.size(), Visible.class, Position.class));
+            members.add(info(members.size(), VisibleFields.class, PositionFields.class));
+            members.add(info(members.size(), Visible.class, Position.class));
+        }
+        return members;
+    }
+
+    @Override
     public GeneratedSystem[] create(EngineContext context) {
+        next = 0;
         var alpha = alphaHost.get();
         var sprite = id(context, Sprite.class);
         var position = id(context, Position.class);
@@ -86,11 +104,15 @@ final class ValueBaselines extends SystemContribution {
 
     // The metadata of the next baseline: a distinct method name and index per baseline of this contribution.
     private SystemInfo info(Class<?>... components) {
-        var index = next++;
+        return info(next++, components);
+    }
+
+    private static SystemInfo info(int index, Class<?>... components) {
         var names = new String[components.length];
         for (var i = 0; i < components.length; i++) {
             names[i] = components[i].getName();
         }
-        return new SystemInfo(ValueBaselines.class.getName(), "loop" + index, index, BASELINE_GROUP, false, names);
+        return intern(
+                new SystemInfo(ValueBaselines.class.getName(), "loop" + index, index, BASELINE_GROUP, false, names));
     }
 }

@@ -64,15 +64,24 @@ class EngineParallelTest {
         engines.forEach(EngineImpl::close);
     }
 
-    private EngineImpl engine(EngineConfig config, Function<EngineContext, GeneratedSystem[]> systems) {
-        var engine = new EngineImpl(world, Set.of(new Contribution(systems)), SHIPPED, Set.of(), config);
+    private EngineImpl engine(EngineConfig config, GeneratedSystem... systems) {
+        return engine(config, Contribution.of(systems));
+    }
+
+    private EngineImpl engine(
+            EngineConfig config, List<SystemInfo> infos, Function<EngineContext, GeneratedSystem[]> systems) {
+        return engine(config, new Contribution(infos, systems));
+    }
+
+    private EngineImpl engine(EngineConfig config, Contribution contribution) {
+        var engine = new EngineImpl(world, Set.of(contribution), SHIPPED, Set.of(), config);
         engines.add(engine);
         return engine;
     }
 
     private EngineImpl parallelEngine(int workers, @Nullable String group) {
         var info = parallel(new SystemInfo(HOST, "step", 0, group, POSITION));
-        return engine(EngineConfig.defaults().workers(factory, workers), context ->
+        return engine(EngineConfig.defaults().workers(factory, workers), List.of(info), context ->
                 new GeneratedSystem[] {ParallelSystem.create(info, host, context)});
     }
 
@@ -304,11 +313,12 @@ class EngineParallelTest {
     void aSequentialGroupRunsItsParallelSystemOnTheWorkersAndOthersOnTheLoopThread() {
         var info = parallel(new SystemInfo(HOST, "step", 0, UPDATE, POSITION));
         var log = new ArrayList<String>();
+        var plain = new SystemInfo("b.Plain", "plain", 0, UPDATE);
         var engine = engine(
                 EngineConfig.defaults().workers(factory, 3).parallel(Update.class, false),
+                List.of(info, plain),
                 context -> new GeneratedSystem[] {
-                    ParallelSystem.create(info, host, context),
-                    new ScriptedSystem(new SystemInfo("b.Plain", "plain", 0, UPDATE), log)
+                    ParallelSystem.create(info, host, context), new ScriptedSystem(plain, log)
                 });
         populate(20_000);
         var threads = ConcurrentHashMap.<Thread>newKeySet();
@@ -338,8 +348,8 @@ class EngineParallelTest {
                 new SystemInfo("z.Z", "after", 0, UPDATE).withConstraints(new OrderingConstraint(false, HOST, "step")),
                 new ArrayList<>());
         after.step(() -> seen.add(world.entityCount()));
-        var engine =
-                engine(config, context -> new GeneratedSystem[] {ParallelSystem.create(info, host, context), after});
+        var engine = engine(config, List.of(info, after.info()), context ->
+                new GeneratedSystem[] {ParallelSystem.create(info, host, context), after});
         populate(10_000);
         host.row((position, entity, delta, commands, positions, query) -> commands.create());
         var update = engine.systems(Update.class);
@@ -351,7 +361,7 @@ class EngineParallelTest {
     @Test
     void chunkBuffersRecordSpawnsAndGrowTheirSpawnsToTheSystemsVolume() {
         var info = parallel(new SystemInfo(HOST, "step", 0, UPDATE, POSITION));
-        var engine = engine(EngineConfig.defaults().workers(factory, 3), context ->
+        var engine = engine(EngineConfig.defaults().workers(factory, 3), List.of(info), context ->
                 new GeneratedSystem[] {ParallelSystem.create(info, host, context)});
         populate(10_000);
         var template = world.template().with(Fixtures.health(30, 0, "")).build();
@@ -401,8 +411,9 @@ class EngineParallelTest {
     @Test
     void aSequentialGroupWithoutParallelSystemsWakesNoWorker() {
         var log = new ArrayList<String>();
-        var engine = engine(EngineConfig.defaults().workers(factory, 3).parallel(Update.class, false), context ->
-                new GeneratedSystem[] {new ScriptedSystem(new SystemInfo("b.Plain", "plain", 0, UPDATE), log)});
+        var engine = engine(
+                EngineConfig.defaults().workers(factory, 3).parallel(Update.class, false),
+                new ScriptedSystem(new SystemInfo("b.Plain", "plain", 0, UPDATE), log));
         var tick = requireNonNull(engine.parallelTick());
         var update = engine.systems(Update.class);
         var before = tick.unparks();
@@ -431,9 +442,9 @@ class EngineParallelTest {
 
     @Test
     void aWorkerCountOfZeroNeverCallsTheFactory() {
-        var engine = engine(EngineConfig.defaults().workers(factory, 0), context -> new GeneratedSystem[] {
-            ParallelSystem.create(parallel(new SystemInfo(HOST, "step", 0, UPDATE, POSITION)), host, context)
-        });
+        var info = parallel(new SystemInfo(HOST, "step", 0, UPDATE, POSITION));
+        var engine = engine(EngineConfig.defaults().workers(factory, 0), List.of(info), context ->
+                new GeneratedSystem[] {ParallelSystem.create(info, host, context)});
         assertThat(factory.threads).isEmpty();
         assertThat(engine.workerThreads()).isEmpty();
         populate(10);
@@ -445,7 +456,7 @@ class EngineParallelTest {
 
     @Test
     void theComputedCountIsOneLessThanTheAvailableProcessors() {
-        var engine = engine(EngineConfig.defaults().workers(factory), context -> new GeneratedSystem[0]);
+        var engine = engine(EngineConfig.defaults().workers(factory));
         var expected = Math.max(0, Runtime.getRuntime().availableProcessors() - 1);
         assertThat(engine.workerThreads()).hasSize(expected);
         assertThat(factory.threads).hasSize(expected);
@@ -484,7 +495,7 @@ class EngineParallelTest {
         assertThatThrownBy(() -> new EngineImpl(
                         world,
                         Set.of(new Contribution(
-                                context -> new GeneratedSystem[] {ParallelSystem.create(info, host, context)})),
+                                info, context -> new GeneratedSystem[] {ParallelSystem.create(info, host, context)})),
                         SHIPPED,
                         Set.of(),
                         EngineConfig.defaults().workers(bad, 3)))
@@ -498,7 +509,7 @@ class EngineParallelTest {
     private void assertFailedBuild(BadFactory bad, String message) {
         assertThatThrownBy(() -> new EngineImpl(
                         world,
-                        Set.of(new Contribution(context -> new GeneratedSystem[0])),
+                        Set.of(Contribution.of()),
                         SHIPPED,
                         Set.of(),
                         EngineConfig.defaults().workers(bad, 3)))
@@ -513,9 +524,10 @@ class EngineParallelTest {
         var log = new ArrayList<String>();
         var sequential = new SystemInfo("b.B", "b", 0, UPDATE)
                 .withAccess(new SystemAccess(List.of(), List.of(), false, false, false));
-        assertThatThrownBy(() -> engine(EngineConfig.defaults(), context -> new GeneratedSystem[] {
-                    new ScriptedSystem(new SystemInfo("a.A", "a", 0, UPDATE), log), new ScriptedSystem(sequential, log)
-                }))
+        assertThatThrownBy(() -> engine(
+                        EngineConfig.defaults(),
+                        new ScriptedSystem(new SystemInfo("a.A", "a", 0, UPDATE), log),
+                        new ScriptedSystem(sequential, log)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Group be.imgn.ecs.Update is declared parallel = ")
                 .hasMessageContaining("a.A#a")
@@ -525,13 +537,15 @@ class EngineParallelTest {
     @Test
     void parallelGivenAPhaseFailsAndGivenAnUnusedAnnotationHasNoEffect() {
         var log = new ArrayList<String>();
-        assertThatThrownBy(() -> engine(EngineConfig.defaults().parallel(PreUpdate.class, true), context ->
-                        new GeneratedSystem[] {new ScriptedSystem(new SystemInfo("a.A", "a", 0, UPDATE), log)}))
+        assertThatThrownBy(() -> engine(
+                        EngineConfig.defaults().parallel(PreUpdate.class, true),
+                        new ScriptedSystem(new SystemInfo("a.A", "a", 0, UPDATE), log)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("EngineConfig.parallel names be.imgn.ecs.PreUpdate, a phase of group be.imgn.ecs.Update:"
                         + " override the group's parallelism instead");
-        var engine = engine(EngineConfig.defaults().workers(factory, 2).parallel(Test.class, false), context ->
-                new GeneratedSystem[] {new ScriptedSystem(new SystemInfo("a.A", "a", 0, UPDATE), log)});
+        var engine = engine(
+                EngineConfig.defaults().workers(factory, 2).parallel(Test.class, false),
+                new ScriptedSystem(new SystemInfo("a.A", "a", 0, UPDATE), log));
         engine.systems(Update.class).tick(1f);
         engine.systems(Render.class).tick(1f);
         assertThat(log).containsExactly("a.A#a");
@@ -541,8 +555,7 @@ class EngineParallelTest {
     void aClosedEngineRefusesTicksAndToggles() {
         var log = new ArrayList<String>();
         var info = new SystemInfo(Object.class.getName(), "a", 0, UPDATE);
-        var engine = engine(EngineConfig.defaults().workers(factory, 2), context ->
-                new GeneratedSystem[] {new ScriptedSystem(info, log)});
+        var engine = engine(EngineConfig.defaults().workers(factory, 2), new ScriptedSystem(info, log));
         var update = engine.systems(Update.class);
         var handle = engine.system(Object.class, "a");
         update.tick(1f);
@@ -576,7 +589,7 @@ class EngineParallelTest {
         var holder = new AtomicReference<@Nullable EngineImpl>();
         var system = new ScriptedSystem(new SystemInfo("a.A", "a", 0, UPDATE), log);
         system.step(() -> requireNonNull(holder.get()).close());
-        var engine = engine(EngineConfig.defaults().workers(factory, 2), context -> new GeneratedSystem[] {system});
+        var engine = engine(EngineConfig.defaults().workers(factory, 2), system);
         holder.set(engine);
         assertThatThrownBy(() -> engine.systems(Update.class).tick(1f))
                 .isInstanceOf(IllegalStateException.class)

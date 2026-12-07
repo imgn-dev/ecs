@@ -37,13 +37,14 @@ class QueryTickTest {
 
     private static final String SIMULATION = Simulation.class.getName();
     private static final String[] NONE = {};
+    private static final SystemInfo SINGLE = info("a.A", false, Velocity.class);
 
     private final WorldImpl world = Fixtures.world();
 
-    private EngineImpl engine(Function<EngineContext, GeneratedSystem[]> systems) {
+    private EngineImpl engine(List<SystemInfo> infos, Function<EngineContext, GeneratedSystem[]> systems) {
         return new EngineImpl(
                 world,
-                new LinkedHashSet<>(List.of(new Contribution(systems))),
+                new LinkedHashSet<>(List.of(new Contribution(infos, systems))),
                 Set.of(),
                 Set.of(),
                 EngineConfig.defaults());
@@ -63,8 +64,7 @@ class QueryTickTest {
 
     // A system running once per entity with Velocity, whose query matches Frozen.
     private QuerySystem single(EngineContext context) {
-        var info = info("a.A", false, Velocity.class);
-        return new QuerySystem(info, query(context, info, Frozen.class));
+        return new QuerySystem(SINGLE, query(context, SINGLE, Frozen.class));
     }
 
     private long entity(Object... components) {
@@ -82,9 +82,9 @@ class QueryTickTest {
         entity(position(world, 0, 0));
         entity(position(world, 0, 0), new Health(), new Frozen());
         var visited = new ArrayList<Long>();
-        var engine = engine(context -> {
-            var info = new SystemInfo("a.A", "run", 0, SIMULATION, false, names(Position.class))
-                    .withAspect(names(Position.class), names(Frozen.class), names(Health.class, Enemy.class));
+        var info = new SystemInfo("a.A", "run", 0, SIMULATION, false, names(Position.class))
+                .withAspect(names(Position.class), names(Frozen.class), names(Health.class, Enemy.class));
+        var engine = engine(List.of(info), context -> {
             var system = new QuerySystem(info, query(context, info, Frozen.class));
             system.body((entity, query) -> visited.add(entity));
             return new GeneratedSystem[] {system};
@@ -99,18 +99,18 @@ class QueryTickTest {
 
     @Test
     void buildFailsOnAnAspectComponentWithoutDescriptor() {
-        assertThatThrownBy(() -> engine(context -> new GeneratedSystem[] {
-                    new QuerySystem(
-                            new SystemInfo("a.A", "run", 0, SIMULATION, false, names(Position.class))
-                                    .withAspect(names(Position.class), NONE, new String[] {"a.Missing"}),
-                            query(context, info("a.A", false), Frozen.class))
+        var missing = new SystemInfo("a.A", "run", 0, SIMULATION, false, names(Position.class))
+                .withAspect(names(Position.class), NONE, new String[] {"a.Missing"});
+        assertThatThrownBy(() -> engine(List.of(missing), context -> new GeneratedSystem[] {
+                    new QuerySystem(missing, query(context, info("a.A", false), Frozen.class))
                 }))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("System a.A#run uses component a.Missing, which has no descriptor: compile it with"
                         + " ecs-processor");
-        assertThatThrownBy(() -> engine(context -> new GeneratedSystem[] {
+        var positioned = info("a.A", false, Position.class);
+        assertThatThrownBy(() -> engine(List.of(positioned), context -> new GeneratedSystem[] {
                     new QuerySystem(
-                            info("a.A", false, Position.class),
+                            positioned,
                             context.query(info("a.A", false), names(Frozen.class), new String[] {"b.Missing"}, NONE))
                 }))
                 .isInstanceOf(IllegalStateException.class)
@@ -121,11 +121,10 @@ class QueryTickTest {
     @Test
     void buildFailsOnAnOptionalComponentWithoutDescriptor() {
         // A @Nullable component parameter is among the components but not in the aspect's all.
-        assertThatThrownBy(() -> engine(context -> new GeneratedSystem[] {
-                    new QuerySystem(
-                            new SystemInfo("a.A", "run", 0, SIMULATION, false, Position.class.getName(), "a.Missing")
-                                    .withAspect(names(Position.class), NONE, NONE),
-                            query(context, info("a.A", false), Frozen.class))
+        var optional = new SystemInfo("a.A", "run", 0, SIMULATION, false, Position.class.getName(), "a.Missing")
+                .withAspect(names(Position.class), NONE, NONE);
+        assertThatThrownBy(() -> engine(List.of(optional), context -> new GeneratedSystem[] {
+                    new QuerySystem(optional, query(context, info("a.A", false), Frozen.class))
                 }))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("System a.A#run uses component a.Missing, which has no descriptor: compile it with"
@@ -135,7 +134,7 @@ class QueryTickTest {
     @Test
     void parameterQueriesNeedARequirementAndAreBuiltOnlyAtBuild() {
         var contexts = new ArrayList<EngineContext>();
-        engine(context -> {
+        engine(List.of(), context -> {
             contexts.add(context);
             assertThatThrownBy(() -> context.query(info("a.A", false), NONE, names(Frozen.class), NONE))
                     .isInstanceOf(IllegalArgumentException.class)
@@ -159,7 +158,7 @@ class QueryTickTest {
         entity(world.newValue(Velocity.class));
         var counts = new ArrayList<Integer>();
         var seen = new ArrayList<Long>();
-        var engine = engine(context -> {
+        var engine = engine(List.of(SINGLE), context -> {
             var system = single(context);
             system.body((entity, query) -> {
                 counts.add(query.count());
@@ -187,7 +186,7 @@ class QueryTickTest {
         entity(world.newValue(Velocity.class));
         var entity = entity(new Frozen());
         var retained = new ArrayList<Query>();
-        var engine = engine(context -> {
+        var engine = engine(List.of(SINGLE), context -> {
             var system = single(context);
             system.body((driver, query) -> retained.add(query));
             return new GeneratedSystem[] {system};
@@ -211,7 +210,7 @@ class QueryTickTest {
         var retained = new ArrayList<Query>();
         var cursors = new ArrayList<Cursor>();
         var systems = new ArrayList<QuerySystem>();
-        var engine = engine(context -> {
+        var engine = engine(List.of(SINGLE), context -> {
             var system = single(context);
             systems.add(system);
             system.body((driver, query) -> {
@@ -255,7 +254,7 @@ class QueryTickTest {
         entity(new Frozen());
         entity(new Frozen(), new Health());
         var calls = new ArrayList<Long>();
-        var engine = engine(context -> {
+        var engine = engine(List.of(SINGLE), context -> {
             var system = single(context);
             system.body((driver, query) -> {
                 // Two cursors left open each call, never returned: the reset after the call takes them back.
@@ -280,7 +279,7 @@ class QueryTickTest {
     void thePoolDepthLimitsCursorsWithinOneCall() {
         entity(world.newValue(Velocity.class));
         entity(new Frozen());
-        var engine = engine(context -> {
+        var engine = engine(List.of(SINGLE), context -> {
             var system = single(context);
             system.body((driver, query) -> {
                 for (var i = 0; i < 4; i++) {
@@ -302,7 +301,7 @@ class QueryTickTest {
         var first = entity(new Frozen());
         var second = entity(new Frozen(), new Health());
         var pairs = new ArrayList<List<Long>>();
-        var engine = engine(context -> {
+        var engine = engine(List.of(SINGLE), context -> {
             var system = single(context);
             system.body((driver, query) -> {
                 for (var a = query.cursor(); a.next(); ) {
@@ -324,7 +323,7 @@ class QueryTickTest {
     @Test
     void aTickIsRefusedWhileACursorIsOpen() {
         entity(new Frozen());
-        var group = engine(context -> new GeneratedSystem[0]).systems(Simulation.class);
+        var group = engine(List.of(), context -> new GeneratedSystem[0]).systems(Simulation.class);
         var query = world.query(Aspect.with(Frozen.class));
 
         var cursor = query.cursor();
@@ -349,7 +348,7 @@ class QueryTickTest {
         var worldQuery = world.query(Aspect.with(Frozen.class));
         var dedicated = worldQuery.newCursor();
         var thrown = new ArrayList<Throwable>();
-        var engine = engine(context -> {
+        var engine = engine(List.of(SINGLE), context -> {
             var system = single(context);
             system.body((driver, query) -> thrown.addAll(List.of(
                     catchThrowable(() -> world.query(Aspect.with(Frozen.class))),
@@ -397,8 +396,9 @@ class QueryTickTest {
         var sumsA = new ArrayList<Float>();
         var sumsB = new ArrayList<Float>();
         var stores = new ArrayList<PositionStore>();
-        var engine = engine(context -> {
-            var infoA = info("a.A", true, Velocity.class);
+        var infoA = info("a.A", true, Velocity.class);
+        var infoB = info("b.B", false, Velocity.class);
+        var engine = engine(List.of(infoA, infoB), context -> {
             var commands = context.commands(infoA);
             var positions =
                     new PositionStore(context.stores(), context.componentId(Position.class.getName()), true, commands);
@@ -414,7 +414,6 @@ class QueryTickTest {
                     }
                 }
             });
-            var infoB = info("b.B", false, Velocity.class);
             var b = new QuerySystem(infoB, query(context, infoB, Position.class, Frozen.class));
             b.body((driver, query) -> sumsB.add(sum(query, stores.getFirst())));
             return new GeneratedSystem[] {a, b};

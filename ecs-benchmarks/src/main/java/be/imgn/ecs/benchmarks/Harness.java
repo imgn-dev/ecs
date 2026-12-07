@@ -4,6 +4,9 @@ import be.imgn.ecs.HostHandle;
 import be.imgn.ecs.SystemGroup;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /// What the library benchmarks share: the tick's delta, the baselines' group, and the placeholders their state
 /// holds until `@Setup` builds the engine.
@@ -42,7 +45,38 @@ public final class Harness {
     /// @param components the binary names of the components the engine matches tables against
     /// @return the baseline's metadata
     public static SystemInfo baseline(String host, String method, String... components) {
-        return new SystemInfo(host, method, 0, BASELINE_GROUP, components);
+        return intern(new SystemInfo(host, method, 0, BASELINE_GROUP, components));
+    }
+
+    /// The one instance of a baseline's metadata, by host and method.
+    ///
+    /// A hand-written contribution lists its members before the engine asks it to create them, and the engine
+    /// requires each created system to carry the very instance listed: interning lets the contribution list
+    /// `baseline(...)` and create its systems with `baseline(...)` again.
+    ///
+    /// @param info the metadata
+    /// @return the instance first interned for its host and method
+    /// @throws IllegalStateException if that instance differs from `info`
+    public static SystemInfo intern(SystemInfo info) {
+        var interned = Interned.INFOS.computeIfAbsent(info.host() + "#" + info.method(), key -> info);
+        if (interned != info && !same(interned, info)) {
+            throw new IllegalStateException("Two baselines named " + info + " differ");
+        }
+        return interned;
+    }
+
+    private static boolean same(SystemInfo a, SystemInfo b) {
+        return a.declarationIndex() == b.declarationIndex()
+                && Objects.equals(a.group(), b.group())
+                && a.flush() == b.flush()
+                && a.components().equals(b.components())
+                && a.all().equals(b.all())
+                && a.none().equals(b.none())
+                && a.any().equals(b.any());
+    }
+    // The interned metadata, created on first use so that the constants above can intern theirs.
+    private static final class Interned {
+        static final ConcurrentMap<String, SystemInfo> INFOS = new ConcurrentHashMap<>();
     }
 
     /// A loop a benchmark ticks like a group.

@@ -58,7 +58,7 @@ class ChangeDetectionTest {
 
     /// Builds an engine of probes, in the order of their infos.
     private EngineImpl engine(SystemInfo... infos) {
-        var contribution = new Contribution(context -> {
+        var contribution = new Contribution(List.of(infos), context -> {
             for (var info : infos) {
                 probes.add(new Probe(info));
             }
@@ -121,7 +121,7 @@ class ChangeDetectionTest {
         world.track(healthId);
         var entity = world.create();
         var info = info(SIMULATION, "a");
-        var contribution = new Contribution(context -> {
+        var contribution = new Contribution(info, context -> {
             var commands = context.commands(info);
             var healths = new HealthStore(context.stores(), healthId, false, commands);
             var probe = new Probe(info);
@@ -535,7 +535,7 @@ class ChangeDetectionTest {
         var flushing = new SystemInfo(Host.class.getName(), "a", nextIndex++, SIMULATION, true, HEALTH)
                 .withAspect(new String[] {HEALTH}, NONE, NONE);
         var next = info(SIMULATION, "b");
-        var contribution = new Contribution(context -> {
+        var contribution = new Contribution(List.of(flushing, next), context -> {
             var commands = context.commands(flushing);
             var healths = new HealthStore(context.stores(), healthId, false, commands);
             var a = new Probe(flushing);
@@ -750,7 +750,7 @@ class ChangeDetectionTest {
         var other = withHealth(2);
         var info = info(SIMULATION, "a");
         var counts = new ArrayList<Integer>();
-        var contribution = new Contribution(context -> {
+        var contribution = new Contribution(info, context -> {
             var query = context.query(info, new String[] {HEALTH}, NONE, NONE, new String[] {HEALTH}, NONE);
             var probe = new Probe(info);
             probe.step((p, start) -> {

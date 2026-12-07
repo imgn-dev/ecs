@@ -226,7 +226,10 @@ table list (Milestone 10), so `WorldAssert` expects none: template rows count to
   compile error.
 - **Layout hash of an older component:** a component compiled before this milestone has no `layoutHash()`; engine
   build fails with an `IllegalStateException` naming the component and where to recompile it, never an
-  `UnsupportedOperationException` or `AbstractMethodError`.
+  `AbstractMethodError`.
+- **No legacy contributions:** `layoutHash()`, `hostType()`, `members()` and `layouts()` are abstract, so every
+  contribution is filtered, listed and checked before any member is created; the order and the required groups are
+  computed before creation too.
 - **Required groups** are checked before any member is created, as soon as the built systems are known.
 - **`SeveralEnginesTest`** ticks a `@Parallel` system over 4,096 rows, so both engines' workers run chunks.
 

@@ -8,6 +8,8 @@ import be.imgn.ecs.spi.ColumnKind;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.FloatValue;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.LayoutUse;
+import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.ObjectValue;
 import be.imgn.ecs.spi.PhaseDescriptor;
 import be.imgn.ecs.spi.SystemContribution;
@@ -281,14 +283,19 @@ class ValuesTest {
     void theEngineChecksValueUsesBeforeAnyContributionCreatesItsSystems() {
         var created = new ArrayList<String>();
         var stale = new Valued(
-                List.of(new ValueUse("a.A", "provide", ALPHA, ColumnKind.INT, "int", true, false)), context -> {
+                List.of(new ValueUse("a.A", "provide", ALPHA, ColumnKind.INT, "int", true, false)),
+                List.of(new SystemInfo("a.A", "provide", 0, SIMULATION)),
+                context -> {
                     created.add("a.A");
                     return new GeneratedSystem[0];
                 });
-        var missing = new Valued(List.of(consumes("b.B", "consume", "v.Missing")), context -> {
-            created.add("b.B");
-            return new GeneratedSystem[0];
-        });
+        var missing = new Valued(
+                List.of(consumes("b.B", "consume", "v.Missing")),
+                List.of(new SystemInfo("b.B", "consume", 0, SIMULATION)),
+                context -> {
+                    created.add("b.B");
+                    return new GeneratedSystem[0];
+                });
 
         assertThatThrownBy(() -> engine(Set.of(new AlphaValue()), stale))
                 .isInstanceOf(IllegalStateException.class)
@@ -302,7 +309,7 @@ class ValuesTest {
     @Test
     void anEngineWithoutValuesBuildsAndTicks() {
         var info = new SystemInfo("a.A", "run", 0, SIMULATION);
-        var engine = engine(Set.of(), new Valued(List.of(), context ->
+        var engine = engine(Set.of(), new Valued(List.of(), List.of(info), context ->
                 new GeneratedSystem[] {new ScriptedSystem(info, log)}));
 
         engine.systems(Simulation.class).tick(1);
@@ -318,11 +325,11 @@ class ValuesTest {
         var contexts = new ArrayList<EngineContext>();
         var engine = engine(
                 Set.of(new AlphaValue()),
-                new Valued(List.of(provides("z.Late", "provide", ALPHA)), context -> {
+                new Valued(List.of(provides("z.Late", "provide", ALPHA)), List.of(provider), context -> {
                     var slot = ((AlphaValue) context.value(ALPHA)).slot();
                     return new GeneratedSystem[] {new Provider(provider, slot, log)};
                 }),
-                new Valued(List.of(consumes("a.Early", "consume", ALPHA)), context -> {
+                new Valued(List.of(consumes("a.Early", "consume", ALPHA)), List.of(consumer), context -> {
                     contexts.add(context);
                     var slot = ((AlphaValue) context.value(ALPHA)).slot();
                     return new GeneratedSystem[] {new Consumer(consumer, slot, read, log)};
@@ -341,7 +348,7 @@ class ValuesTest {
     @Test
     void theContextRejectsAValueWithoutDescriptor() {
         var failure = new ArrayList<Throwable>();
-        engine(Set.of(), new Valued(List.of(), context -> {
+        engine(Set.of(), new Valued(List.of(), List.of(), context -> {
             try {
                 context.value("v.Missing");
             } catch (IllegalArgumentException expected) {
@@ -374,11 +381,28 @@ class ValuesTest {
     /// A contribution listing value uses and creating whatever systems a test gives it.
     private static final class Valued extends SystemContribution {
         private final List<ValueUse> uses;
+        private final List<MemberInfo> members;
         private final Function<EngineContext, GeneratedSystem[]> systems;
 
-        Valued(List<ValueUse> uses, Function<EngineContext, GeneratedSystem[]> systems) {
+        Valued(List<ValueUse> uses, List<SystemInfo> members, Function<EngineContext, GeneratedSystem[]> systems) {
             this.uses = uses;
+            this.members = List.copyOf(members);
             this.systems = systems;
+        }
+
+        @Override
+        public Class<?> hostType() {
+            return Valued.class;
+        }
+
+        @Override
+        public List<MemberInfo> members() {
+            return members;
+        }
+
+        @Override
+        public List<LayoutUse> layouts() {
+            return List.of();
         }
 
         @Override

@@ -151,15 +151,11 @@ public abstract class ComponentDescriptor {
     ///
     /// ecs-processor generates it: 64-bit FNV-1a over the UTF-8 bytes of `relation\n` or `component\n`
     /// followed by the descriptor's `LAYOUT` constant, one line per column in layout order (shape, member
-    /// name, kind, `ref` flag and type). Descriptors generated before layout hashes existed have no hash.
+    /// name, kind, `ref` flag and type).
     ///
     /// @return the layout hash
-    /// @throws UnsupportedOperationException if the descriptor has no hash
     /// @since 0.1.0
-    public long layoutHash() {
-        throw new UnsupportedOperationException(
-                "Component " + type.getName() + " has no layout hash: recompile it with ecs-processor");
-    }
+    public abstract long layoutHash();
 
     /// Tells whether the component is written to snapshots: `false` under `@Component(serialized = false)`.
     ///

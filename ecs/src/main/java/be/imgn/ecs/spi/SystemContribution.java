@@ -1,7 +1,6 @@
 package be.imgn.ecs.spi;
 
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 
 /// The systems and observers of one host class, generated as `$Host$$Systems` and contributed to
 /// `Set<SystemContribution>`.
@@ -46,17 +45,15 @@ public abstract class SystemContribution {
     public GeneratedObserver[] observers(EngineContext context) {
         return new GeneratedObserver[0];
     }
+
     /// Returns the host class.
     ///
     /// The engine reads it before any [#create(EngineContext)], for its host filter and for the messages that name
-    /// where the host's code comes from. Contributions generated before engine composition existed return `null`:
-    /// the engine then sees their members only once created, applies no filter to them and checks no layout.
+    /// where the host's code comes from.
     ///
-    /// @return the host class, or `null` for a contribution generated before engine composition existed
+    /// @return the host class
     /// @since 0.1.0
-    public @Nullable Class<?> hostType() {
-        return null;
-    }
+    public abstract Class<?> hostType();
 
     /// Returns the metadata of every member: each system's [SystemInfo] and each observer's [ObserverInfo].
     ///
@@ -64,20 +61,16 @@ public abstract class SystemContribution {
     /// [#observers(EngineContext)] create only those for which [EngineContext#builds(MemberInfo)] answers `true`,
     /// passing them these very instances.
     ///
-    /// @return the systems and observers, interleaved in declaration order; empty by default
+    /// @return the systems and observers, interleaved in declaration order
     /// @since 0.1.0
-    public List<MemberInfo> members() {
-        return List.of();
-    }
+    public abstract List<MemberInfo> members();
 
     /// Returns the components its members were compiled against, with their layout hashes.
     ///
     /// The engine reads it before any [#create(EngineContext)] and checks each built member's uses against the
     /// components on the path: the list is made of constants, so reading it loads no generated class.
     ///
-    /// @return one use per (member, component), in member then first-use order; empty by default
+    /// @return one use per (member, component), in member then first-use order
     /// @since 0.1.0
-    public List<LayoutUse> layouts() {
-        return List.of();
-    }
+    public abstract List<LayoutUse> layouts();
 }

@@ -23,17 +23,12 @@ import org.jspecify.annotations.Nullable;
 /// The members an engine builds, decided before any contribution creates one: the contributions in host-name order,
 /// those whose host the host filter rejects left out and never asked anything else; then, among the members the
 /// others list, those the group filter lets through.
-///
-/// A contribution whose [SystemContribution#hostType()] is `null`, generated before engine composition existed, is
-/// a legacy one: no filter applies to it, its members are seen only once created, and none of its layouts is
-/// checked.
 final class Composition {
 
-    private static final Comparator<SystemContribution> BY_HOST = Comparator.comparing(
-            contribution -> requireNonNull(contribution.hostType()).getName());
+    private static final Comparator<SystemContribution> BY_HOST =
+            Comparator.comparing(contribution -> contribution.hostType().getName());
 
     private final List<SystemContribution> included = new ArrayList<>();
-    private final List<SystemContribution> legacy = new ArrayList<>();
     // Every member the included contributions list, and those built, by identity.
     private final Set<MemberInfo> listed = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<MemberInfo> built = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -47,10 +42,8 @@ final class Composition {
     /// @param hosts the host filter, or `null` for none
     Composition(Collection<SystemContribution> contributions, @Nullable Predicate<? super Class<?>> hosts) {
         for (var contribution : contributions) {
-            var host = contribution.hostType();
-            if (host == null) {
-                legacy.add(contribution);
-            } else if (hosts == null || hosts.test(host)) {
+            var host = requireNonNull(contribution.hostType(), "A contribution's hostType() is null");
+            if (hosts == null || hosts.test(host)) {
                 included.add(contribution);
             }
         }
@@ -106,7 +99,7 @@ final class Composition {
                 if (!methods.contains(use.method())) {
                     continue;
                 }
-                var host = requireNonNull(contribution.hostType());
+                var host = contribution.hostType();
                 var descriptor = world.descriptor(use.component());
                 if (descriptor == null) {
                     throw new IllegalStateException(name(host, use) + " (" + origin(host) + ") uses component "
@@ -130,7 +123,7 @@ final class Composition {
         }
     }
 
-    /// Returns the value uses of the built members, and every use of the legacy contributions.
+    /// Returns the value uses of the built members.
     List<ValueUse> valueUses() {
         var uses = new ArrayList<ValueUse>();
         for (var contribution : included) {
@@ -140,9 +133,6 @@ final class Composition {
                     uses.add(use);
                 }
             }
-        }
-        for (var contribution : legacy) {
-            uses.addAll(contribution.values());
         }
         return uses;
     }
@@ -161,7 +151,7 @@ final class Composition {
     ///
     /// @throws IllegalStateException naming the contribution and the member
     void checkCreated(SystemContribution contribution, MemberInfo member) {
-        if (contribution.hostType() != null && !built.contains(member)) {
+        if (!built.contains(member)) {
             throw new IllegalStateException(
                     "Contribution " + contribution.getClass().getName() + " created " + member
                             + ", which engine build did not decide to build: create a member only when"
@@ -169,16 +159,9 @@ final class Composition {
         }
     }
 
-    /// Returns the included contributions, in host-name order, then the legacy ones.
+    /// Returns the included contributions, in host-name order.
     List<SystemContribution> contributions() {
-        var all = new ArrayList<SystemContribution>(included);
-        all.addAll(legacy);
-        return all;
-    }
-
-    /// Tells whether a legacy contribution is present.
-    boolean hasLegacy() {
-        return !legacy.isEmpty();
+        return included;
     }
 
     /// Returns every system the included contributions list, built or not.
@@ -206,12 +189,12 @@ final class Composition {
         return methods;
     }
 
-    // A component compiled before layout hashes existed has a descriptor without the method: the default throws, and
-    // once the method is abstract, the JVM throws AbstractMethodError. Both mean "recompile the component".
+    // A component compiled before layout hashes existed has a descriptor without the method, which the JVM reports as
+    // AbstractMethodError: it means "recompile the component".
     private static long layoutHash(ComponentDescriptor descriptor, String component) {
         try {
             return descriptor.layoutHash();
-        } catch (UnsupportedOperationException | AbstractMethodError e) {
+        } catch (AbstractMethodError e) {
             var type = descriptor.getClass();
             throw new IllegalStateException(
                     "Component " + component + " (" + origin(type) + ") has no layout hash: recompile " + hint(type),

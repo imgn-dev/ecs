@@ -31,10 +31,8 @@ import be.imgn.inject.Singleton;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,38 +104,28 @@ public final class EngineImpl implements Engine {
         composition.checkLayouts(world);
         var uses = composition.valueUses();
         var provided = new Values(values, uses);
-        // 7, checks first: without legacy contributions, every system built is known before creation.
+        // 7. The order, from every system built, known before creation.
         var built = composition.builtSystems();
-        var ordered = composition.hasLegacy()
-                ? null
-                : new Schedule(built, composition.known(), phases, provided.edges(built, composition.builtObservers()));
-        // 8. Required groups, before creation when the built systems are known.
-        var required = configs.requiredGroups(config);
-        if (ordered != null) {
-            requireGroups(ordered, built, required);
-        }
+        schedule =
+                new Schedule(built, composition.known(), phases, provided.edges(built, composition.builtObservers()));
+        // 8. Required groups, before creation.
+        requireGroups(schedule, built, configs.requiredGroups(config));
         // 6. Creation.
         context = new Context(world, provided, composition);
         var observed = new ArrayList<GeneratedObserver>();
         var created = create(composition, observed);
         context.built();
-        systems = ordered == null ? created.toArray(GeneratedSystem[]::new) : inOrder(created, composition);
+        systems = inOrder(created, composition);
         observed.sort(OBSERVER_ORDER);
         var observers = observed.toArray(GeneratedObserver[]::new);
         attach(observers);
         world.systems(systems);
-        var observerNames = observe(observers);
+        observe(observers);
         masks = new AspectMasks[systems.length];
         var infos = new ArrayList<SystemInfo>(systems.length);
         for (var i = 0; i < systems.length; i++) {
             masks[i] = mask(systems[i]);
             infos.add(systems[i].info());
-        }
-        schedule = ordered != null
-                ? ordered
-                : new Schedule(infos, known(composition, infos), phases, provided.edges(infos, observerNames));
-        if (ordered == null) {
-            requireGroups(schedule, infos, required);
         }
         index();
         nodes = new ParallelNode[systems.length];
@@ -229,19 +217,6 @@ public final class EngineImpl implements Engine {
         }
         checkObserversCreated(composition, observed);
         return created;
-    }
-
-    // Every system of the included hosts, and those legacy contributions created.
-    private static List<SystemInfo> known(Composition composition, List<SystemInfo> created) {
-        var known = new ArrayList<SystemInfo>(composition.known());
-        var listed = Collections.newSetFromMap(new IdentityHashMap<SystemInfo, Boolean>());
-        listed.addAll(known);
-        for (var info : created) {
-            if (!listed.contains(info)) {
-                known.add(info);
-            }
-        }
-        return known;
     }
 
     // The created systems in the order of the built systems, which the schedule computed before creation indexes.
@@ -479,19 +454,15 @@ public final class EngineImpl implements Engine {
         }
     }
 
-    // Hands the world the observers with their buffers, once every component they track is tracked; returns their
-    // names, as `host#method`.
-    private Set<String> observe(GeneratedObserver[] observers) {
-        var names = new HashSet<String>();
+    // Hands the world the observers with their buffers, once every component they track is tracked.
+    private void observe(GeneratedObserver[] observers) {
         if (observers.length != 0) {
             @Nullable CommandBuffer[] buffers = new CommandBuffer[observers.length];
             for (var i = 0; i < observers.length; i++) {
                 buffers[i] = context.buffer(observers[i].info());
-                names.add(observers[i].info().toString());
             }
             world.observers(new Observers(world, observers, buffers));
         }
-        return names;
     }
 
     private void track(MemberInfo info, List<String> components) {

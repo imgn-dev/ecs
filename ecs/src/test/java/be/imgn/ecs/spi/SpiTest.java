@@ -305,6 +305,21 @@ class SpiTest {
             public GeneratedSystem[] create(EngineContext context) {
                 return new GeneratedSystem[0];
             }
+
+            @Override
+            public Class<?> hostType() {
+                return Object.class;
+            }
+
+            @Override
+            public List<MemberInfo> members() {
+                return List.of();
+            }
+
+            @Override
+            public List<LayoutUse> layouts() {
+                return List.of();
+            }
         };
 
         assertThat(contribution.values()).isEmpty();

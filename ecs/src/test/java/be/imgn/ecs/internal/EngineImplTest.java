@@ -41,6 +41,8 @@ class EngineImplTest {
 
     private static final String SIMULATION = Simulation.class.getName();
     private static final String POSITION = Position.class.getName();
+    private static final SystemInfo MOVE =
+            new SystemInfo(Movement.class.getName(), "move", 0, SIMULATION, POSITION, Velocity.class.getName());
 
     private final WorldImpl world = WorldImplTest.world(
             new PositionDescriptor(), new VelocityDescriptor(), new HealthDescriptor(), new InventoryDescriptor());
@@ -61,10 +63,7 @@ class EngineImplTest {
 
     private static MoveSystem move(EngineContext context) {
         return new MoveSystem(
-                new SystemInfo(Movement.class.getName(), "move", 0, SIMULATION, POSITION, Velocity.class.getName()),
-                new Movement(),
-                context.componentId(POSITION),
-                context.componentId(Velocity.class.getName()));
+                MOVE, new Movement(), context.componentId(POSITION), context.componentId(Velocity.class.getName()));
     }
 
     private long spawn(float x, float dx, Object... others) {
@@ -101,7 +100,8 @@ class EngineImplTest {
     void failsNamingTheComponentAndTheSystemWhenADescriptorIsMissing() {
         var partial = WorldImplTest.world(new PositionDescriptor());
 
-        assertThatThrownBy(() -> engine(partial, new Contribution(context -> new GeneratedSystem[] {move(context)})))
+        assertThatThrownBy(() ->
+                        engine(partial, new Contribution(MOVE, context -> new GeneratedSystem[] {move(context)})))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(Velocity.class.getName())
                 .hasMessageContaining(Movement.class.getName() + "#move");
@@ -113,7 +113,7 @@ class EngineImplTest {
         var healthy = spawn(10, 1, new Health());
         var other = world.create();
         world.add(other, world.newValue(Position.class));
-        var engine = engine(world, new Contribution(context -> new GeneratedSystem[] {move(context)}));
+        var engine = engine(world, new Contribution(MOVE, context -> new GeneratedSystem[] {move(context)}));
 
         engine.systems(Simulation.class).tick(0.5f);
 
@@ -126,7 +126,7 @@ class EngineImplTest {
     void matchesTablesCreatedBeforeBuildAtBuildAndLaterOnesOnCreation() {
         spawn(0, 0);
         var systems = new ArrayList<MoveSystem>();
-        var engine = engine(world, new Contribution(context -> {
+        var engine = engine(world, new Contribution(MOVE, context -> {
             systems.add(move(context));
             return systems.toArray(GeneratedSystem[]::new);
         }));
@@ -148,13 +148,10 @@ class EngineImplTest {
         world.add(world.create(), world.newValue(Position.class));
         var engine = engine(
                 world,
-                new Contribution(context -> new GeneratedSystem[] {
-                    scripted("b.Host", "second", 1, SIMULATION), scripted("b.Host", "first", 0, SIMULATION)
-                }),
-                new Contribution(context -> new GeneratedSystem[] {
-                    scripted("a.Host", "z", 3, SIMULATION), scripted("c.Other", "other", 0, "c.Group")
-                }),
-                new Contribution(context -> new GeneratedSystem[] {scripted("a.Host$Nested", "a", 0, SIMULATION)}));
+                Contribution.of(
+                        scripted("b.Host", "second", 1, SIMULATION), scripted("b.Host", "first", 0, SIMULATION)),
+                Contribution.of(scripted("a.Host", "z", 3, SIMULATION), scripted("c.Other", "other", 0, "c.Group")),
+                Contribution.of(scripted("a.Host$Nested", "a", 0, SIMULATION)));
 
         engine.systems(Simulation.class).tick(1f);
 
@@ -163,8 +160,7 @@ class EngineImplTest {
 
     @Test
     void anUnknownKeyGivesAnEmptyGroup() {
-        var engine = engine(
-                world, new Contribution(context -> new GeneratedSystem[] {scripted("a.Host", "m", 0, SIMULATION)}));
+        var engine = engine(world, Contribution.of(scripted("a.Host", "m", 0, SIMULATION)));
         world.add(world.create(), world.newValue(Position.class));
 
         var unused = engine.systems(Unused.class);
@@ -178,7 +174,7 @@ class EngineImplTest {
     @Test
     void rejectsATickInsideATick() {
         var system = scripted("a.Host", "m", 0, SIMULATION);
-        var engine = engine(world, new Contribution(context -> new GeneratedSystem[] {system}));
+        var engine = engine(world, Contribution.of(system));
         var group = engine.systems(Simulation.class);
         var inner = new ArrayList<Throwable>();
         system.step(() -> {
@@ -219,7 +215,7 @@ class EngineImplTest {
     void aThrowingSystemStopsTheTickAndTheNextTickRunsNormally() {
         var failing = scripted("a.Host", "fail", 0, SIMULATION);
         var after = scripted("b.Host", "after", 0, SIMULATION);
-        var engine = engine(world, new Contribution(context -> new GeneratedSystem[] {failing, after}));
+        var engine = engine(world, Contribution.of(failing, after));
         world.add(world.create(), world.newValue(Position.class));
         var group = engine.systems(Simulation.class);
         var error = new AssertionError("boom");
@@ -243,12 +239,9 @@ class EngineImplTest {
         var entity = world.create();
         world.add(entity, health);
         var healing = new Healing();
-        var engine = engine(world, new Contribution(context -> new GeneratedSystem[] {
-            new HealSystem(
-                    new SystemInfo(Healing.class.getName(), "heal", 0, SIMULATION, Health.class.getName()),
-                    healing,
-                    context.componentId(Health.class.getName()))
-        }));
+        var info = new SystemInfo(Healing.class.getName(), "heal", 0, SIMULATION, Health.class.getName());
+        var engine = engine(world, new Contribution(info, context ->
+                new GeneratedSystem[] {new HealSystem(info, healing, context.componentId(Health.class.getName()))}));
 
         engine.systems(Simulation.class).tick(1f);
         engine.systems(Simulation.class).tick(1f);
@@ -270,12 +263,9 @@ class EngineImplTest {
             world.add(world.create(), new Inventory());
         }
         var looting = new Looting();
-        var engine = engine(world, new Contribution(context -> new GeneratedSystem[] {
-            new LookSystem(
-                    new SystemInfo(Looting.class.getName(), "look", 0, SIMULATION, Inventory.class.getName()),
-                    looting,
-                    context.componentId(Inventory.class.getName()))
-        }));
+        var info = new SystemInfo(Looting.class.getName(), "look", 0, SIMULATION, Inventory.class.getName());
+        var engine = engine(world, new Contribution(info, context ->
+                new GeneratedSystem[] {new LookSystem(info, looting, context.componentId(Inventory.class.getName()))}));
 
         engine.systems(Simulation.class).tick(1f);
 
@@ -288,7 +278,7 @@ class EngineImplTest {
     @Test
     void contributionsSeeTheWorld() {
         var seen = new ArrayList<Object>();
-        engine(world, new Contribution(context -> {
+        engine(world, new Contribution(List.of(), context -> {
             seen.add(context.world());
             return new GeneratedSystem[0];
         }));

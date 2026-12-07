@@ -1,5 +1,8 @@
 package be.imgn.ecs.benchmarks.changes;
 
+import static be.imgn.ecs.benchmarks.Harness.intern;
+
+import be.imgn.ecs.benchmarks.BaselineContribution;
 import be.imgn.ecs.benchmarks.components.Drift;
 import be.imgn.ecs.benchmarks.components.DriftFields;
 import be.imgn.ecs.benchmarks.components.Fresh;
@@ -11,6 +14,7 @@ import be.imgn.ecs.benchmarks.components.Vitality;
 import be.imgn.ecs.benchmarks.components.VitalityFields;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.inject.Inject;
@@ -22,13 +26,33 @@ import java.util.List;
 /// Contributes the hand-written loops of `ChangeDetectionBenchmark`, each in its own group of [BaselineGroups], so the
 /// engine matches its tables to them as to the generated systems and ticks them as it ticks systems.
 @IntoSet(SystemContribution.class)
-final class ChangeBaselines extends SystemContribution {
+final class ChangeBaselines extends BaselineContribution {
     private final Provider<ChangeHost> host;
     private final List<GeneratedSystem> created = new ArrayList<>();
 
     @Inject
     ChangeBaselines(Provider<ChangeHost> host) {
         this.host = host;
+    }
+
+    @Override
+    public List<MemberInfo> members() {
+        var members = new ArrayList<MemberInfo>();
+        members.add(info(members.size(), BaselineGroups.TrackedAccessor.class, Spot.class, Drift.class));
+        members.add(info(members.size(), BaselineGroups.TrackedField.class, SpotFields.class, DriftFields.class));
+        members.add(info(members.size(), BaselineGroups.TrackedIdiomatic.class, Spot.class, Drift.class));
+        members.add(info(members.size(), BaselineGroups.UntrackedAccessor.class, Glide.class, Drift.class));
+        members.add(info(members.size(), BaselineGroups.UntrackedField.class, GlideFields.class, DriftFields.class));
+        members.add(info(members.size(), BaselineGroups.UntrackedIdiomatic.class, Glide.class, Drift.class));
+        members.add(info(members.size(), BaselineGroups.ChangedAccessor.class, Spot.class));
+        members.add(info(members.size(), BaselineGroups.ChangedField.class, SpotFields.class));
+        members.add(info(members.size(), BaselineGroups.ChangedIdiomatic.class, Spot.class));
+        members.add(info(members.size(), BaselineGroups.AddedAccessor.class, Spot.class, Fresh.class));
+        members.add(info(members.size(), BaselineGroups.AddedField.class, SpotFields.class, Fresh.class));
+        members.add(info(members.size(), BaselineGroups.AddedIdiomatic.class, Spot.class, Fresh.class));
+        members.add(info(members.size(), BaselineGroups.StoreAccessor.class, Vitality.class));
+        members.add(info(members.size(), BaselineGroups.StoreField.class, VitalityFields.class));
+        return members;
     }
 
     @Override
@@ -47,19 +71,21 @@ final class ChangeBaselines extends SystemContribution {
         var glide = id(context, Glide.class);
         var glideFields = id(context, GlideFields.class);
         add(new Loops.TrackedAccessor(
-                info(BaselineGroups.TrackedAccessor.class, Spot.class, Drift.class), spot, drift));
+                info(created.size(), BaselineGroups.TrackedAccessor.class, Spot.class, Drift.class), spot, drift));
         add(new Loops.TrackedField(
-                info(BaselineGroups.TrackedField.class, SpotFields.class, DriftFields.class), spotFields, driftFields));
+                info(created.size(), BaselineGroups.TrackedField.class, SpotFields.class, DriftFields.class),
+                spotFields,
+                driftFields));
         add(new Loops.TrackedIdiomatic(
-                info(BaselineGroups.TrackedIdiomatic.class, Spot.class, Drift.class), spot, drift));
+                info(created.size(), BaselineGroups.TrackedIdiomatic.class, Spot.class, Drift.class), spot, drift));
         add(new Loops.UntrackedAccessor(
-                info(BaselineGroups.UntrackedAccessor.class, Glide.class, Drift.class), glide, drift));
+                info(created.size(), BaselineGroups.UntrackedAccessor.class, Glide.class, Drift.class), glide, drift));
         add(new Loops.UntrackedField(
-                info(BaselineGroups.UntrackedField.class, GlideFields.class, DriftFields.class),
+                info(created.size(), BaselineGroups.UntrackedField.class, GlideFields.class, DriftFields.class),
                 glideFields,
                 driftFields));
         add(new Loops.UntrackedIdiomatic(
-                info(BaselineGroups.UntrackedIdiomatic.class, Glide.class, Drift.class), glide, drift));
+                info(created.size(), BaselineGroups.UntrackedIdiomatic.class, Glide.class, Drift.class), glide, drift));
     }
 
     private void readers(EngineContext context, ChangeHost host) {
@@ -67,21 +93,40 @@ final class ChangeBaselines extends SystemContribution {
         var spotFields = id(context, SpotFields.class);
         var fresh = id(context, Fresh.class);
         add(new Loops.FilteredAccessor(
-                info(BaselineGroups.ChangedAccessor.class, Spot.class), host, spot, spot, false));
+                info(created.size(), BaselineGroups.ChangedAccessor.class, Spot.class), host, spot, spot, false));
         add(new Loops.FilteredField(
-                info(BaselineGroups.ChangedField.class, SpotFields.class), host, spotFields, spotFields, false));
+                info(created.size(), BaselineGroups.ChangedField.class, SpotFields.class),
+                host,
+                spotFields,
+                spotFields,
+                false));
         add(new Loops.FilteredIdiomatic(
-                info(BaselineGroups.ChangedIdiomatic.class, Spot.class), host, spot, spot, false));
+                info(created.size(), BaselineGroups.ChangedIdiomatic.class, Spot.class), host, spot, spot, false));
         add(new Loops.FilteredAccessor(
-                info(BaselineGroups.AddedAccessor.class, Spot.class, Fresh.class), host, spot, fresh, true));
+                info(created.size(), BaselineGroups.AddedAccessor.class, Spot.class, Fresh.class),
+                host,
+                spot,
+                fresh,
+                true));
         add(new Loops.FilteredField(
-                info(BaselineGroups.AddedField.class, SpotFields.class, Fresh.class), host, spotFields, fresh, true));
+                info(created.size(), BaselineGroups.AddedField.class, SpotFields.class, Fresh.class),
+                host,
+                spotFields,
+                fresh,
+                true));
         add(new Loops.FilteredIdiomatic(
-                info(BaselineGroups.AddedIdiomatic.class, Spot.class, Fresh.class), host, spot, fresh, true));
+                info(created.size(), BaselineGroups.AddedIdiomatic.class, Spot.class, Fresh.class),
+                host,
+                spot,
+                fresh,
+                true));
         add(new Loops.StoreWriter(
-                info(BaselineGroups.StoreAccessor.class, Vitality.class), host, id(context, Vitality.class), false));
+                info(created.size(), BaselineGroups.StoreAccessor.class, Vitality.class),
+                host,
+                id(context, Vitality.class),
+                false));
         add(new Loops.StoreWriter(
-                info(BaselineGroups.StoreField.class, VitalityFields.class),
+                info(created.size(), BaselineGroups.StoreField.class, VitalityFields.class),
                 host,
                 id(context, VitalityFields.class),
                 true));
@@ -95,13 +140,13 @@ final class ChangeBaselines extends SystemContribution {
         return context.componentId(component.getName());
     }
 
-    // The metadata of the next loop: its own group, a distinct method name and index per loop of this contribution.
-    private SystemInfo info(Class<?> group, Class<?>... components) {
-        var index = created.size();
+    // The metadata of a loop: its own group, a distinct method name and index per loop of this contribution.
+    private static SystemInfo info(int index, Class<?> group, Class<?>... components) {
         var names = new String[components.length];
         for (var i = 0; i < components.length; i++) {
             names[i] = components[i].getName();
         }
-        return new SystemInfo(ChangeBaselines.class.getName(), "loop" + index, index, group.getName(), false, names);
+        return intern(
+                new SystemInfo(ChangeBaselines.class.getName(), "loop" + index, index, group.getName(), false, names));
     }
 }

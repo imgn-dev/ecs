@@ -1,9 +1,11 @@
 package be.imgn.ecs.benchmarks.groupoverhead;
 
+import be.imgn.ecs.benchmarks.BaselineContribution;
 import be.imgn.ecs.benchmarks.components.Position;
 import be.imgn.ecs.benchmarks.components.Velocity;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.inject.Inject;
 import be.imgn.inject.IntoSet;
@@ -13,12 +15,26 @@ import java.util.List;
 /// Contributes the `with` loops of `EmptyCommandsBenchmark`, so the engine matches its tables to them as to the
 /// generated systems; its `without` loops are `GroupOverheadBenchmark`'s.
 @IntoSet(SystemContribution.class)
-final class EmptyCommandsBaselines extends SystemContribution {
+final class EmptyCommandsBaselines extends BaselineContribution {
     private final Baselines baselines;
 
     @Inject
     EmptyCommandsBaselines(Baselines baselines) {
         this.baselines = baselines;
+    }
+
+    @Override
+    public List<MemberInfo> members() {
+        var members = new ArrayList<MemberInfo>();
+        members.addAll(EmptyCommandsLoops0.infos());
+        members.addAll(EmptyCommandsLoops1.infos());
+        members.addAll(EmptyCommandsLoops2.infos());
+        members.addAll(EmptyCommandsLoops3.infos());
+        members.addAll(EmptyCommandsLoops4.infos());
+        members.addAll(EmptyCommandsLoops5.infos());
+        members.addAll(EmptyCommandsLoops6.infos());
+        members.addAll(EmptyCommandsLoops7.infos());
+        return members;
     }
 
     @Override

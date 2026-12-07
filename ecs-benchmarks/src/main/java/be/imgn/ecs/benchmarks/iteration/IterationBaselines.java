@@ -2,12 +2,14 @@ package be.imgn.ecs.benchmarks.iteration;
 
 import static be.imgn.ecs.benchmarks.Harness.baseline;
 
+import be.imgn.ecs.benchmarks.BaselineContribution;
 import be.imgn.ecs.benchmarks.components.Position;
 import be.imgn.ecs.benchmarks.components.PositionFields;
 import be.imgn.ecs.benchmarks.components.Velocity;
 import be.imgn.ecs.benchmarks.components.VelocityFields;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.inject.Inject;
 import be.imgn.inject.IntoSet;
@@ -17,12 +19,32 @@ import java.util.List;
 /// Contributes the baselines of `IterationBenchmark`, so the engine matches its tables to them as to the generated
 /// systems.
 @IntoSet(SystemContribution.class)
-final class IterationBaselines extends SystemContribution {
+final class IterationBaselines extends BaselineContribution {
     private final Baselines baselines;
 
     @Inject
     IterationBaselines(Baselines baselines) {
         this.baselines = baselines;
+    }
+
+    @Override
+    public List<MemberInfo> members() {
+        var position = Position.class.getName();
+        var velocity = Velocity.class.getName();
+        var positionFields = PositionFields.class.getName();
+        var velocityFields = VelocityFields.class.getName();
+        var members = new ArrayList<MemberInfo>(List.of(
+                baseline(AccessorHost.class.getName(), "move", position, velocity),
+                baseline(FieldHost.class.getName(), "move", positionFields, velocityFields),
+                baseline(IdiomaticBaseline.class.getName(), "run", position, velocity)));
+        for (var loop : PhasedAccessorBaselines.create(new PhasedAccessorHost(), 0, 0)) {
+            members.add(loop.info());
+        }
+        for (var loop : PhasedFieldBaselines.create(new PhasedFieldHost(), 0, 0)) {
+            members.add(loop.info());
+        }
+        members.add(baseline(PhasedIdiomaticBaseline.class.getName(), "run", position, velocity));
+        return members;
     }
 
     @Override

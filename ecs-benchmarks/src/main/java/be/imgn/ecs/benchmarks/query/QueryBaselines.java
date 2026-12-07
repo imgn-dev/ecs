@@ -1,26 +1,46 @@
 package be.imgn.ecs.benchmarks.query;
 
+import static be.imgn.ecs.benchmarks.Harness.BASELINE_GROUP;
 import static be.imgn.ecs.benchmarks.Harness.baseline;
+import static be.imgn.ecs.benchmarks.Harness.intern;
 
+import be.imgn.ecs.benchmarks.BaselineContribution;
 import be.imgn.ecs.benchmarks.components.Position;
 import be.imgn.ecs.benchmarks.components.PositionFields;
 import be.imgn.ecs.benchmarks.components.Scanner;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.inject.Inject;
 import be.imgn.inject.IntoSet;
+import java.util.List;
 
 /// Contributes the baselines of `QueryBenchmark`: `scan`'s matched against the bodies of their shape, `pairs`' against
 /// the scanner, each with the tables of its shape's bodies.
 @IntoSet(SystemContribution.class)
-final class QueryBaselines extends SystemContribution {
+final class QueryBaselines extends BaselineContribution {
     private final Baselines baselines;
 
     @Inject
     QueryBaselines(Baselines baselines) {
         this.baselines = baselines;
+    }
+
+    @Override
+    public List<MemberInfo> members() {
+        var position = Position.class.getName();
+        var positionFields = PositionFields.class.getName();
+        return List.of(
+                baseline(Bodies.class.getName(), "accessor", position),
+                baseline(Bodies.class.getName(), "field", positionFields),
+                baseline(AccessorScanBaseline.class.getName(), "scan", position),
+                baseline(FieldScanBaseline.class.getName(), "scan", positionFields),
+                baseline(IdiomaticScan.class.getName(), "scan", position),
+                scanner(AccessorPairsBaseline.class.getName()),
+                scanner(FieldPairsBaseline.class.getName()),
+                scanner(IdiomaticPairs.class.getName()));
     }
 
     @Override
@@ -66,6 +86,7 @@ final class QueryBaselines extends SystemContribution {
 
     // A pairs baseline: a system without component parameters matching the scanner.
     private static SystemInfo scanner(String host) {
-        return baseline(host, "pairs").withAspect(new String[] {Scanner.class.getName()}, new String[0], new String[0]);
+        return intern(new SystemInfo(host, "pairs", 0, BASELINE_GROUP)
+                .withAspect(new String[] {Scanner.class.getName()}, new String[0], new String[0]));
     }
 }

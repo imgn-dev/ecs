@@ -12,6 +12,7 @@ import be.imgn.ecs.benchmarks.components.VelocityBaseline;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
+import java.util.List;
 
 /// The hand-written loops of [EmptyCommandsHost1]'s eight systems, one class each, as the generated systems are,
 /// each passing a buffer and a store of its own, created as the generated contributions create theirs.
@@ -30,6 +31,19 @@ final class EmptyCommandsLoops1 {
             new Move6(info(Move6.class, "move6"), host, context, position, velocity),
             new Move7(info(Move7.class, "move7"), host, context, position, velocity)
         };
+    }
+
+    /// Returns the eight loops' metadata, in the order of [#create].
+    static List<SystemInfo> infos() {
+        return List.of(
+                info(Move0.class, "move0"),
+                info(Move1.class, "move1"),
+                info(Move2.class, "move2"),
+                info(Move3.class, "move3"),
+                info(Move4.class, "move4"),
+                info(Move5.class, "move5"),
+                info(Move6.class, "move6"),
+                info(Move7.class, "move7"));
     }
 
     // Named after the loop, not the host, so the engine gives each loop a buffer of its own.

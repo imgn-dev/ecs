@@ -17,7 +17,7 @@ amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 | 10 | done | done | done | none needed | done | done (thresholds partly set from measurement) | done | done | done |
 | 11 | done | done | done | done | done | to do | done | done | done except benchmark results |
 | 12 | done | done | done | done | done | to do | done | done | done except benchmark results |
-| 13 | done | done | done | done; legacy-path cleanup running | done | to do | done | done | to do |
+| 13 | done | done | done | done | done | to do | done | done | to do |
 | 14 (guide) | done | done | skeleton and all 19 pages done | — | — | — | done | done except the benchmark numbers | to do |
 
 - Benchmarks run one milestone at a time on a quiet machine; JMH holds `/tmp/jmh.lock`, so verifies meanwhile use

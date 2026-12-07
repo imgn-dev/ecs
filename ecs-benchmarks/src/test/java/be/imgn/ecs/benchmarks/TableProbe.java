@@ -4,7 +4,9 @@ import be.imgn.ecs.spi.ColumnKind;
 import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.SystemContribution;
+import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.ecs.spi.Table;
 import be.imgn.inject.Inject;
 import be.imgn.inject.IntoSet;
@@ -17,11 +19,12 @@ import java.util.Set;
 /// table holding a component, and never runs it: it lets the equivalence tests read every column of the most recently
 /// built engine, which `World` cannot. Entities without components, which have no column, are not read.
 @IntoSet(SystemContribution.class)
-public final class TableProbe extends SystemContribution {
+public final class TableProbe extends BaselineContribution {
 
-    private static Probe last = new Probe(List.of(), new int[0]);
+    private static Probe last = new Probe(info(List.of()), List.of(), new int[0]);
 
     private final List<ComponentDescriptor> descriptors;
+    private final SystemInfo info;
 
     /// Creates the contribution.
     ///
@@ -31,6 +34,12 @@ public final class TableProbe extends SystemContribution {
         this.descriptors = descriptors.stream()
                 .sorted(Comparator.comparing(descriptor -> descriptor.type().getName()))
                 .toList();
+        info = info(this.descriptors);
+    }
+
+    @Override
+    public List<MemberInfo> members() {
+        return List.of(info);
     }
 
     @Override
@@ -38,8 +47,19 @@ public final class TableProbe extends SystemContribution {
         var ids = descriptors.stream()
                 .mapToInt(descriptor -> context.componentId(descriptor.type().getName()))
                 .toArray();
-        last = new Probe(descriptors, ids);
+        last = new Probe(info, descriptors, ids);
         return new GeneratedSystem[] {last};
+    }
+
+    // The probe's metadata: it requires any one of the components.
+    private static SystemInfo info(List<ComponentDescriptor> descriptors) {
+        return new SystemInfo(TableProbe.class.getName(), "snapshot", 0, Harness.BASELINE_GROUP)
+                .withAspect(
+                        new String[0],
+                        new String[0],
+                        descriptors.stream()
+                                .map(descriptor -> descriptor.type().getName())
+                                .toArray(String[]::new));
     }
 
     /// Returns every row of every table of the most recently built engine: entities and columns, in table order.
@@ -53,16 +73,8 @@ public final class TableProbe extends SystemContribution {
         private final List<ComponentDescriptor> descriptors;
         private final int[] ids;
 
-        Probe(List<ComponentDescriptor> descriptors, int[] ids) {
-            super(
-                    Harness.baseline(TableProbe.class.getName(), "snapshot")
-                            .withAspect(
-                                    new String[0],
-                                    new String[0],
-                                    descriptors.stream()
-                                            .map(descriptor -> descriptor.type().getName())
-                                            .toArray(String[]::new)),
-                    Harness.NO_HOST);
+        Probe(SystemInfo info, List<ComponentDescriptor> descriptors, int[] ids) {
+            super(info, Harness.NO_HOST);
             this.descriptors = descriptors;
             this.ids = ids;
         }

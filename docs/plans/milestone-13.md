@@ -524,3 +524,23 @@ Written by step 2 (`m13-processor`).
   several hosts' systems, named by fake binary names such as `a.Host`, into one contribution, so moving them to
   `hostType()` and `members()` means restructuring those tests one host per contribution. That belongs with making the
   methods abstract and deleting the legacy path.
+
+## Cleanup
+
+Done once `m5-10-bench` merged:
+
+- `ComponentDescriptor.layoutHash()`, `SystemContribution.hostType()`, `members()` and `layouts()` are abstract;
+  `hostType()` is non-null. `Composition` has no legacy path: every contribution is filtered, listed before
+  creation and checked, and the order and the required groups are computed before any member is created. A
+  descriptor compiled before layout hashes existed reaches the engine as an `AbstractMethodError`, which engine build
+  turns into the usual `IllegalStateException` naming the component and where to recompile it.
+- The hand-written contributions in `ecs`'s tests list their members up front: `systems.Contribution` takes the
+  infos with the factory (or wraps systems created already, `Contribution.of`), and `ObserversTest.Hosted` and
+  `ValuesTest.Valued` take their members too. They keep one contribution for several fake hosts, under one
+  `hostType()`, since no test filters them by host.
+- The `ecs-benchmarks` baselines extend `BaselineContribution` (host type the contribution itself, no layouts) and
+  list their members; `Harness.baseline` interns each baseline's metadata by host and method (`Harness.intern`), so
+  listing a baseline and creating it give the very same instance. No benchmark sets a group filter, so the baselines
+  carry no group type.
+- The processor's test stubs keep their non-abstract methods: they compile hand-written fixtures that stand for
+  descriptors and contributions of older compilations.

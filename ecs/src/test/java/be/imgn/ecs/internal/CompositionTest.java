@@ -26,7 +26,6 @@ import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.ecs.spi.Table;
 import be.imgn.ecs.spi.ValueDescriptor;
 import be.imgn.ecs.spi.ValueUse;
-import be.imgn.ecs.systems.Contribution;
 import be.imgn.ecs.systems.ScriptedSystem;
 import java.io.IOException;
 import java.lang.annotation.Annotation;
@@ -411,7 +410,7 @@ class CompositionTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Component " + Stale.class.getName() + " (module " + moduleName
                         + ") has no layout hash: recompile " + moduleName)
-                .hasCauseInstanceOf(UnsupportedOperationException.class);
+                .hasCauseInstanceOf(AbstractMethodError.class);
         assertThat(ship.creates).isZero();
     }
 
@@ -486,26 +485,6 @@ class CompositionTest {
                         + SHIP + " with ecs-processor");
         assertThat(engine(EngineConfig.defaults(), ship.copy()).hasSystem(Ship.class, "move"))
                 .isTrue();
-    }
-
-    @Test
-    void legacyContributionsAreBuiltWithoutFiltersBesideNewOnes() {
-        var legacy = new Contribution(
-                context -> new GeneratedSystem[] {new ScriptedSystem(new SystemInfo(SHIP, "old", 0, PHYSICS), log)});
-        var camera = new Hosted(
-                Camera.class,
-                grouped(CAMERA, "follow", 0, Physics.class).withConstraints(new OrderingConstraint(true, SHIP, "old")));
-
-        var engine =
-                engine(EngineConfig.defaults().hostFilter(host -> false).groupFilter(group -> false), legacy, camera);
-        engine.systems(Physics.class).tick(1f);
-
-        assertThat(log).containsExactly(SHIP + "#old");
-        assertThat(camera.calls).isZero();
-        var both = engine(Fixtures.world(), EngineConfig.defaults(), Set.of(), legacy, camera.copy());
-        log.clear();
-        both.systems(Physics.class).tick(1f);
-        assertThat(log).containsExactly(CAMERA + "#follow", SHIP + "#old");
     }
 
     @Test
@@ -711,6 +690,12 @@ class CompositionTest {
     static final class StaleDescriptor extends ComponentDescriptor {
         StaleDescriptor() {
             super(Stale.class);
+        }
+
+        // A descriptor compiled before layout hashes existed lacks the method: the JVM throws this on the call.
+        @Override
+        public long layoutHash() {
+            throw new AbstractMethodError("layoutHash");
         }
 
         @Override

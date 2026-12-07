@@ -58,11 +58,14 @@ class ActivationTest {
     }
 
     private EngineImpl engine(WorldImpl world, Spec... specs) {
-        var contribution = new Contribution(context -> {
-            for (var i = 0; i < specs.length; i++) {
-                var spec = specs[i];
-                var info = new SystemInfo(spec.host(), spec.method(), i, spec.group(), spec.flush());
-                var host = spec.host().equals(ALPHA) ? alpha : spec.host().equals(BETA) ? beta : new Object();
+        var infos = new ArrayList<SystemInfo>();
+        for (var i = 0; i < specs.length; i++) {
+            var spec = specs[i];
+            infos.add(new SystemInfo(spec.host(), spec.method(), i, spec.group(), spec.flush()));
+        }
+        var contribution = new Contribution(infos, context -> {
+            for (var info : infos) {
+                var host = info.host().equals(ALPHA) ? alpha : info.host().equals(BETA) ? beta : new Object();
                 members.add(new Member(new ScriptedSystem(info, host, log), context.commands(info)));
             }
             return members.stream().map(Member::system).toArray(GeneratedSystem[]::new);
@@ -117,8 +120,7 @@ class ActivationTest {
     @Test
     void aBeanThatIsNotAnInstanceOfTheClassFailsTheLookup() {
         // The system records Alpha as its host but holds a Beta, as a class of another loader would look.
-        var contribution = new Contribution(context ->
-                new GeneratedSystem[] {new ScriptedSystem(new SystemInfo(ALPHA, "a", 0, SIMULATION), beta, log)});
+        var contribution = Contribution.of(new ScriptedSystem(new SystemInfo(ALPHA, "a", 0, SIMULATION), beta, log));
         var engine = new EngineImpl(
                 world, new LinkedHashSet<>(List.of(contribution)), Set.of(), Set.of(), EngineConfig.defaults());
 

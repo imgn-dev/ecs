@@ -29,6 +29,7 @@ import be.imgn.ecs.systems.Simulation;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -63,9 +64,10 @@ class TickTest {
 
     /// Builds an engine of scripted systems; [#members] lists them in the order of the specs.
     private EngineImpl engine(Spec... specs) {
-        var contribution = new Contribution(context -> {
-            for (var spec : specs) {
-                members.add(member(context, spec));
+        var infos = Arrays.stream(specs).map(TickTest::info).toList();
+        var contribution = new Contribution(infos, context -> {
+            for (var info : infos) {
+                members.add(member(context, info));
             }
             return members.stream().map(Member::system).toArray(GeneratedSystem[]::new);
         });
@@ -73,10 +75,13 @@ class TickTest {
                 world, new LinkedHashSet<>(List.of(contribution)), Set.of(), Set.of(), EngineConfig.defaults());
     }
 
-    private Member member(EngineContext context, Spec spec) {
-        // Requiring Position gives the system tables, which the trim test follows; its run ignores them.
-        var info = new SystemInfo(spec.host(), "run", 0, spec.group(), spec.flush())
+    // Requiring Position gives the system tables, which the trim test follows; its run ignores them.
+    private static SystemInfo info(Spec spec) {
+        return new SystemInfo(spec.host(), "run", 0, spec.group(), spec.flush())
                 .withAspect(new String[] {Position.class.getName()}, new String[0], new String[0]);
+    }
+
+    private Member member(EngineContext context, SystemInfo info) {
         var commands = context.commands(info);
         var stores = context.stores();
         var position = context.componentId(Position.class.getName());
@@ -563,7 +568,7 @@ class TickTest {
         var commands = new ArrayList<Commands>();
         new EngineImpl(
                 world,
-                new LinkedHashSet<>(List.of(new Contribution(context -> {
+                new LinkedHashSet<>(List.of(new Contribution(info, context -> {
                     contexts.add(context);
                     commands.add(context.commands(info));
                     commands.add(context.commands(info));
@@ -589,7 +594,7 @@ class TickTest {
     @Test
     void aStoreOfAComponentWithoutDescriptorFailsEngineBuild() {
         var info = new SystemInfo("a.A", "run", 0, SIMULATION);
-        var contribution = new Contribution(context -> {
+        var contribution = new Contribution(info, context -> {
             context.commands(info);
             // As the generated contribution looks up a store parameter's component, before creating the store.
             context.storeComponentId(info, "a.Missing");

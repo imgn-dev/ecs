@@ -196,7 +196,9 @@ class TemplatesTest {
             observers.add(new Logger(new ObserverInfo(HOST, "leashLost", 5, ObserverEvent.REMOVE, leash), log, world));
         }
         var contribution = new ObserversTest.Hosted(
-                context -> new GeneratedSystem[0], context -> observers.toArray(GeneratedObserver[]::new));
+                observers.stream().map(GeneratedObserver::info).toList(),
+                context -> new GeneratedSystem[0],
+                context -> observers.toArray(GeneratedObserver[]::new));
         return new EngineImpl(
                 world, new LinkedHashSet<>(List.of(contribution)), Set.of(), Set.of(), EngineConfig.defaults());
     }
@@ -956,7 +958,8 @@ class TemplatesTest {
 
     private EngineImpl engine(GeneratedSystem system, GeneratedObserver observer) {
         var contribution = new ObserversTest.Hosted(
-                context -> new GeneratedSystem[] {system}, context -> new GeneratedObserver[] {observer});
+                List.of(system.info(), observer.info()), context -> new GeneratedSystem[] {system}, context ->
+                        new GeneratedObserver[] {observer});
         return new EngineImpl(
                 world, new LinkedHashSet<>(List.of(contribution)), SHIPPED, Set.of(), EngineConfig.defaults());
     }

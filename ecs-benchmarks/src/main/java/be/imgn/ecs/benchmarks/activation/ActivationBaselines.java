@@ -1,13 +1,16 @@
 package be.imgn.ecs.benchmarks.activation;
 
 import static be.imgn.ecs.benchmarks.Harness.BASELINE_GROUP;
+import static be.imgn.ecs.benchmarks.Harness.intern;
 
+import be.imgn.ecs.benchmarks.BaselineContribution;
 import be.imgn.ecs.benchmarks.components.Position;
 import be.imgn.ecs.benchmarks.components.PositionFields;
 import be.imgn.ecs.benchmarks.components.Velocity;
 import be.imgn.ecs.benchmarks.components.VelocityFields;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.SystemContribution;
 import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.inject.Inject;
@@ -20,12 +23,30 @@ import java.util.function.IntFunction;
 /// generated systems: [Baselines#ACTIVATION] loops of each kind for `ActivationBenchmark`, and one of each for
 /// `SystemTickBenchmark`.
 @IntoSet(SystemContribution.class)
-final class ActivationBaselines extends SystemContribution {
+final class ActivationBaselines extends BaselineContribution {
     private final Baselines baselines;
 
     @Inject
     ActivationBaselines(Baselines baselines) {
         this.baselines = baselines;
+    }
+
+    @Override
+    public List<MemberInfo> members() {
+        var members = new ArrayList<MemberInfo>();
+        for (var i = 0; i < Baselines.ACTIVATION; i++) {
+            members.add(info("accessor", i, Position.class, Velocity.class));
+        }
+        for (var i = 0; i < Baselines.ACTIVATION; i++) {
+            members.add(info("field", i, PositionFields.class, VelocityFields.class));
+        }
+        for (var i = 0; i < Baselines.ACTIVATION; i++) {
+            members.add(info("idiomatic", i, Position.class, Velocity.class));
+        }
+        members.add(info("accessor", Baselines.ACTIVATION, Position.class, Velocity.class));
+        members.add(info("field", Baselines.ACTIVATION, PositionFields.class, VelocityFields.class));
+        members.add(info("idiomatic", Baselines.ACTIVATION, Position.class, Velocity.class));
+        return members;
     }
 
     @Override
@@ -64,13 +85,13 @@ final class ActivationBaselines extends SystemContribution {
     }
 
     private static SystemInfo info(String kind, int index, Class<?> position, Class<?> velocity) {
-        return new SystemInfo(
+        return intern(new SystemInfo(
                 ActivationBaselines.class.getName(),
                 kind + index,
                 index,
                 BASELINE_GROUP,
                 false,
                 position.getName(),
-                velocity.getName());
+                velocity.getName()));
     }
 }

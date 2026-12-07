@@ -20,6 +20,8 @@ import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.EventBatch;
 import be.imgn.ecs.spi.GeneratedObserver;
 import be.imgn.ecs.spi.GeneratedSystem;
+import be.imgn.ecs.spi.LayoutUse;
+import be.imgn.ecs.spi.MemberInfo;
 import be.imgn.ecs.spi.ObserverEvent;
 import be.imgn.ecs.spi.ObserverInfo;
 import be.imgn.ecs.spi.Stamps;
@@ -71,10 +73,13 @@ class ObserversTest {
     }
 
     /// Builds an engine of observers, and of a driver system whose run gets its Commands and stores.
-    private EngineImpl engine(Function<EngineContext, GeneratedObserver[]> observers) {
+    private EngineImpl engine(List<ObserverInfo> observed, Function<EngineContext, GeneratedObserver[]> observers) {
+        var info = new SystemInfo(HOST, "drive", nextIndex++, SIMULATION);
+        var members = new ArrayList<MemberInfo>(observed);
+        members.add(info);
         var contribution = new Hosted(
+                members,
                 context -> {
-                    var info = new SystemInfo(HOST, "drive", nextIndex++, SIMULATION);
                     var commands = context.commands(info);
                     var created = new Driver(info, commands, context, healthId, positionId);
                     driver = created;
@@ -86,7 +91,7 @@ class ObserversTest {
     }
 
     private EngineImpl engine(ObserverInfo... infos) {
-        return engine(context -> {
+        return engine(List.of(infos), context -> {
             var created = new GeneratedObserver[infos.length];
             for (var i = 0; i < infos.length; i++) {
                 created[i] = recorder(infos[i]);
@@ -442,8 +447,8 @@ class ObserversTest {
     @Test
     void observerBuffersApplyInPassesBeforeTheCallReturns() {
         var commands = new ArrayList<Commands>();
-        engine(context -> {
-            var info = info("spawn", ObserverEvent.CREATE, null);
+        var info = info("spawn", ObserverEvent.CREATE, null);
+        engine(List.of(info), context -> {
             commands.add(context.commands(info));
             var recorder = recorder(info);
             recorder.action((observer, batch, i, start) -> {
@@ -463,8 +468,8 @@ class ObserversTest {
     @Test
     void moreThanAThousandPassesThrowNamingTheObserversAndLeaveTheWorldUsable() {
         var commands = new ArrayList<Commands>();
-        engine(context -> {
-            var info = info("forever", ObserverEvent.CREATE, null);
+        var info = info("forever", ObserverEvent.CREATE, null);
+        engine(List.of(info), context -> {
             commands.add(context.commands(info));
             var recorder = recorder(info);
             recorder.action((observer, batch, i, start) -> commands.getFirst().create());
@@ -487,8 +492,8 @@ class ObserversTest {
     void aHandleAnObserverCreatedStillResolvesInALaterPassOfTheFlush() {
         var commands = new ArrayList<Commands>();
         var handles = new ArrayList<Long>();
-        engine(context -> {
-            var info = info("chain", ObserverEvent.CREATE, null);
+        var info = info("chain", ObserverEvent.CREATE, null);
+        engine(List.of(info), context -> {
             commands.add(context.commands(info));
             var recorder = recorder(info);
             recorder.action((observer, batch, i, start) -> {
@@ -534,8 +539,8 @@ class ObserversTest {
     @Test
     void anObserverBufferRecordsOnlyDuringItsDispatch() {
         var commands = new ArrayList<Commands>();
-        engine(context -> {
-            var info = info("added", ObserverEvent.ADD, HEALTH);
+        var info = info("added", ObserverEvent.ADD, HEALTH);
+        engine(List.of(info), context -> {
             commands.add(context.commands(info));
             return new GeneratedObserver[] {recorder(info)};
         });
@@ -630,8 +635,8 @@ class ObserversTest {
     @Test
     void anObserverThrowingBetweenTicksRethrowsAndLeavesTheWorldUsable() {
         var commands = new ArrayList<Commands>();
-        engine(context -> {
-            var info = info("added", ObserverEvent.ADD, HEALTH);
+        var info = info("added", ObserverEvent.ADD, HEALTH);
+        engine(List.of(info), context -> {
             commands.add(context.commands(info));
             return new GeneratedObserver[] {recorder(info)};
         });
@@ -1035,14 +1040,32 @@ class ObserversTest {
 
     /// A contribution creating whatever systems and observers a test gives it.
     static class Hosted extends SystemContribution {
+        private final List<MemberInfo> members;
         private final Function<EngineContext, GeneratedSystem[]> systems;
         private final Function<EngineContext, GeneratedObserver[]> observers;
 
         Hosted(
+                List<? extends MemberInfo> members,
                 Function<EngineContext, GeneratedSystem[]> systems,
                 Function<EngineContext, GeneratedObserver[]> observers) {
+            this.members = List.copyOf(members);
             this.systems = systems;
             this.observers = observers;
+        }
+
+        @Override
+        public Class<?> hostType() {
+            return Hosted.class;
+        }
+
+        @Override
+        public List<MemberInfo> members() {
+            return members;
+        }
+
+        @Override
+        public List<LayoutUse> layouts() {
+            return List.of();
         }
 
         @Override

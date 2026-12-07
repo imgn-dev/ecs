@@ -121,6 +121,19 @@ import be.imgn.ecs.tests.relations.components.$Owner$$Component;
 import be.imgn.ecs.tests.relations.components.$Targets$$Component;
 import be.imgn.ecs.tests.relations.components.$Tether$$Component;
 import be.imgn.ecs.tests.relations.components.$Within$$Component;
+import be.imgn.ecs.tests.templates.$Foundry$$Systems;
+import be.imgn.ecs.tests.templates.$Lookout$$Systems;
+import be.imgn.ecs.tests.templates.$Muster$$Systems;
+import be.imgn.ecs.tests.templates.$Sightings$$Systems;
+import be.imgn.ecs.tests.templates.$Waves$$Systems;
+import be.imgn.ecs.tests.templates.$Yard$$Systems;
+import be.imgn.ecs.tests.templates.components.$Bow$$Component;
+import be.imgn.ecs.tests.templates.components.$Hull$$Component;
+import be.imgn.ecs.tests.templates.components.$Leash$$Component;
+import be.imgn.ecs.tests.templates.components.$Pin$$Component;
+import be.imgn.ecs.tests.templates.components.$Shell$$Component;
+import be.imgn.ecs.tests.templates.components.$Station$$Component;
+import be.imgn.ecs.tests.templates.components.$Turret$$Component;
 import be.imgn.ecs.tests.values.$ActiveCamera$$Value;
 import be.imgn.ecs.tests.values.$Big$$Value;
 import be.imgn.ecs.tests.values.$Cameras$$Systems;
@@ -206,7 +219,14 @@ class InjectTest {
             $Owner$$Component.class,
             $Targets$$Component.class,
             $Tether$$Component.class,
-            $Within$$Component.class);
+            $Within$$Component.class,
+            $Bow$$Component.class,
+            $Hull$$Component.class,
+            $Leash$$Component.class,
+            $Pin$$Component.class,
+            $Shell$$Component.class,
+            $Station$$Component.class,
+            $Turret$$Component.class);
 
     private static final List<Class<?>> CONTRIBUTIONS = List.of(
             $Caretaker$$Systems.class,
@@ -297,7 +317,14 @@ class InjectTest {
             $Kinsfolk$$Systems.class,
             $Rewriter$$Systems.class,
             $Squads$$Systems.class,
-            $Transforms$$Systems.class);
+            $Transforms$$Systems.class,
+            be.imgn.ecs.tests.templates.$Armory$$Systems.class,
+            $Foundry$$Systems.class,
+            $Muster$$Systems.class,
+            $Sightings$$Systems.class,
+            $Lookout$$Systems.class,
+            $Waves$$Systems.class,
+            $Yard$$Systems.class);
 
     private static final List<Class<?>> VALUES = List.of(
             $ActiveCamera$$Value.class,

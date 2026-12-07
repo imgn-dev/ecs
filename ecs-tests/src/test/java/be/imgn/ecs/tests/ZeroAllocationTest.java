@@ -56,6 +56,9 @@ import be.imgn.ecs.tests.relations.Kindred;
 import be.imgn.ecs.tests.relations.Layout;
 import be.imgn.ecs.tests.relations.components.Global;
 import be.imgn.ecs.tests.relations.components.Local;
+import be.imgn.ecs.tests.templates.Forge;
+import be.imgn.ecs.tests.templates.Foundry;
+import be.imgn.ecs.tests.templates.components.Shell;
 import be.imgn.ecs.tests.values.Camera;
 import be.imgn.ecs.tests.values.Cameras;
 import be.imgn.ecs.tests.values.Dials;
@@ -519,6 +522,38 @@ class ZeroAllocationTest {
         world.add(entity, local);
         world.add(entity, new Global());
         return entity;
+    }
+
+    /// Templates: every tick a system destroys the shells it spawned the tick before and records a batch of
+    /// spawns through `commands.spawn`, each linked under an anchor by the template's relationship and
+    /// overwritten per spawn, seen by a change-filtered system and by observers of every event; between ticks a
+    /// shell is spawned through `world.spawn`, overwritten in place and destroyed.
+    @Test
+    void templatesAllocateNothing() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var world = engine.world();
+            var foundry = injector.getInstance(Foundry.class);
+            foundry.prepare(world);
+            var shells = world.store(Shell.class);
+            var forge = engine.systems(Forge.class);
+
+            var allocated = allocatedBytes(() -> {
+                foundry.cast(world, shells);
+                forge.tick(DELTA);
+            });
+
+            assertThat(allocated).isZero();
+            // Not vacuous: every spawn and every destruction was observed, the change-filtered system saw each batch
+            // with its per-spawn values, and the last batch is alive under the anchor.
+            var runs = WARM_UP + MEASURED;
+            var batch = Foundry.BATCH;
+            var spawned = runs * (batch + 1);
+            var ended = runs + (runs - 1) * batch;
+            assertThat(foundry.counts()).containsExactly((runs - 1) * batch, spawned, spawned, ended, ended);
+            assertThat(foundry.calibers()).isEqualTo((runs - 1) * (long) (batch * (batch - 1) / 2));
+            assertThat(world.entityCount()).isEqualTo(batch + 1);
+        }
     }
 
     /// Entities over four tables, `move`'s and `forget`'s, and the churn between ticks: each run destroys 100

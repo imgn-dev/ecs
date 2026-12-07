@@ -1044,6 +1044,12 @@ public final class WorldImpl implements World {
         link(relation, entity, after);
     }
 
+    /// Tells whether an entity is linked as a source of a relationship.
+    boolean linked(int relation, long entity) {
+        var relations = this.relations;
+        return relations != null && relations.next(relation, EntityRecords.index(entity)) != 0;
+    }
+
     /// Unlinks an entity that held a relationship and no longer does.
     void unlink(int relation, long entity, long before) {
         var relations = this.relations;
@@ -1088,7 +1094,7 @@ public final class WorldImpl implements World {
         return next == Relations.END ? 0L : records.handle(next - 1);
     }
 
-    /// Returns the reverse index, or `null` before the first link; for tests.
+    /// Returns the reverse index, or `null` before the first link.
     @Nullable
     Relations relations() {
         return relations;

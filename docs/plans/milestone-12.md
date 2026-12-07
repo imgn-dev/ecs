@@ -210,7 +210,8 @@ unchanged.
   indices); the table count (a first pass over the world's registered tables counting the non-empty ones, template
   and side tables never being registered); per non-empty table its serialized components' catalogue indices in
   ascending order, its row count, its handle column and, per serialized data component, `writeColumns(out, table,
-  table.column(id), 0, size)`. Nothing is allocated per call once the catalogue exists.
+  table.column(id), 0, size)`; then the link order (the milestone's format item 5), each list walked from its head
+  through `next`, then written back through `previous`. Nothing is allocated per call once the catalogue exists.
 - **`SnapshotReader`** (one per world; its arrays grown by doubling and kept):
   - Header (magic, format number) and catalogue, then **matching**, all before any change: each catalogue component
     by binary name (`ComponentRegistry`'s name map) to skip (unknown, or now `serialized = false`), same layout, or an

@@ -15,7 +15,10 @@ import org.jspecify.annotations.Nullable;
 /// its binary name, constant count and constant names in ordinal order); for a snapshot, the entity records
 /// (high-water mark, the generation of every index below it, the free stack bottom first, the retired indices); the
 /// table count, then per table its component count and catalogue positions (ascending), and for a snapshot its row
-/// count and handle column; then each data component's columns. Strings are an `int` UTF-16 code-unit count (`-1`
+/// count and handle column; then each data component's columns; for a snapshot, last, the link order: the count of
+/// linked sources, then per source its relationship's catalogue position and its handle, each target's list from its
+/// tail to its head, so linking them in that order at the heads of their lists gives every walk its order again.
+/// Strings are an `int` UTF-16 code-unit count (`-1`
 /// for `null`) and the code units.
 final class SnapshotWriter {
 
@@ -24,7 +27,7 @@ final class SnapshotWriter {
     /// The magic of a template: `ECST`.
     static final int TEMPLATE_MAGIC = 0x45435354;
     /// The format number.
-    static final int FORMAT = 1;
+    static final int FORMAT = 2;
     /// The column kinds in the order of the bytes the format stores for them.
     static final List<FieldKind> CODES = List.of(
             FieldKind.BOOLEAN,
@@ -67,6 +70,7 @@ final class SnapshotWriter {
                 writeTable(out, table);
             }
         }
+        writeLinks(out);
     }
 
     /// Writes a template: its catalogue, then one table section without row count or handles.
@@ -163,6 +167,79 @@ final class SnapshotWriter {
             out.writeLong(entities[row]);
         }
         writeColumns(out, table, 0, size);
+    }
+
+    // The link order: every source linked under a serialized relationship, each list written once, from the source at
+    // its head, tail first.
+    private void writeLinks(DataOutput out) throws IOException {
+        var relations = world.relations();
+        var count = 0;
+        if (relations != null) {
+            for (var position = 0; position < catalogue.size(); position++) {
+                count += linkedSources(relations, catalogue.id(position));
+            }
+        }
+        out.writeInt(count);
+        if (relations == null || count == 0) {
+            return;
+        }
+        var records = world.records();
+        var tables = world.tables();
+        for (var position = 0; position < catalogue.size(); position++) {
+            var id = catalogue.id(position);
+            if (world.relationTarget(id) < 0 || !relations.linked(id)) {
+                continue;
+            }
+            for (var t = 0; t < tables.count(); t++) {
+                var table = tables.get(t);
+                if (!table.contains(id)) {
+                    continue;
+                }
+                var entities = table.entities();
+                for (var row = 0; row < table.size(); row++) {
+                    var head = EntityRecords.index(entities[row]) + 1;
+                    if (relations.first(id, world.target(table, row, id)) != head) {
+                        continue;
+                    }
+                    writeList(out, relations, records, position, head);
+                }
+            }
+        }
+    }
+
+    // Writes one list of sources, given its head as index + 1, from its tail to its head.
+    private void writeList(DataOutput out, Relations relations, EntityRecords records, int position, int head)
+            throws IOException {
+        var id = catalogue.id(position);
+        var tail = head;
+        for (var next = relations.next(id, tail - 1); next != Relations.END; next = relations.next(id, tail - 1)) {
+            tail = next;
+        }
+        for (var source = tail; source != 0; source = relations.previous(id, source - 1)) {
+            out.writeInt(position);
+            out.writeLong(records.handle(source - 1));
+        }
+    }
+
+    // The number of sources linked under a relationship; 0 for another component.
+    private int linkedSources(Relations relations, int id) {
+        if (world.relationTarget(id) < 0 || !relations.linked(id)) {
+            return 0;
+        }
+        var count = 0;
+        var tables = world.tables();
+        for (var t = 0; t < tables.count(); t++) {
+            var table = tables.get(t);
+            if (table.contains(id)) {
+                var entities = table.entities();
+                for (var row = 0; row < table.size(); row++) {
+                    if (relations.next(id, EntityRecords.index(entities[row])) != 0) {
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
     }
 
     // Each data component's serialized columns, in catalogue order.

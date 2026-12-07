@@ -125,7 +125,7 @@ generated method fills defaults.
 
 Big-endian, as `DataOutput` writes it:
 
-1. Header: the `int` magic `0x45435357` (`ECSW`, `ECST` for a template) and an `int` format number, 1.
+1. Header: the `int` magic `0x45435357` (`ECSW`, `ECST` for a template) and an `int` format number, 2.
 2. Catalogue: component count; per component its binary name and serialized column count; per column its name (the
    field's, or the accessor pair's) and kind (`boolean` … `double`, `String`, enum, entity reference) and, for an enum,
    its binary name and constant names in ordinal order. A tag is a component with no column. `serialized = false`
@@ -137,6 +137,10 @@ Big-endian, as `DataOutput` writes it:
    no component) is written; template tables are not, being outside the world's table list (Milestone 10): snapshots
    enumerate templates separately (`writeTemplate`). A table's components are its serialized ones, so two world
    tables differing only by `serialized = false` components are written as two tables with the same component list.
+5. Link order (snapshots only): the count of linked sources, then per source its relationship's catalogue index and
+   handle, each target's list from its tail to its head; linking them in that order at the heads of their lists gives
+   every `firstSource`/`nextSource` walk its saved order. A source the loading world cannot link (a skipped component,
+   one no longer a relationship) is left out; one whose entry is missing is still linked, after the others.
 
 Strings, including names, are written as an `int` UTF-16 code-unit count (`-1` for `null`) followed by the code units
 (`writeChars`): every Java string round-trips, unpaired surrogates included, writing allocates nothing, and no 64 KiB

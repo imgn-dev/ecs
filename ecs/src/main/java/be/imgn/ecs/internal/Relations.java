@@ -106,6 +106,12 @@ final class Relations {
         return n == null || source >= n.length ? 0 : n[source];
     }
 
+    /// Returns a linked source's previous source as index + 1, or `0` at the head of its list or if it is not linked.
+    int previous(int relation, int source) {
+        var p = previous[relation];
+        return p == null || source >= p.length ? 0 : p[source];
+    }
+
     /// Empties a target's list and returns its first source as index + 1, or `0` if it had none; the sources stay
     /// linked to one another until [#detach(int, int)] takes them one by one.
     int takeList(int relation, long target) {

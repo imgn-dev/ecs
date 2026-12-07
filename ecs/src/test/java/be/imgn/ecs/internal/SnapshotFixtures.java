@@ -424,6 +424,11 @@ final class SnapshotFixtures {
             return this;
         }
 
+        Bytes rawByte(int value) throws IOException {
+            out.writeByte(value);
+            return this;
+        }
+
         Bytes value(FieldKind kind, @Nullable Object value) throws IOException {
             write(out, kind, value);
             return this;

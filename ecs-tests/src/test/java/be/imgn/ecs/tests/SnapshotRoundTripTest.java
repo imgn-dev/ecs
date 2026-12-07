@@ -202,9 +202,18 @@ class SnapshotRoundTripTest {
         var a = labelled(source, 11);
         var b = labelled(source, 12);
         var c = labelled(source, 13);
+        var d = labelled(source, 14);
+        var e = labelled(source, 15);
         source.add(a, childOf(root));
         source.add(b, childOf(root));
         source.add(c, childOf(a));
+        // d sits in another table; destroying b swap-moves a row; e moves from a to root, so to its head.
+        source.add(d, childOf(root));
+        source.add(d, anchor(root));
+        source.add(e, childOf(a));
+        source.destroy(b);
+        source.add(e, childOf(root));
+        assertThat(labelsOf(source, sources(source, ChildOf.class, root))).containsExactly(15, 14, 11);
         var gone = labelled(source, 20);
         var anchored = labelled(source, 21);
         source.add(anchored, anchor(gone));
@@ -226,7 +235,7 @@ class SnapshotRoundTripTest {
         // The walks of the loaded hierarchy are those of the saved one, entity for entity.
         assertThat(labelsOf(busy, sources(busy, ChildOf.class, entityOf(labels, 10))))
                 .isEqualTo(labelsOf(source, sources(source, ChildOf.class, root)))
-                .containsExactlyInAnyOrder(11, 12);
+                .containsExactly(15, 14, 11);
         assertThat(labelsOf(busy, sources(busy, ChildOf.class, entityOf(labels, 11))))
                 .containsExactly(13);
         long loadedAnchored = entityOf(labels, 21);

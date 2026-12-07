@@ -23,10 +23,12 @@ import be.imgn.ecs.internal.SnapshotFixtures.Tie;
 import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.FieldKind;
 import be.imgn.ecs.spi.SerializedField;
+import be.imgn.ecs.spi.SnapshotInput;
 import be.imgn.ecs.spi.Table;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
+import java.io.DataOutput;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -61,7 +63,8 @@ class SnapshotsTest {
         return world.componentId(component.getName());
     }
 
-    /// Entities in several tables, one in the root table, a recycled index and a retired one.
+    /// Entities in several tables, one in the root table, a recycled index, a retired one, and two sources of a
+    /// relationship in two tables.
     private static List<Long> populate(WorldImpl world) {
         var a = world.create();
         world.add(a, SnapshotFixtures.sample(5, "a", Facing.EAST, 0L));
@@ -76,6 +79,8 @@ class SnapshotsTest {
         var e = world.create();
         world.add(e, SnapshotFixtures.other(3, 4));
         world.add(e, Mark.class);
+        world.add(b, SnapshotFixtures.tie(a, 3));
+        world.add(e, SnapshotFixtures.tie(a, 4));
         var retired = world.create();
         world.records().setGeneration(EntityRecords.index(retired), EntityRecords.MAX_GENERATION);
         world.destroy(world.records().handle(EntityRecords.index(retired)));
@@ -116,9 +121,11 @@ class SnapshotsTest {
     @Test
     void transientColumnsTakeTheirDefaultsInRowsThatHeldOtherValues() throws IOException {
         var source = world();
-        var entity = source.create();
-        source.add(entity, SnapshotFixtures.sample(1, "x", Facing.SOUTH, 0L));
-        assertThat(cell(source, entity, Sample.class, "scratch")).isEqualTo(42);
+        for (var points = 1; points <= 3; points++) {
+            var entity = source.create();
+            source.add(entity, SnapshotFixtures.sample(points, "x" + points, Facing.SOUTH, 0L));
+            assertThat(cell(source, entity, Sample.class, "scratch")).isEqualTo(42);
+        }
         var bytes = snapshot(source);
         var target = world();
         for (var i = 0; i < 4; i++) {
@@ -130,9 +137,13 @@ class SnapshotsTest {
 
         load(target, bytes);
 
-        var loaded = only(target, Sample.class);
-        assertThat(cell(target, loaded, Sample.class, "scratch")).isEqualTo(7);
-        assertThat(cell(target, loaded, Sample.class, "title")).isEqualTo("x");
+        // Three rows, so the default is copied into the first and spread over the others.
+        assertThat(entities(target, Sample.class)).hasSize(3);
+        for (var points = 1; points <= 3; points++) {
+            var loaded = byPoints(target, points);
+            assertThat(cell(target, loaded, Sample.class, "scratch")).isEqualTo(7);
+            assertThat(cell(target, loaded, Sample.class, "title")).isEqualTo("x" + points);
+        }
     }
 
     @Test
@@ -194,6 +205,7 @@ class SnapshotsTest {
                 .longs(1L << 32)
                 .string("dropped")
                 .ints(7, 8)
+                .ints(0)
                 .done();
         var other = world();
         load(other, withUnknown);
@@ -220,6 +232,7 @@ class SnapshotsTest {
                 .ints(1, 2, 0, 1, 1)
                 .longs(1L << 32)
                 .ints(99, 7, 8)
+                .ints(0)
                 .done();
         var target = world(SnapshotFixtures.hiddenDescriptor());
 
@@ -245,7 +258,7 @@ class SnapshotsTest {
         for (var c = 0; c < columns.length; c += 3) {
             bytes.value((FieldKind) columns[c + 1], columns[c + 2]);
         }
-        return bytes.done();
+        return bytes.ints(0).done();
     }
 
     private static WorldImpl otherWorld(Col... columns) {
@@ -296,16 +309,46 @@ class SnapshotsTest {
         assertThat(cell(target, 1L << 32, Other.class, "a")).isEqualTo(expected);
     }
 
+    // Every narrowing primitive conversion of JLS §5.1.3, 22 pairs, generated from the kinds in widening order.
+    static Stream<Arguments> narrowings() {
+        var kinds = List.of(
+                FieldKind.BYTE,
+                FieldKind.SHORT,
+                FieldKind.CHAR,
+                FieldKind.INT,
+                FieldKind.LONG,
+                FieldKind.FLOAT,
+                FieldKind.DOUBLE);
+        var values = List.<Object>of((byte) 1, (short) 1, 'a', 1, 1L, 1f, 1.0);
+        var pairs = new ArrayList<Arguments>();
+        for (var from = 0; from < kinds.size(); from++) {
+            for (var to = 0; to < kinds.size(); to++) {
+                // Every conversion to an earlier kind, and short to char; byte to char is widening and narrowing
+                // (JLS §5.1.4), tested with the rejections.
+                var shortToChar = kinds.get(from) == FieldKind.SHORT && kinds.get(to) == FieldKind.CHAR;
+                if (to < from || shortToChar) {
+                    pairs.add(Arguments.of(kinds.get(from), values.get(from), kinds.get(to)));
+                }
+            }
+        }
+        return pairs.stream();
+    }
+
+    @Test
+    void thereAreTwentyTwoNarrowings() {
+        assertThat(narrowings()).hasSize(22);
+    }
+
+    @ParameterizedTest
+    @MethodSource("narrowings")
+    void everyNarrowingPrimitiveConversionFailsBeforeAnyChange(FieldKind from, Object value, FieldKind to)
+            throws IOException {
+        otherKindChangesFailBeforeAnyChange(from, value, to);
+    }
+
     static Stream<Arguments> rejections() {
         return Stream.of(
-                Arguments.of(FieldKind.SHORT, (short) 1, FieldKind.BYTE),
-                Arguments.of(FieldKind.INT, 1, FieldKind.SHORT),
-                Arguments.of(FieldKind.INT, 1, FieldKind.CHAR),
-                Arguments.of(FieldKind.LONG, 1L, FieldKind.INT),
-                Arguments.of(FieldKind.DOUBLE, 1.0, FieldKind.FLOAT),
-                Arguments.of(FieldKind.FLOAT, 1f, FieldKind.LONG),
                 Arguments.of(FieldKind.BYTE, (byte) 1, FieldKind.CHAR),
-                Arguments.of(FieldKind.CHAR, 'a', FieldKind.SHORT),
                 Arguments.of(FieldKind.BOOLEAN, true, FieldKind.INT),
                 Arguments.of(FieldKind.INT, 1, FieldKind.BOOLEAN),
                 Arguments.of(FieldKind.STRING, "NORTH", FieldKind.ENUM),
@@ -355,7 +398,12 @@ class SnapshotsTest {
         for (var constant : constants) {
             bytes.string(constant);
         }
-        return bytes.records(1).ints(1, 1, 0, 1).longs(1L << 32).ints(index).done();
+        return bytes.records(1)
+                .ints(1, 1, 0, 1)
+                .longs(1L << 32)
+                .ints(index)
+                .ints(0)
+                .done();
     }
 
     @Test
@@ -401,14 +449,14 @@ class SnapshotsTest {
                 .hasMessageContaining("Not a snapshot");
         assertThatThrownBy(() -> load(
                         target,
-                        new Bytes().ints(SnapshotWriter.SNAPSHOT_MAGIC, 2).done()))
+                        new Bytes().ints(SnapshotWriter.SNAPSHOT_MAGIC, 1).done()))
                 .isInstanceOf(SnapshotFormatException.class)
-                .hasMessageContaining("format 2");
+                .hasMessageContaining("format 1");
         assertThatThrownBy(() -> load(target, new Bytes().header().ints(-1).done()))
                 .isInstanceOf(SnapshotFormatException.class);
         assertThatThrownBy(() -> load(
                         target,
-                        new Bytes().header().ints(0).ints(2, 1, 1, 0, 0, 0).done()))
+                        new Bytes().header().ints(0).ints(2, 1, 1, 0, 0, 0, 0).done()))
                 .isInstanceOf(SnapshotFormatException.class)
                 .hasMessageContaining("neither alive, free nor retired");
     }
@@ -430,7 +478,7 @@ class SnapshotsTest {
         }
         assertThat(target.reader().input().scratchCapacity()).isGreaterThanOrEqualTo(70_000);
         var bad = otherSnapshot("s", FieldKind.STRING, "x");
-        bad[bad.length - 6] = (byte) 0xFF;
+        bad[bad.length - 10] = (byte) 0xFF;
         assertThatThrownBy(() -> load(world(), bad))
                 .isInstanceOf(SnapshotFormatException.class)
                 .hasMessageContaining("string length");
@@ -468,7 +516,7 @@ class SnapshotsTest {
             bytes.longs(1L << 32 | index);
         }
         bytes.ints(indices);
-        return bytes.longs(to).done();
+        return bytes.longs(to).ints(0).done();
     }
 
     private static WorldImpl referenceWorld() {
@@ -500,6 +548,7 @@ class SnapshotsTest {
         var bytes = snapshot(source);
         for (var empty : List.of(true, false)) {
             var target = world();
+            target.track(id(target, Other.class));
             if (!empty) {
                 populate(target);
                 target.add(target.create(), SnapshotFixtures.sample(77, "resident", Facing.WEST, 0L));
@@ -515,16 +564,30 @@ class SnapshotsTest {
         }
     }
 
-    // Everything a failed load must leave as it was: the snapshot bytes (records, free stack, retired indices,
-    // tables), the counts, the counter and the next handles.
+    // Everything a failed load must leave as it was: the snapshot bytes (records, free stack, retired indices, tables,
+    // link order), the counts, the counter, every walk and the latest stamps of every table holding rows.
     private static List<Object> state(WorldImpl world) {
         var records = world.records();
+        var tie = id(world, Tie.class);
+        var walksAndStamps = new ArrayList<Object>();
+        for (var t = 0; t < world.tables().count(); t++) {
+            var table = world.tables().get(t);
+            for (var row = 0; row < table.size(); row++) {
+                walksAndStamps.add(sources(world, tie, table.entities()[row]));
+            }
+            for (var id = 0; id < world.componentCount() && table.size() != 0; id++) {
+                if (table.tracks(id)) {
+                    walksAndStamps.add(table.latestStamp(id));
+                }
+            }
+        }
         return List.of(
                 Arrays.toString(snapshot(world)),
                 records.alive(),
                 records.issued(),
                 records.freeCount(),
-                world.counter());
+                world.counter(),
+                walksAndStamps);
     }
 
     @Test
@@ -566,6 +629,228 @@ class SnapshotsTest {
         load(nonEmpty, bytes);
         var loadedTarget = (Long) requireNonNull(cell(nonEmpty, byWeight(nonEmpty, 1), Tie.class, "target"));
         assertThat(sources(nonEmpty, tie, loadedTarget)).hasSize(2);
+    }
+
+    @Test
+    void walksKeepTheirOrderAfterChurnAndAcrossTables() throws IOException {
+        var source = world();
+        var tie = id(source, Tie.class);
+        var target = source.create();
+        var elsewhere = source.create();
+        var ties = new ArrayList<Long>();
+        for (var weight = 1; weight <= 6; weight++) {
+            var entity = source.create();
+            source.add(entity, SnapshotFixtures.tie(target, weight));
+            if (weight % 2 == 0) {
+                source.add(entity, SnapshotFixtures.other(weight, weight));
+            }
+            ties.add(entity);
+        }
+        // A destroy swap-moves the last row of its table into its row; a re-target moves a source to its new head.
+        source.destroy(ties.get(0));
+        source.add(ties.get(1), SnapshotFixtures.tie(elsewhere, 2));
+        source.add(ties.get(1), SnapshotFixtures.tie(target, 2));
+        source.add(ties.get(4), SnapshotFixtures.tie(elsewhere, 5));
+        source.add(ties.get(4), SnapshotFixtures.tie(target, 5));
+        var expected = weights(source, tie, target);
+        assertThat(expected).containsExactly(5, 2, 6, 4, 3);
+        var bytes = snapshot(source);
+
+        var empty = world();
+        load(empty, bytes);
+        assertThat(sources(empty, tie, target)).containsExactlyElementsOf(sources(source, tie, target));
+        assertThat(snapshot(empty)).isEqualTo(bytes);
+
+        var nonEmpty = world();
+        nonEmpty.create();
+        load(nonEmpty, bytes);
+        var loadedTarget = (Long) requireNonNull(cell(nonEmpty, byWeight(nonEmpty, 2), Tie.class, "target"));
+        assertThat(weights(nonEmpty, tie, loadedTarget)).containsExactlyElementsOf(expected);
+    }
+
+    private static List<@Nullable Object> weights(WorldImpl world, int tie, long target) {
+        var weights = new ArrayList<@Nullable Object>();
+        for (var source : sources(world, tie, target)) {
+            weights.add(cell(world, source, Tie.class, "weight"));
+        }
+        return weights;
+    }
+
+    @Test
+    void theLinkOrderNamesLoadedSourcesHoldingTheRelationship() throws IOException {
+        // Two entities in the root table; the link order names one of them as a source of Tie.
+        var bytes = new Bytes()
+                .header()
+                .ints(1)
+                .string(Tie.class.getName())
+                .ints(2)
+                .string("target")
+                .kind(FieldKind.ENTITY_REF)
+                .string("weight")
+                .kind(FieldKind.INT)
+                .records(2)
+                .ints(1, 0, 2)
+                .longs(1L << 32, 1L << 32 | 1)
+                .ints(1, 0)
+                .longs(1L << 32)
+                .done();
+        var target = world();
+
+        assertThatThrownBy(() -> load(target, bytes))
+                .isInstanceOf(SnapshotFormatException.class)
+                .hasMessageContaining("does not hold " + Tie.class.getName());
+        assertThat(target.entityCount()).isZero();
+    }
+
+    // A catalogue of Other, with its columns a and b.
+    private static Bytes otherCatalogue() throws IOException {
+        return new Bytes()
+                .header()
+                .ints(1)
+                .string(Other.class.getName())
+                .ints(2)
+                .string("a")
+                .kind(FieldKind.INT)
+                .string("b")
+                .kind(FieldKind.INT);
+    }
+
+    static Stream<Arguments> corruptions() throws IOException {
+        return Stream.of(
+                Arguments.of(
+                        otherCatalogue()
+                                .ints(2, 1, 1)
+                                .ints(2, 0, 0)
+                                .ints(0, 0, 0)
+                                .done(),
+                        "Entity index 0 is free twice"),
+                Arguments.of(
+                        otherCatalogue()
+                                .ints(1, 1)
+                                .ints(0)
+                                .ints(1, 0)
+                                .ints(0, 0)
+                                .done(),
+                        "cannot be retired"),
+                Arguments.of(
+                        otherCatalogue()
+                                .ints(1, 1, 0, 0)
+                                .ints(1, 0, 1)
+                                .longs(2L << 32)
+                                .ints(0)
+                                .done(),
+                        "does not match the snapshot's entity records"),
+                Arguments.of(
+                        otherCatalogue()
+                                .ints(2, 1, 1, 0, 0)
+                                .ints(2, 0, 1)
+                                .longs(1L << 32)
+                                .ints(1, 0, 1)
+                                .longs(1L << 32)
+                                .ints(1, 2, 0)
+                                .done(),
+                        "does not match the snapshot's entity records"),
+                Arguments.of(
+                        new Bytes()
+                                .header()
+                                .ints(2)
+                                .string(Other.class.getName())
+                                .ints(0)
+                                .string(Other.class.getName())
+                                .ints(0)
+                                .done(),
+                        "is listed twice"),
+                Arguments.of(
+                        new Bytes()
+                                .header()
+                                .ints(1)
+                                .string(Other.class.getName())
+                                .ints(2)
+                                .string("a")
+                                .kind(FieldKind.INT)
+                                .string("a")
+                                .kind(FieldKind.INT)
+                                .records(0)
+                                .ints(0, 0)
+                                .done(),
+                        "column a: listed twice"),
+                Arguments.of(
+                        otherCatalogue().records(1).ints(1, 1, 5).done(), "Invalid catalogue position 5 in a table"),
+                Arguments.of(
+                        new Bytes()
+                                .header()
+                                .ints(1)
+                                .string(Other.class.getName())
+                                .ints(1)
+                                .string("a")
+                                .rawByte(99)
+                                .done(),
+                        "unknown kind 99"),
+                Arguments.of(otherCatalogue().records(1).ints(1, 0, 2).done(), "Invalid row count 2"),
+                Arguments.of(
+                        otherCatalogue()
+                                .records(1)
+                                .ints(1, 0, 1)
+                                .longs(1L << 32)
+                                .ints(1, 7)
+                                .longs(1L << 32)
+                                .done(),
+                        "Invalid catalogue position 7 in the link order"),
+                Arguments.of(
+                        otherCatalogue()
+                                .records(1)
+                                .ints(1, 0, 1)
+                                .longs(1L << 32)
+                                .ints(1, 0)
+                                .longs(2L << 32)
+                                .done(),
+                        "in the link order is not loaded"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("corruptions")
+    void corruptInputFailsBeforeAnyChange(byte[] bytes, String message) {
+        var target = world();
+
+        assertThatThrownBy(() -> load(target, bytes))
+                .isInstanceOf(SnapshotFormatException.class)
+                .hasMessageContaining(message);
+        assertThat(target.entityCount()).isZero();
+        assertThat(target.records().issued()).isZero();
+    }
+
+    @Test
+    void anIndexLoadedTwiceIntoANonEmptyWorldFails() throws IOException {
+        var bytes = otherCatalogue()
+                .ints(2, 1, 1, 0, 0)
+                .ints(2, 0, 1)
+                .longs(1L << 32)
+                .ints(1, 0, 1)
+                .longs(1L << 32)
+                .ints(1, 2, 0)
+                .done();
+        var target = world();
+        var resident = target.create();
+
+        assertThatThrownBy(() -> load(target, bytes))
+                .isInstanceOf(SnapshotFormatException.class)
+                .hasMessageContaining("Entity index 0 is loaded twice");
+        assertThat(target.entityCount()).isEqualTo(1);
+        assertThat(target.isAlive(resident)).isTrue();
+    }
+
+    @Test
+    void aHugeHighWaterMarkInATinyStreamAllocatesLittle() throws Exception {
+        var bytes = new Bytes().header().ints(0).ints(Integer.MAX_VALUE).done();
+        var target = world();
+        var clocks = new ThreadClocks();
+        var before = clocks.allocated(Thread.currentThread());
+
+        assertThatThrownBy(() -> load(target, bytes)).isInstanceOf(EOFException.class);
+
+        var allocated = clocks.allocated(Thread.currentThread()) - before;
+        assertThat(allocated).isLessThan(32L << 20);
+        assertThat(target.entityCount()).isZero();
     }
 
     @Test
@@ -724,6 +1009,10 @@ class SnapshotsTest {
         for (var i = 0; i < 1_000; i++) {
             world.add(world.create(), SnapshotFixtures.sample(i, "title", Facing.SOUTH, 0L));
         }
+        var root = world.create();
+        for (var i = 0; i < 100; i++) {
+            world.add(world.create(), SnapshotFixtures.tie(root, i));
+        }
         var out = new DataOutputStream(OutputStream.nullOutputStream());
         var allocations = new ChangeDetectionTest.Allocations();
         for (var i = 0; i < 20; i++) {
@@ -754,6 +1043,72 @@ class SnapshotsTest {
     }
 
     @Test
+    void aDescriptorConfusingStringAndEnumColumnsFailsTheWorld() {
+        var stringAsEnum =
+                new CellsDescriptor(
+                        Other.class, Other::new, List.of(Col.of("s", FieldKind.STRING, null)), true, -1, null) {
+                    @Override
+                    public List<SerializedField> serializedFields() {
+                        return List.of(new SerializedField("s", FieldKind.ENUM, 0, Facing.class.getName()));
+                    }
+                };
+        var enumAsString =
+                new CellsDescriptor(
+                        Other.class, Other::new, List.of(Col.of("e", FieldKind.ENUM, null)), true, -1, null) {
+                    @Override
+                    public List<SerializedField> serializedFields() {
+                        return List.of(new SerializedField("e", FieldKind.STRING, 0, null));
+                    }
+                };
+
+        assertThatThrownBy(() -> world(stringAsEnum))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("column s as ENUM, but its column holds java.lang.String");
+        assertThatThrownBy(() -> world(enumAsString))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("column e as STRING, but its column holds " + Facing.class.getName());
+    }
+
+    @Test
+    void aDescriptorListingAColumnNameTwiceFailsTheWorld() {
+        var twice = new CellsDescriptor(Other.class, Other::new, SnapshotFixtures.OTHER, true, -1, null) {
+            @Override
+            public List<SerializedField> serializedFields() {
+                return List.of(
+                        new SerializedField("a", FieldKind.INT, 0, null),
+                        new SerializedField("a", FieldKind.INT, 1, null));
+            }
+        };
+
+        assertThatThrownBy(() -> world(twice))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("serialized column a twice");
+    }
+
+    @Test
+    void fieldAndAccessorDescriptorsOverTheSameColumnsWriteTheSameBytes() throws IOException {
+        var field = world();
+        var accessor = world(new AccessorDescriptor());
+        for (var w : List.of(field, accessor)) {
+            var facings = List.of(Facing.NORTH, Facing.EAST, Facing.SOUTH);
+            for (var i = 0; i < 3; i++) {
+                var entity = w.create();
+                w.add(entity, SnapshotFixtures.sample(i, "t" + i, facings.get(i), 0L));
+                w.add(entity, SnapshotFixtures.other(i, -i));
+            }
+        }
+
+        var bytes = snapshot(field);
+        assertThat(snapshot(accessor)).isEqualTo(bytes);
+        var fromField = world(new AccessorDescriptor());
+        load(fromField, bytes);
+        assertThat(snapshot(fromField)).isEqualTo(bytes);
+        var fromAccessor = world();
+        load(fromAccessor, snapshot(accessor));
+        assertThat(snapshot(fromAccessor)).isEqualTo(bytes);
+    }
+
+    @Test
     void tablesTruncateAndGrow() {
         var descriptors = new ComponentDescriptor[] {SnapshotFixtures.sampleDescriptor()};
         var table = new Table(0, descriptors, new int[] {0}, 1);
@@ -771,12 +1126,6 @@ class SnapshotsTest {
         assertThat(table.references(table.column(0) + 9)[1]).isNull();
         assertThat(table.references(table.column(0) + 9)[0]).isEqualTo("t0");
         assertThatThrownBy(() -> table.truncate(2)).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    private static long only(WorldImpl world, Class<?> component) {
-        var found = entities(world, component);
-        assertThat(found).hasSize(1);
-        return found.get(0);
     }
 
     private static List<Long> entities(WorldImpl world, Class<?> component) {
@@ -826,5 +1175,36 @@ class SnapshotsTest {
             sources.add(source);
         }
         return sources;
+    }
+
+    /// Other's descriptor in the accessor shape: its codec goes through a value object, member by member, as a
+    /// generated accessor codec goes through its `$C$$Impl`, rather than straight between columns and the stream.
+    private static final class AccessorDescriptor extends CellsDescriptor {
+        AccessorDescriptor() {
+            super(Other.class, Other::new, SnapshotFixtures.OTHER, true, -1, null);
+        }
+
+        @Override
+        public void writeColumns(DataOutput out, Table table, int first, int from, int to) throws IOException {
+            var view = (Other) newValue();
+            for (var f = 0; f < SnapshotFixtures.OTHER.size(); f++) {
+                for (var row = from; row < to; row++) {
+                    copyOut(table, first, row, view);
+                    out.writeInt((Integer) requireNonNull(view.values()[f]));
+                }
+            }
+        }
+
+        @Override
+        public void readColumns(SnapshotInput in, Table table, int first, int from, int to) throws IOException {
+            var view = (Other) newValue();
+            for (var f = 0; f < SnapshotFixtures.OTHER.size(); f++) {
+                for (var row = from; row < to; row++) {
+                    copyOut(table, first, row, view);
+                    view.values()[f] = in.data().readInt();
+                    copyIn(view, table, first, row);
+                }
+            }
+        }
     }
 }

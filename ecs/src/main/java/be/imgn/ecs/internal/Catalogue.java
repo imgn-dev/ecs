@@ -4,6 +4,7 @@ import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.FieldKind;
 import be.imgn.ecs.spi.SerializedField;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -78,6 +79,7 @@ final class Catalogue {
             ComponentDescriptor descriptor, @Nullable String[] columnNames, Enum<?>[] @Nullable [] constants) {
         var name = descriptor.type().getName();
         List<SerializedField> serialized = descriptor.serializedFields();
+        var names = new HashSet<String>();
         var previous = -1;
         for (var field : serialized) {
             var column = field.column();
@@ -90,6 +92,18 @@ final class Catalogue {
                     || (field.kind() == FieldKind.ENTITY_REF) != descriptor.entityRef(column)) {
                 throw new IllegalArgumentException("The descriptor of " + name + " lists serialized column "
                         + field.name() + " as " + field.kind() + ", which does not match its column");
+            }
+            if (field.kind() == FieldKind.STRING || field.kind() == FieldKind.ENUM) {
+                var element =
+                        descriptor.newReferenceColumn(column, 0).getClass().getComponentType();
+                if ((field.kind() == FieldKind.STRING) != (element == String.class)) {
+                    throw new IllegalArgumentException("The descriptor of " + name + " lists serialized column "
+                            + field.name() + " as " + field.kind() + ", but its column holds " + element.getName());
+                }
+            }
+            if (!names.add(field.name())) {
+                throw new IllegalArgumentException(
+                        "The descriptor of " + name + " lists serialized column " + field.name() + " twice");
             }
             columnNames[column] = field.name();
             if (field.kind() == FieldKind.ENUM) {

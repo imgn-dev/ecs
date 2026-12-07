@@ -24,9 +24,11 @@ import org.jspecify.annotations.Nullable;
 /// empty world it fills the spare entity records, swapped with the live ones at the commit; into another world it
 /// issues new handles and remaps entity references once every table is read. Until the commit, any throwable
 /// truncates the touched tables to their sizes before the call and returns the records to their mark; after it,
-/// events are recorded, relationships linked and dead-target policies applied, in that order.
+/// events are recorded, relationships linked (first in the snapshot's link order, so every walk keeps its order) and
+/// dead-target policies applied, in that order.
 ///
-/// Every array it keeps (remap, touched tables, pending policies, the input's string scratch) grows by doubling and
+/// Every array it keeps (remap, touched tables, link order, pending policies, the input's string scratch) grows by
+/// doubling and
 /// keeps its capacity until [#trim()], so a load into a world that already has the capacity allocates no more than
 /// the catalogue's matching.
 final class SnapshotReader {
@@ -36,7 +38,7 @@ final class SnapshotReader {
     private static final int MIN_CAPACITY = 16;
     // The spare records are allocated at once up to this many indices, and by doubling past it, so a corrupt
     // high-water mark fails at the end of the stream rather than with an allocation of its size.
-    private static final int SPARE_RESERVE_LIMIT = 1 << 24;
+    private static final int SPARE_RESERVE_LIMIT = 1 << 20;
 
     private final WorldImpl world;
     private final Catalogue catalogue;
@@ -56,6 +58,10 @@ final class SnapshotReader {
     private long[] pendingEntities = NO_LONGS;
     private int[] pendingRelations = NO_INTS;
     private int pendingCount;
+    // The link order read from a snapshot: relationship and loaded source, linked in that order after the commit.
+    private int[] linkRelations = NO_INTS;
+    private long[] linkEntities = NO_LONGS;
+    private int linkCount;
 
     SnapshotReader(WorldImpl world, Catalogue catalogue) {
         this.world = world;
@@ -79,6 +85,7 @@ final class SnapshotReader {
                 ensureRemap(highWater);
             }
             readTables(in, plans, highWater, empty, records);
+            readLinks(in, plans, highWater, empty, records);
             if (empty) {
                 checkAccounted(records);
             } else {
@@ -89,6 +96,7 @@ final class SnapshotReader {
         } finally {
             if (!committed) {
                 rollback(empty, records);
+                linkCount = 0;
             }
             clearRemap();
             input.end();
@@ -147,6 +155,8 @@ final class SnapshotReader {
         touched = NO_INTS;
         pendingEntities = NO_LONGS;
         pendingRelations = NO_INTS;
+        linkRelations = NO_INTS;
+        linkEntities = NO_LONGS;
         input.trim();
     }
 
@@ -465,10 +475,11 @@ final class SnapshotReader {
         }
     }
 
-    // After the commit: the creation and addition events of every loaded entity (a relationship that its REMOVE
-    // policy drops excepted), then the links of relationships whose target is alive, then the policies of the
-    // others, as a spawn with a dead target at a flush.
+    // After the commit: the links of the link order, then the creation and addition events of every loaded entity (a
+    // relationship that its REMOVE policy drops excepted), then the links of relationships whose target is alive and
+    // that the link order left out, then the policies of the others, as a spawn with a dead target at a flush.
     private void afterCommit() {
+        linkInOrder();
         var observers = world.observers();
         var tables = world.tables();
         pendingCount = 0;
@@ -493,6 +504,75 @@ final class SnapshotReader {
             }
         }
         pendingCount = 0;
+    }
+
+    // Links the sources of the link order, in that order, each at the head of its target's list.
+    private void linkInOrder() {
+        var records = world.records();
+        var tables = world.tables();
+        for (var k = 0; k < linkCount; k++) {
+            var relation = linkRelations[k];
+            var entity = linkEntities[k];
+            if (world.linked(relation, entity)) {
+                continue;
+            }
+            var index = EntityRecords.index(entity);
+            var table = tables.get(records.table(index));
+            world.relink(relation, entity, false, 0L, world.target(table, records.row(index), relation));
+        }
+        linkCount = 0;
+    }
+
+    // Reads the link order. Each entry names a loaded source holding a relationship; one of a component this world
+    // skips, or that is no longer a relationship here, is left out.
+    private void readLinks(DataInput in, List<Plan> plans, int highWater, boolean empty, EntityRecords records)
+            throws IOException {
+        var count = SnapshotColumns.count(in, Integer.MAX_VALUE, "linked source count");
+        linkCount = 0;
+        var tables = world.tables();
+        for (var k = 0; k < count; k++) {
+            var position = in.readInt();
+            if (position < 0 || position >= plans.size()) {
+                throw new SnapshotFormatException("Invalid catalogue position " + position + " in the link order");
+            }
+            var handle = in.readLong();
+            var entity = loadedSource(handle, highWater, empty, records);
+            var index = EntityRecords.index(entity);
+            var table = empty ? records.spareTable(index) : records.table(index);
+            var plan = plans.get(position);
+            if (plan.id < 0 || world.relationTarget(plan.id) < 0) {
+                continue;
+            }
+            if (!tables.get(table).contains(plan.id)) {
+                throw new SnapshotFormatException(
+                        "Entity handle " + handle + " in the link order does not hold " + plan.name);
+            }
+            if (linkCount == linkEntities.length) {
+                var capacity = Math.max(MIN_CAPACITY, linkEntities.length * 2);
+                linkRelations = Arrays.copyOf(linkRelations, capacity);
+                linkEntities = Arrays.copyOf(linkEntities, capacity);
+            }
+            linkRelations[linkCount] = plan.id;
+            linkEntities[linkCount] = entity;
+            linkCount++;
+        }
+    }
+
+    // The entity a handle of the link order names once loaded.
+    private long loadedSource(long handle, int highWater, boolean empty, EntityRecords records)
+            throws SnapshotFormatException {
+        var index = EntityRecords.index(handle);
+        if (handle > 0L && index >= 0 && index < highWater) {
+            if (empty
+                    && records.spareTable(index) >= 0
+                    && records.spareGeneration(index) == (int) (handle >>> Integer.SIZE)) {
+                return handle;
+            }
+            if (!empty && remapFrom[index] == handle) {
+                return remapTo[index];
+            }
+        }
+        throw new SnapshotFormatException("Entity handle " + handle + " in the link order is not loaded");
     }
 
     private void recordEvents(Observers observers, Table table, int[] components) {
@@ -525,7 +605,9 @@ final class SnapshotReader {
             for (var row = sizes[table.id()]; row < table.size(); row++) {
                 var target = world.target(table, row, id);
                 if (world.isAliveEntity(target)) {
-                    world.relink(id, entities[row], false, 0L, target);
+                    if (!world.linked(id, entities[row])) {
+                        world.relink(id, entities[row], false, 0L, target);
+                    }
                 } else if (world.policy(id) != OnTargetDestroyed.NONE) {
                     pend(entities[row], id);
                 }

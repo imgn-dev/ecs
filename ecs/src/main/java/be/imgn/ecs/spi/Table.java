@@ -582,6 +582,23 @@ public final class Table {
         }
     }
 
+    /// Drops the rows from a size on, for a snapshot load that failed; engine-only. Their entity and reference
+    /// cells are cleared, so the table keeps no reference to dropped values; rows appended later get fresh
+    /// stamps.
+    ///
+    /// @param size the number of rows kept
+    /// @throws IllegalArgumentException if `size` is negative or above the number of rows
+    /// @since 0.1.0
+    public void truncate(int size) {
+        checkArgument(size >= 0 && size <= this.size, "size %s is outside [0, %s]", size, this.size);
+        var arrays = columns.arrays();
+        for (var column : referenceColumns) {
+            Arrays.fill((Object[]) arrays[column], size, this.size, null);
+        }
+        Arrays.fill(entities, size, this.size, 0L);
+        this.size = size;
+    }
+
     /// Copies one component's cells from a row of another table holding it into a row of this one; engine-only.
     ///
     /// @param componentId the component's id

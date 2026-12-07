@@ -28,6 +28,11 @@ import java.lang.annotation.Target;
 /// not. A tag has no columns, so systems reach it through a `Store` parameter rather than as a component parameter.
 /// Records are not components, so an empty record is not a tag.
 ///
+/// Components are written to snapshots ([World#writeSnapshot(java.io.DataOutput)]) unless marked
+/// `@Component(serialized = false)`. A serialized component's members are primitives, `String`, enums or
+/// `@EntityRef long`: any other reference field must be `transient`, which leaves it out of snapshots (it takes its
+/// default after a load), and an accessor pair, which is always serialized, of any other type is a compile error.
+///
 /// Both shapes are fully supported, but accessors are the faster choice in hot systems: they read and write the
 /// columns directly, while fields are copied around every call. The Milestone 1 spike measured accessors 1.9 to 3.3
 /// times faster than fields on aarch64 in the common case (a system updating two small components).
@@ -35,4 +40,12 @@ import java.lang.annotation.Target;
 /// @since 0.1.0
 @Retention(CLASS)
 @Target(TYPE)
-public @interface Component {}
+public @interface Component {
+
+    /// Tells whether snapshots carry the component. When `false`, it is never written, and entities lose it on
+    /// load; its members may then be of any type.
+    ///
+    /// @return `false` to leave the component out of snapshots
+    /// @since 0.1.0
+    boolean serialized() default true;
+}

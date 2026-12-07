@@ -6,6 +6,9 @@ import static java.util.Objects.requireNonNull;
 
 import be.imgn.ecs.OnTargetDestroyed;
 import be.imgn.ecs.Store;
+import java.io.DataOutput;
+import java.io.IOException;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// The description of a component, generated as `$C$$Component` and contributed to `Set<ComponentDescriptor>`.
@@ -141,6 +144,67 @@ public abstract class ComponentDescriptor {
     /// @since 0.1.0
     public final @Nullable OnTargetDestroyed onTargetDestroyed() {
         return onTargetDestroyed;
+    }
+
+    /// Tells whether the component is written to snapshots: `false` under `@Component(serialized = false)`.
+    ///
+    /// The default, kept by descriptors generated before serialization existed, is `false`.
+    ///
+    /// @return `true` if snapshots carry the component
+    /// @since 0.1.0
+    public boolean serialized() {
+        return false;
+    }
+
+    /// Returns the component's serialized columns in layout order: every column except `transient` fields.
+    ///
+    /// The default is an empty list.
+    ///
+    /// @return the serialized columns, an immutable list built once
+    /// @since 0.1.0
+    public List<SerializedField> serializedFields() {
+        return List.of();
+    }
+
+    /// Returns the constants of an enum column's type in ordinal order; called at setup only.
+    ///
+    /// @param column the column's index in layout order
+    /// @return the enum's `values()`
+    /// @throws IllegalArgumentException if the column is not an enum column; always, by default
+    /// @since 0.1.0
+    public Enum<?>[] enumConstants(int column) {
+        throw new IllegalArgumentException("Not an enum column: " + column);
+    }
+
+    /// Writes the serialized columns of a range of rows, column by column in layout order.
+    ///
+    /// @param out the stream
+    /// @param table the table holding the rows
+    /// @param first the component's first column in that table
+    /// @param from the first row
+    /// @param to the row past the last one
+    /// @throws IOException if the stream fails
+    /// @throws UnsupportedOperationException always, by default
+    /// @since 0.1.0
+    public void writeColumns(DataOutput out, Table table, int first, int from, int to) throws IOException {
+        throw new UnsupportedOperationException(
+                type.getName() + " has no snapshot codec: compile it with ecs-processor");
+    }
+
+    /// Reads the serialized columns of a range of rows written with the same layout, column by column in layout
+    /// order; the other columns are the caller's.
+    ///
+    /// @param in the input of the load
+    /// @param table the table holding the rows
+    /// @param first the component's first column in that table
+    /// @param from the first row
+    /// @param to the row past the last one
+    /// @throws IOException if the stream fails, or if a value cannot be read
+    /// @throws UnsupportedOperationException always, by default
+    /// @since 0.1.0
+    public void readColumns(SnapshotInput in, Table table, int first, int from, int to) throws IOException {
+        throw new UnsupportedOperationException(
+                type.getName() + " has no snapshot codec: compile it with ecs-processor");
     }
 
     /// Returns a new detached value of the component (its generated implementation on storage of its own), holding

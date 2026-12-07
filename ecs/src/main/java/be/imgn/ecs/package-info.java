@@ -128,6 +128,24 @@
 /// positions.add(commands, entity, position);     // the per-spawn value, overwritten in place
 /// ```
 ///
+/// ## Snapshots
+///
+/// Between ticks, [World#writeSnapshot(java.io.DataOutput)] writes the world's serialized components, entity records
+/// and tables column by column, and [World#readSnapshot(java.io.DataInput)] adds a snapshot's entities to a world:
+/// into an empty world with their saved handles, into another with new handles and entity references remapped.
+/// Components and columns are matched by name, so a component may gain, lose or widen columns between versions.
+/// `@Component(serialized = false)` components and `transient` fields are not written; after a load they hold their
+/// defaults, and an `@Added` system restores them:
+///
+/// ```java
+/// try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(path)))) {
+///     world.writeSnapshot(out);
+/// }
+/// ```
+///
+/// Templates are written and read the same way, with [World#writeTemplate(Template, java.io.DataOutput)] and
+/// [World#readTemplate(java.io.DataInput)].
+///
 /// ## Parallelism
 ///
 /// By default every system runs on the thread that ticks. Providing a `ThreadFactory` switches parallelism on, and

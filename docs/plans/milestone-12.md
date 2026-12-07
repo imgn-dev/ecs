@@ -356,3 +356,41 @@ counter, latest stamps); defaults spread from the default instance; `Table.ensur
 - Every allocation test meets its bound; `ZeroAllocationTest` reads exactly 0 bytes.
 - Every benchmark meets its threshold, and the non-regression ratios hold.
 - An implementation review by a separate agent, its blockers and majors fixed.
+
+## Runtime notes for the processor
+
+Written by step 1 (`m12-runtime`); the processor's generated descriptors follow them exactly.
+
+- **Contract kept as planned**: `Component.serialized()`, `FieldKind`, `SerializedField`, `SnapshotInput` (`data()`,
+  `readString()`, `readEnum(int column)` with the descriptor's column index, `transient` columns counted),
+  `Snapshots.writeString`/`writeEnum`, and the five `ComponentDescriptor` methods with their defaults (not
+  serialized, no column, `enumConstants` IAE, codecs `UnsupportedOperationException`). The overrides are generated
+  exactly as the contract's `$Sprite$$Component` shows.
+- **The world checks each serialized descriptor when it is built** (`Catalogue`): `serializedFields()` in strictly
+  ascending column order, each column in range, `kind().columnKind()` equal to `kind(column)`, `ENTITY_REF` exactly
+  on the columns `entityRef(column)` flags, and for an enum column `enumType()` equal to the binary name
+  (`Class.getName()`, so `a.B$C` for a nested enum) of the component type of the array `enumConstants(column)`
+  returns. A mismatch fails the world with `IllegalArgumentException` naming the component.
+- **Codecs are called only with rows to read or write**, and never for a component whose `serializedFields()` is
+  empty (a tag, or a component whose columns are all `transient`): such a component needs only `serialized()` and
+  `serializedFields()`.
+- **`readColumns` is called only on the same layout** (names, kinds and enum types equal, in order), after the
+  runtime filled the `transient` columns with defaults; it writes every serialized column of the rows.
+- **`Snapshots.writeEnum` writes the constant's position in declaration order** (looked up once per enum class,
+  without `Enum.ordinal()`, which Error Prone flags); `readEnum` maps it back by name. Generated code calls both as the
+  contract shows.
+- **Format details** fixed by the runtime: the kind byte of a column is its position in `SnapshotWriter.CODES`
+  (`BOOLEAN` 0 … `ENTITY_REF` 10); a template is the `ECST` header, its catalogue, a table count of 1, then its
+  component positions and columns without row count or handles.
+
+### Decisions taken by step 1
+
+1. **Spare records are reserved at once** up to 2^24 indices from the snapshot's high-water mark (exact capacity, so
+   a load into a trimmed world allocates its records once), and grow by doubling past that, so a corrupt high-water
+   mark fails at the end of the stream rather than with a huge allocation.
+2. **A relationship that its `REMOVE` policy drops after a load** moves its entity to the table without it through
+   `WorldImpl.dropComponent`, with no removal event and no add event for it, as a spawn with a dead target leaves it
+   out (Milestone 10).
+3. **The snapshot state checks build their messages only when they throw**, so `writeSnapshot` allocates nothing.
+4. **Per-kind readers for evolved layouts** live in `SnapshotColumns`, one switch per column; a widening conversion
+   reads through a switch on the source kind per row.

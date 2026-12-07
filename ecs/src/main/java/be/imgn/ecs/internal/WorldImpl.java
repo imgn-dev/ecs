@@ -18,6 +18,9 @@ import be.imgn.ecs.spi.Table;
 import be.imgn.inject.ExposeAs;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
@@ -76,6 +79,9 @@ public final class WorldImpl implements World {
     private final int[] relationIds;
     // The reverse index, created on the first link of any relationship.
     private @Nullable Relations relations;
+    // The snapshot writer and reader, over the catalogue of the serialized components.
+    private final SnapshotWriter writer;
+    private final SnapshotReader reader;
 
     /// Creates a world over a set of components.
     ///
@@ -117,6 +123,9 @@ public final class WorldImpl implements World {
             }
         }
         relationIds = relationships.stream().mapToInt(Integer::intValue).toArray();
+        var catalogue = Catalogue.of(descriptors);
+        writer = new SnapshotWriter(this, catalogue);
+        reader = new SnapshotReader(this, catalogue);
     }
 
     @Override
@@ -421,6 +430,66 @@ public final class WorldImpl implements World {
         checkNotFrozen();
         for (var id = 0; id < tables.count(); id++) {
             tables.get(id).trim();
+        }
+        records.trimSpare();
+        reader.trim();
+    }
+
+    @Override
+    public void writeSnapshot(DataOutput out) throws IOException {
+        checkSnapshotCall("World.writeSnapshot");
+        requireNonNull(out, "out");
+        writer.writeSnapshot(out);
+    }
+
+    @Override
+    public void readSnapshot(DataInput in) throws IOException {
+        checkSnapshotCall("World.readSnapshot");
+        requireNonNull(in, "in");
+        startCall();
+        reader.readSnapshot(in);
+        endCall();
+    }
+
+    @Override
+    public void writeTemplate(Template template, DataOutput out) throws IOException {
+        requireNonNull(template, "template");
+        requireNonNull(out, "out");
+        writer.writeTemplate(templateState(template), out);
+    }
+
+    @Override
+    public Template readTemplate(DataInput in) throws IOException {
+        checkSnapshotCall("World.readTemplate");
+        requireNonNull(in, "in");
+        return reader.readTemplate(in);
+    }
+
+    // The order of create(): an observer running, a tick running, a cursor open. The messages are built only when
+    // thrown, so a snapshot written between ticks allocates nothing.
+    private void checkSnapshotCall(String call) {
+        checkNotObserving(call, "load and save between ticks, outside observers");
+        if (ticking) {
+            throw new IllegalStateException(call + " cannot be called during a tick; load and save between ticks");
+        }
+        if (openCursors != 0) {
+            throw new IllegalStateException(call
+                    + " cannot be called while a cursor is open: a pending World.commands() would change the world");
+        }
+    }
+
+    /// Returns the snapshot reader; for tests.
+    SnapshotReader reader() {
+        return reader;
+    }
+
+    /// Removes a relationship whose target is dead from an entity a load or a spawn just created: the row moves
+    /// to the table without it, with no event, as if the entity never had it.
+    void dropComponent(long entity, int componentId) {
+        var index = EntityRecords.index(entity);
+        var source = tables.get(records.table(index));
+        if (source.contains(componentId)) {
+            move(index, source, tables.withoutComponent(source, componentId));
         }
     }
 

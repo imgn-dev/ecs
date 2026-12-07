@@ -1,5 +1,9 @@
 package be.imgn.ecs;
 
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
+
 /// The entities and their components.
 ///
 /// An entity is a `long` handle, never `0L`: a handle stays valid until the entity is destroyed, and a destroyed
@@ -7,10 +11,11 @@ package be.imgn.ecs;
 /// [Commands#create()] (bit 63 set) is not an entity yet: every call taking a handle rejects it.
 ///
 /// Calls between ticks take effect immediately. During a tick the world's structure is frozen: the structural calls
-/// (`create`, `spawn`, `destroy`, both `add`s, `remove`, `store` and `trim`) throw [IllegalStateException], as do
-/// `query`, `commands` and `template`, and systems record their structural changes on [Commands] instead. Between
-/// ticks, an open [Cursor] freezes the structure too: `create`, `spawn`, `destroy`, both `add`s, `remove` and `trim`
-/// throw, and changes are recorded in [#commands()], applied when the last open cursor returns.
+/// (`create`, `spawn`, `destroy`, both `add`s, `remove`, `store`, `trim`, and the snapshot calls but
+/// `writeTemplate`) throw [IllegalStateException], as do `query`, `commands` and `template`, and systems record their
+/// structural changes on [Commands] instead. Between ticks, an open [Cursor] freezes the structure too: `create`,
+/// `spawn`, `destroy`, both `add`s, `remove`, `trim` and those snapshot calls throw, and changes are recorded in
+/// [#commands()], applied when the last open cursor returns.
 ///
 /// @since 0.1.0
 public interface World {
@@ -178,12 +183,86 @@ public interface World {
     /// Shrinks the capacity of every table to its number of entities, for instance after unloading a level.
     ///
     /// Tables are kept, even empty ones, so the systems' matches and the cached transitions stay. The arrays grow
-    /// again by doubling when needed; the call allocates the shrunk arrays, so keep it off the hot path.
+    /// again by doubling when needed; the call allocates the shrunk arrays, so keep it off the hot path. It also
+    /// releases what snapshot loads keep for the next one: the spare entity records, the remap array and the string
+    /// scratch buffer.
     ///
     /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened between
     /// ticks is open
     /// @since 0.1.0
     void trim();
+
+    /// Writes a snapshot of the world: the catalogue of its serialized components (binary names, serialized
+    /// column names and kinds, enum constant names), its entity records (generations, free indices, retired
+    /// indices) and its non-empty tables, column by column. Components marked `@Component(serialized = false)`
+    /// and `transient` fields are left out; templates, provided values, activation flags, interval accumulators
+    /// and change stamps are not part of a snapshot.
+    ///
+    /// The call allocates nothing once the world wrote its first snapshot.
+    ///
+    /// @param out the stream, written big-endian
+    /// @throws IOException if the stream fails
+    /// @throws NullPointerException if `out` is `null`
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened
+    /// between ticks is open
+    /// @throws UnsupportedOperationException if a serialized component's descriptor has no codec
+    /// @since 0.1.0
+    void writeSnapshot(DataOutput out) throws IOException;
+
+    /// Adds the entities of a snapshot to the world.
+    ///
+    /// Components are matched by binary name: one unknown to this world, or now `serialized = false`, is
+    /// skipped. Columns are matched by name: a column the snapshot lacks, and every `transient` field, takes the
+    /// default of the component (what its constructor produces); a column the component no longer has is
+    /// skipped; a column whose kind changed loads only through a widening primitive conversion. Enum values are
+    /// matched by constant name.
+    ///
+    /// Into an empty world (no live entity), the saved handles are restored as written, and later [#create()]
+    /// calls return what they would have in the saved world: handles and templates holding entity references
+    /// from before the load must not be used after it. Into a world that is not empty, each loaded entity gets a
+    /// new handle, and every serialized [EntityRef] member is remapped to the new handle of the entity it named,
+    /// or to `0L` if that entity was not loaded.
+    ///
+    /// Loaded rows of tracked components are stamped as added. The load is one round: after it commits, each
+    /// loaded relationship links under its target, or follows its [OnTargetDestroyed] policy if the target is not
+    /// alive, then `@OnCreate` and `@OnAdd` observers run before the call returns. If the load fails before it
+    /// commits, the world is left exactly as it was, tables created by the load and grown capacities excepted.
+    ///
+    /// @param in the stream
+    /// @throws SnapshotFormatException if the snapshot is malformed or cannot be loaded into this world
+    /// @throws IOException if the stream fails or ends early
+    /// @throws NullPointerException if `in` is `null`
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened
+    /// between ticks is open
+    /// @since 0.1.0
+    void readSnapshot(DataInput in) throws IOException;
+
+    /// Writes a template, flattened, like a snapshot of one table without entities. A template is immutable, so
+    /// this may be called at any time, during a tick, under a cursor or from an observer.
+    ///
+    /// @param template a template of this world
+    /// @param out the stream
+    /// @throws IOException if the stream fails
+    /// @throws NullPointerException if `template` or `out` is `null`
+    /// @throws IllegalArgumentException if another world built the template
+    /// @since 0.1.0
+    void writeTemplate(Template template, DataOutput out) throws IOException;
+
+    /// Reads a template written by [#writeTemplate(Template, DataOutput)], under the matching rules of
+    /// [#readSnapshot(DataInput)]. Entity references are read as written: templates holding them are read back
+    /// only in the world that wrote them.
+    ///
+    /// @param in the stream
+    /// @return the template
+    /// @throws SnapshotFormatException if the template is malformed or cannot be loaded into this world
+    /// @throws IOException if the stream fails or ends early
+    /// @throws NullPointerException if `in` is `null`
+    /// @throws IllegalArgumentException if a relationship's target is not alive in this world; no template is
+    /// built
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened
+    /// between ticks is open
+    /// @since 0.1.0
+    Template readTemplate(DataInput in) throws IOException;
 
     /// Builds a query of the entities matching an aspect, for code between ticks.
     ///

@@ -69,6 +69,18 @@ final class TemplateBuilder implements Template.Builder {
         return this;
     }
 
+    /// Adds a component with the value in a row of a table holding it, read from a written template.
+    void copy(int component, Table from, int row) {
+        present[component] = true;
+        if (world.descriptors()[component].columnCount() != 0) {
+            var table = valueTable(component);
+            if (table.size() == 0) {
+                table.append(0L);
+            }
+            table.copyComponent(component, 0, from, row);
+        }
+    }
+
     @Override
     public Template.Builder tag(Class<?> tag) {
         requireNonNull(tag, "tag");

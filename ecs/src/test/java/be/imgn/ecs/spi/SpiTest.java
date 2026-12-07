@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import be.imgn.ecs.EngineConfig;
 import be.imgn.ecs.components.HealthDescriptor;
 import be.imgn.ecs.components.PositionDescriptor;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SpiTest {
@@ -87,6 +89,82 @@ class SpiTest {
     }
 
     @Test
+    void systemInfoDefaultsToTheMainPhaseNoIntervalAndNoConstraint() {
+        var info = new SystemInfo("a.Host", "m", 0, "a.G", "a.C");
+
+        assertThat(info.phase()).isEqualTo("a.G");
+        assertThat(info.interval()).isZero();
+        assertThat(info.constraints()).isEmpty();
+        assertThat(info).hasToString("a.Host#m");
+    }
+
+    @Test
+    void systemInfoCopiesKeepEveryOtherField() {
+        var constraint = new OrderingConstraint(true, "b.Other", "run");
+        var info = new SystemInfo("a.Host", "m", 4, "a.G", true, "a.C")
+                .withAspect(new String[] {"a.C"}, new String[] {"a.F"}, new String[0])
+                .withPhase("a.Phase")
+                .withInterval(0.5f)
+                .withConstraints(constraint, new OrderingConstraint(false, "b.Other", ""));
+
+        assertThat(info.declarationIndex()).isEqualTo(4);
+        assertThat(info.flush()).isTrue();
+        assertThat(info.none()).containsExactly("a.F");
+        assertThat(info.phase()).isEqualTo("a.Phase");
+        assertThat(info.interval()).isEqualTo(0.5f);
+        assertThat(info.constraints()).containsExactly(constraint, new OrderingConstraint(false, "b.Other", ""));
+        assertThat(info.withAspect(new String[0], new String[0], new String[0]).phase())
+                .isEqualTo("a.Phase");
+        assertThatThrownBy(() -> info.constraints().clear()).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void systemInfoChecksItsScheduleArguments() {
+        var info = new SystemInfo("a.Host", "m", 0, "a.G");
+
+        for (var interval : new float[] {0f, -1f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
+            assertThatThrownBy(() -> info.withInterval(interval))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("interval must be positive and finite");
+        }
+        assertThat(info.withInterval(Float.MIN_VALUE).interval()).isEqualTo(Float.MIN_VALUE);
+        assertThatThrownBy(() -> info.withPhase(nullString())).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> info.withConstraints(new OrderingConstraint[] {null}))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void orderingConstraintRejectsNull() {
+        assertThatThrownBy(() -> new OrderingConstraint(true, nullString(), ""))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new OrderingConstraint(true, "a.A", nullString()))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void phaseDescriptorCopiesAndChecksItsArguments() {
+        var before = new ArrayList<>(List.of("a.G"));
+        var descriptor = new TestPhase("a.Pre", "a.G", before, List.of());
+        before.add("changed");
+
+        assertThat(descriptor.phase()).isEqualTo("a.Pre");
+        assertThat(descriptor.group()).isEqualTo("a.G");
+        assertThat(descriptor.before()).containsExactly("a.G");
+        assertThat(descriptor.after()).isEmpty();
+        assertThatThrownBy(() -> descriptor.before().add("x")).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> new TestPhase("a.Lone", "a.G", List.of(), List.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Phase a.Lone orders itself before or after nothing");
+        assertThatThrownBy(() -> new TestPhase(nullString(), "a.G", List.of("a.G"), List.of()))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @SuppressWarnings("NullAway")
+    private static String nullString() {
+        return null;
+    }
+
+    @Test
     void descriptorDescribesItsColumns() {
         var descriptor = new HealthDescriptor();
 
@@ -120,5 +198,11 @@ class SpiTest {
     @Test
     void defaultConfigurationIsShared() {
         assertThat(EngineConfig.defaults()).isSameAs(EngineConfig.defaults());
+    }
+
+    private static final class TestPhase extends PhaseDescriptor {
+        TestPhase(String phase, String group, List<String> before, List<String> after) {
+            super(phase, group, before, after);
+        }
     }
 }

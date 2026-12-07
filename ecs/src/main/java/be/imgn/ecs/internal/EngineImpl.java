@@ -12,17 +12,17 @@ import be.imgn.ecs.World;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.MemberInfo;
+import be.imgn.ecs.spi.PhaseDescriptor;
 import be.imgn.ecs.spi.StoreSupport;
 import be.imgn.ecs.spi.SystemContribution;
+import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.ecs.spi.Table;
 import be.imgn.inject.ExposeAs;
 import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,25 +35,24 @@ import org.jspecify.annotations.Nullable;
 @ExposeAs(Engine.class)
 public final class EngineImpl implements Engine {
 
-    // Within a group, systems run by host binary name, then declaration index.
-    private static final Comparator<GeneratedSystem> ORDER = Comparator.<GeneratedSystem, String>comparing(
-                    system -> system.info().host())
-            .thenComparingInt(system -> system.info().declarationIndex());
-
     private final WorldImpl world;
     private final GeneratedSystem[] systems;
-    private final AspectMasks[] masks;
+    private final @Nullable AspectMasks[] masks;
     private final Map<String, SystemGroupImpl> groups = new HashMap<>();
+    private final Schedule schedule;
     private final Context context;
 
     /// Builds the engine.
     ///
     /// @param world the world
     /// @param contributions the systems of every host
+    /// @param phases the descriptors of every phase
     /// @param config the engine configuration
-    /// @throws IllegalStateException if a system uses a component the world has no descriptor for
+    /// @throws IllegalStateException if a system uses a component the world has no descriptor for, if an
+    /// engine-build check of the systems' phases and ordering constraints fails, or if they form a cycle
     @Inject
-    public EngineImpl(WorldImpl world, Set<SystemContribution> contributions, EngineConfig config) {
+    public EngineImpl(
+            WorldImpl world, Set<SystemContribution> contributions, Set<PhaseDescriptor> phases, EngineConfig config) {
         requireNonNull(config, "config");
         this.world = world;
         context = new Context(world);
@@ -62,16 +61,17 @@ public final class EngineImpl implements Engine {
             created.addAll(List.of(contribution.create(context)));
         }
         context.built();
-        created.sort(ORDER);
         systems = created.toArray(GeneratedSystem[]::new);
         masks = new AspectMasks[systems.length];
-        var byGroup = new LinkedHashMap<String, List<GeneratedSystem>>();
+        var infos = new ArrayList<SystemInfo>(systems.length);
         for (var i = 0; i < systems.length; i++) {
             masks[i] = mask(systems[i]);
-            byGroup.computeIfAbsent(systems[i].info().group(), group -> new ArrayList<>())
-                    .add(systems[i]);
+            infos.add(systems[i].info());
         }
-        byGroup.forEach((group, members) -> groups.put(group, group(members)));
+        schedule = new Schedule(infos, phases);
+        for (var group : schedule.groups()) {
+            groups.put(group, group(schedule.order(group), schedule.flushes(group)));
+        }
         world.listen(this::match);
     }
 
@@ -83,27 +83,36 @@ public final class EngineImpl implements Engine {
     @Override
     public SystemGroup systems(Class<? extends Annotation> group) {
         requireNonNull(group, "group");
-        return groups.computeIfAbsent(group.getName(), name -> group(List.of()));
-    }
-
-    private SystemGroupImpl group(List<GeneratedSystem> members) {
-        var systems = members.toArray(GeneratedSystem[]::new);
-        @Nullable CommandBuffer[] buffers = new CommandBuffer[systems.length];
-        var flush = new boolean[systems.length];
-        for (var i = 0; i < systems.length; i++) {
-            buffers[i] = context.buffer(systems[i].info());
-            flush[i] = systems[i].info().flush();
+        var name = group.getName();
+        var owner = schedule.groupOf(name);
+        if (owner != null) {
+            throw new IllegalArgumentException(
+                    name + " is a phase of group " + owner + ": tick the group, which runs every phase of it");
         }
-        return new SystemGroupImpl(world, systems, buffers, flush);
+        return groups.computeIfAbsent(name, key -> group(new int[0], new int[0]));
     }
 
-    private AspectMasks mask(GeneratedSystem system) {
+    private SystemGroupImpl group(int[] order, int[] flushes) {
+        var members = new GeneratedSystem[order.length];
+        @Nullable CommandBuffer[] buffers = new CommandBuffer[order.length];
+        for (var i = 0; i < order.length; i++) {
+            members[i] = systems[order[i]];
+            buffers[i] = context.buffer(members[i].info());
+        }
+        return new SystemGroupImpl(world, members, buffers, flushes);
+    }
+
+    // A no-entity system gets no masks, so no table: it runs once per tick, with no entity.
+    private @Nullable AspectMasks mask(GeneratedSystem system) {
         var info = system.info();
         // A @Nullable component parameter is not in the aspect, but its generated loop needs the component's id.
         for (var component : info.components()) {
             if (world.componentId(component) < 0) {
                 throw noDescriptor(info, component);
             }
+        }
+        if (info.components().isEmpty() && info.all().isEmpty() && info.any().isEmpty()) {
+            return null;
         }
         return world.masks(info.host() + "#" + info.method(), info.all(), info.none(), info.any(), false);
     }
@@ -115,7 +124,8 @@ public final class EngineImpl implements Engine {
 
     private void match(Table table) {
         for (var i = 0; i < systems.length; i++) {
-            if (masks[i].matches(table)) {
+            var mask = masks[i];
+            if (mask != null && mask.matches(table)) {
                 systems[i].addTable(table);
             }
         }

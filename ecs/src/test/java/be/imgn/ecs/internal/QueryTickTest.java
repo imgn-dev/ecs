@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
@@ -40,7 +41,8 @@ class QueryTickTest {
     private final WorldImpl world = Fixtures.world();
 
     private EngineImpl engine(Function<EngineContext, GeneratedSystem[]> systems) {
-        return new EngineImpl(world, new LinkedHashSet<>(List.of(new Contribution(systems))), EngineConfig.defaults());
+        return new EngineImpl(
+                world, new LinkedHashSet<>(List.of(new Contribution(systems))), Set.of(), EngineConfig.defaults());
     }
 
     private static String[] names(Class<?>... components) {

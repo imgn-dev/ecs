@@ -9,8 +9,9 @@ import java.lang.annotation.Target;
 /// Marks an annotation type as a group: a method annotated with it is a system of that group, and the annotation
 /// type is the group's key in [Engine#systems(Class)].
 ///
-/// This is how a system is declared: there is no `@System` annotation, since the name would shadow
-/// `java.lang.System` in every class that imports it. Declare a group annotation and put it on the system methods:
+/// This is one of the two ways to declare a system, beside a [PhaseAnnotation] of a group: there is no `@System`
+/// annotation, since the name would shadow `java.lang.System` in every class that imports it. Declare a group
+/// annotation and put it on the system methods:
 ///
 /// ```java
 /// @GroupingAnnotation
@@ -23,12 +24,24 @@ import java.lang.annotation.Target;
 /// }
 /// ```
 ///
-/// The [package documentation][be.imgn.ecs] has the full example.
+/// The [package documentation][be.imgn.ecs] has the full example. `ecs` ships two groups, [Update] and [Render],
+/// each with a phase before and after its main phase.
 ///
-/// The systems of a group run one after the other when the group is ticked, ordered by the binary name of their
-/// declaring class, then by their declaration order in it.
+/// The systems of a group run one after the other when the group is ticked, in its defined order: every [Before]
+/// and [After] constraint and every phase order holds, and among the systems free to run next, the one whose
+/// declaring class has the lowest binary name, then the lowest declaration index in it, runs first.
 ///
 /// @since 0.1.0
 @Retention(CLASS)
 @Target(ANNOTATION_TYPE)
-public @interface GroupingAnnotation {}
+public @interface GroupingAnnotation {
+
+    /// Tells whether the group's systems may run in parallel with each other, when they do not conflict.
+    ///
+    /// It has no effect until a group's systems run on worker threads: they run one after the other on the thread
+    /// that ticks the group.
+    ///
+    /// @return `false` to keep the group's systems on one thread
+    /// @since 0.1.0
+    boolean parallel() default true;
+}

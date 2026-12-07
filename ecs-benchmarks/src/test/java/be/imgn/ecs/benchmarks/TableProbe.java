@@ -13,8 +13,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 
-/// A test-only contribution whose one system takes no component, so the engine hands it every table, and never runs
-/// it: it lets the equivalence tests read every column of the most recently built engine, which `World` cannot.
+/// A test-only contribution whose one system requires any one of the engine's components, so the engine hands it every
+/// table holding a component, and never runs it: it lets the equivalence tests read every column of the most recently
+/// built engine, which `World` cannot. Entities without components, which have no column, are not read.
 @IntoSet(SystemContribution.class)
 public final class TableProbe extends SystemContribution {
 
@@ -53,7 +54,13 @@ public final class TableProbe extends SystemContribution {
         private final int[] ids;
 
         Probe(List<ComponentDescriptor> descriptors, int[] ids) {
-            super(Harness.baseline(TableProbe.class.getName(), "snapshot"));
+            super(Harness.baseline(TableProbe.class.getName(), "snapshot")
+                    .withAspect(
+                            new String[0],
+                            new String[0],
+                            descriptors.stream()
+                                    .map(descriptor -> descriptor.type().getName())
+                                    .toArray(String[]::new)));
             this.descriptors = descriptors;
             this.ids = ids;
         }

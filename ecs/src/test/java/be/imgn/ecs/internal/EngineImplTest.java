@@ -32,6 +32,7 @@ import java.lang.annotation.Target;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -50,7 +51,7 @@ class EngineImplTest {
     @interface Unused {}
 
     private static EngineImpl engine(WorldImpl world, SystemContribution... contributions) {
-        return new EngineImpl(world, new LinkedHashSet<>(List.of(contributions)), EngineConfig.defaults());
+        return new EngineImpl(world, new LinkedHashSet<>(List.of(contributions)), Set.of(), EngineConfig.defaults());
     }
 
     private ScriptedSystem scripted(String host, String method, int index, String group) {

@@ -31,6 +31,7 @@ import java.lang.annotation.Target;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /// Buffers and stores handed to systems, through ticks: recording flags, flushes, the frozen structure and the
@@ -68,11 +69,13 @@ class TickTest {
             }
             return members.stream().map(Member::system).toArray(GeneratedSystem[]::new);
         });
-        return new EngineImpl(world, new LinkedHashSet<>(List.of(contribution)), EngineConfig.defaults());
+        return new EngineImpl(world, new LinkedHashSet<>(List.of(contribution)), Set.of(), EngineConfig.defaults());
     }
 
     private Member member(EngineContext context, Spec spec) {
-        var info = new SystemInfo(spec.host(), "run", 0, spec.group(), spec.flush());
+        // Requiring Position gives the system tables, which the trim test follows; its run ignores them.
+        var info = new SystemInfo(spec.host(), "run", 0, spec.group(), spec.flush())
+                .withAspect(new String[] {Position.class.getName()}, new String[0], new String[0]);
         var commands = context.commands(info);
         var stores = context.stores();
         var position = context.componentId(Position.class.getName());
@@ -567,6 +570,7 @@ class TickTest {
                     commands.add(context.commands(new SystemInfo("a.A", "other", 1, SIMULATION)));
                     return new GeneratedSystem[] {new ScriptedSystem(info, log)};
                 }))),
+                Set.of(),
                 EngineConfig.defaults());
 
         assertThat(commands.get(1)).isSameAs(commands.get(0));
@@ -590,8 +594,8 @@ class TickTest {
             return new GeneratedSystem[] {new ScriptedSystem(info, log)};
         });
 
-        assertThatThrownBy(() ->
-                        new EngineImpl(world, new LinkedHashSet<>(List.of(contribution)), EngineConfig.defaults()))
+        assertThatThrownBy(() -> new EngineImpl(
+                        world, new LinkedHashSet<>(List.of(contribution)), Set.of(), EngineConfig.defaults()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("System a.A#run uses component a.Missing, which has no descriptor: compile it with"
                         + " ecs-processor");
@@ -620,7 +624,8 @@ class TickTest {
         group.tick(1f);
 
         assertThat(system.tableCount()).isEqualTo(tables);
-        assertThat(world.tables().count()).isEqualTo(tables);
+        // The root table has no Position.
+        assertThat(world.tables().count()).isEqualTo(tables + 1);
         for (var i = 0; i < 20; i++) {
             positions.add(world.create(), position(world, i, 0));
         }

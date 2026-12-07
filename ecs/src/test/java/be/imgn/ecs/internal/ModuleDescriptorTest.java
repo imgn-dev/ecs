@@ -22,6 +22,10 @@ class ModuleDescriptorTest {
         assertThat(provided)
                 .containsExactlyInAnyOrder(
                         "be.imgn.ecs.internal.$EngineImpl$$Factory",
+                        "be.imgn.ecs.$$0PreUpdate$0$0Phase$$Factory",
+                        "be.imgn.ecs.$$0PostUpdate$0$0Phase$$Factory",
+                        "be.imgn.ecs.$$0PreRender$0$0Phase$$Factory",
+                        "be.imgn.ecs.$$0PostRender$0$0Phase$$Factory",
                         "be.imgn.ecs.internal.$WorldImpl$$Factory",
                         "be.imgn.ecs.internal.$Wiring$$componentDescriptors$$Factory",
                         "be.imgn.ecs.internal.$Wiring$$engineConfig$$Factory",

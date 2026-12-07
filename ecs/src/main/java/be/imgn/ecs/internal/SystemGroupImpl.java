@@ -7,21 +7,23 @@ import be.imgn.ecs.spi.GeneratedSystem;
 import org.jspecify.annotations.Nullable;
 
 /// The systems of one group, in their defined order, each with its buffer (`null` for a system without `Commands`
-/// or `Store` parameter) and its `@Flush` flag.
+/// or `Store` parameter), and its flush points: the positions of its `@Flush` systems, ascending. A flush point
+/// belongs to the schedule: it applies whether or not its system did anything that tick (an interval system that does
+/// not fire returns at once from `run`).
 final class SystemGroupImpl implements SystemGroup {
 
     private final WorldImpl world;
     private final Flusher flusher;
     private final GeneratedSystem[] systems;
     private final @Nullable CommandBuffer[] buffers;
-    private final boolean[] flush;
+    private final int[] flushes;
 
-    SystemGroupImpl(WorldImpl world, GeneratedSystem[] systems, @Nullable CommandBuffer[] buffers, boolean[] flush) {
+    SystemGroupImpl(WorldImpl world, GeneratedSystem[] systems, @Nullable CommandBuffer[] buffers, int[] flushes) {
         this.world = world;
         flusher = world.flusher();
         this.systems = systems;
         this.buffers = buffers;
-        this.flush = flush;
+        this.flushes = flushes;
     }
 
     @Override
@@ -42,8 +44,10 @@ final class SystemGroupImpl implements SystemGroup {
             var systems = this.systems;
             if (systems.length != 0) {
                 var buffers = this.buffers;
-                var flush = this.flush;
+                var flushes = this.flushes;
                 var unapplied = 0;
+                var nextFlush = 0;
+                var flushAt = flushes.length == 0 ? -1 : flushes[0];
                 var i = 0;
                 do {
                     var buffer = buffers[i];
@@ -54,9 +58,10 @@ final class SystemGroupImpl implements SystemGroup {
                     if (buffer != null) {
                         buffer.recording(false);
                     }
-                    if (flush[i]) {
+                    if (i == flushAt) {
                         flusher.flush(buffers, unapplied, i + 1);
                         unapplied = i + 1;
+                        flushAt = ++nextFlush < flushes.length ? flushes[nextFlush] : -1;
                     }
                 } while (++i < systems.length);
                 flusher.flush(buffers, unapplied, systems.length);
@@ -68,6 +73,16 @@ final class SystemGroupImpl implements SystemGroup {
             }
             world.ticking(false);
         }
+    }
+
+    /// Returns the group's systems, in their defined order; for tests.
+    GeneratedSystem[] systems() {
+        return systems.clone();
+    }
+
+    /// Returns the group's flush points; for tests.
+    int[] flushes() {
+        return flushes.clone();
     }
 
     // A failed tick discards every buffer of the group: what an earlier flush applied stays, the rest is dropped and

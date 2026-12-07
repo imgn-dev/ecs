@@ -3,14 +3,16 @@ package be.imgn.ecs;
 /// The systems of one group, run together by [#tick(float)].
 ///
 /// The systems of a group are the methods annotated with its group annotation, an annotation type marked
-/// [GroupingAnnotation]; there is no `@System` annotation. The [package documentation][be.imgn.ecs] shows how to
+/// [GroupingAnnotation], or with one of its phase annotations, marked [PhaseAnnotation]; there is no `@System`
+/// annotation, since it would shadow `java.lang.System`. The [package documentation][be.imgn.ecs] shows both ways to
 /// declare one.
 ///
 /// @since 0.1.0
 public interface SystemGroup {
 
-    /// Runs every system of the group once, in the group's order, each over all its matching entities, then applies
-    /// the structural changes the systems recorded on their [Commands], in the same order.
+    /// Runs the systems of the group, phase by phase in its defined order, then applies the structural changes they
+    /// recorded on their [Commands], in the same order. A per-entity system runs over all its matching entities, a
+    /// no-entity system once; an [Interval] system runs only when its interval has accumulated.
     ///
     /// A [Flush] system applies what was recorded up to it right after it runs. If a system throws, the tick stops:
     /// the following systems do not run, the changes recorded since the last flush are discarded (their provisional

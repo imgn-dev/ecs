@@ -4,8 +4,8 @@ import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
 import be.imgn.ecs.spi.Table;
 
-/// Every table of the world, which a system without requirement is matched to, for building the hand-written query;
-/// never run.
+/// Every table holding a position, which is every table holding an entity in the benchmark, for building the
+/// hand-written query; never run.
 final class AllTables extends GeneratedSystem {
 
     AllTables(SystemInfo info) {

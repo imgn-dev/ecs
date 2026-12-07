@@ -29,6 +29,12 @@
             <artifactId>jspecify</artifactId>
         </dependency>
 
+        <!-- For the reactor order: ecs-processor is on the main compilation's processor path below. -->
+        <dependency>
+            <groupId>be.imgn.ecs</groupId>
+            <artifactId>ecs-processor</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
@@ -60,6 +66,23 @@
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
+                <executions>
+                    <!-- ecs-processor generates the descriptors of the shipped phases. Main compilation only: on the
+                         test sources it would generate again the components and stores they write by hand
+                         (processor-on-ecs). -->
+                    <execution>
+                        <id>default-compile</id>
+                        <configuration>
+                            <annotationProcessorPaths combine.children="append">
+                                <path>
+                                    <groupId>be.imgn.ecs</groupId>
+                                    <artifactId>ecs-processor</artifactId>
+                                    <version>${project.version}</version>
+                                </path>
+                            </annotationProcessorPaths>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

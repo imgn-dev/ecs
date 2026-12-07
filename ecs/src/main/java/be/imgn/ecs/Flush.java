@@ -10,7 +10,9 @@ import java.lang.annotation.Target;
 ///
 /// Without it, the [Commands] of a group's systems are applied at the end of the group's tick, so a system does not
 /// see what earlier systems of the same tick recorded. After a `@Flush` system, the entities its group created up
-/// to that point exist, with their components, and the following systems match them. Only systems take it.
+/// to that point exist, with their components, and the following systems match them. The flush point belongs to the
+/// group's schedule, not to the system's run: it applies on every tick, even one where an [Interval] system does not
+/// fire. Only systems take it.
 ///
 /// @since 0.1.0
 @Retention(CLASS)

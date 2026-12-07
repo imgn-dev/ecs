@@ -1,0 +1,520 @@
+package be.imgn.ecs.internal;
+
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.ecs.spi.OrderingConstraint;
+import be.imgn.ecs.spi.PhaseDescriptor;
+import be.imgn.ecs.spi.SystemInfo;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
+
+/// The defined order of every group, computed once when the engine is built from the systems' metadata and the
+/// phase descriptors, after the engine-build checks.
+///
+/// Each group is a graph: a system per node, keyed by its host's binary name and its declaration index, and per
+/// phase of the group (its main phase, keyed by the group's name, included) a keyless entry node and a keyless exit
+/// node, which enclose the phase's systems. Phase orders link exit nodes to entry nodes; ordering constraints link
+/// systems. The order releases ready keyless nodes first, then the ready system with the lowest key, so it depends
+/// only on binary names, declaration indices and edges, never on the order of the inputs, hash codes or identity.
+///
+/// Public so that the benchmarks, which run on the class path, can time it; the package is not exported.
+public final class Schedule {
+
+    private static final Comparator<SystemInfo> KEY =
+            Comparator.comparing(SystemInfo::host).thenComparingInt(SystemInfo::declarationIndex);
+
+    private final List<SystemInfo> systems;
+    private final Map<String, String> phases = new HashMap<>();
+    private final Map<String, int[]> orders = new TreeMap<>();
+
+    /// Checks the systems and phases and computes the defined order of every group.
+    ///
+    /// @param systems the systems' metadata; the order computed does not depend on the list's order
+    /// @param descriptors the phase descriptors present
+    /// @throws IllegalStateException if an engine-build check fails, naming both systems or the system and the
+    /// phase, or if a group's constraints and phases form a cycle, naming the cycle in order
+    public Schedule(List<SystemInfo> systems, Collection<? extends PhaseDescriptor> descriptors) {
+        this.systems = List.copyOf(systems);
+        new Builder(this.systems, descriptors).build(this);
+    }
+
+    /// Returns the groups known to the engine: those a system or a phase descriptor names.
+    ///
+    /// @return the groups' binary names, sorted
+    public Set<String> groups() {
+        return orders.keySet();
+    }
+
+    /// Returns the group of a phase.
+    ///
+    /// @param phase a phase annotation's binary name
+    /// @return the binary name of its group, or `null` if no descriptor names that phase
+    public @Nullable String groupOf(String phase) {
+        return phases.get(phase);
+    }
+
+    /// Returns a group's systems in their defined order.
+    ///
+    /// @param group the group's binary name
+    /// @return indices into the list of systems this schedule was built from; empty for an unknown group
+    public int[] order(String group) {
+        var order = orders.get(group);
+        return order == null ? new int[0] : order.clone();
+    }
+
+    /// Returns a group's flush points: the positions, in its defined order, of its `@Flush` systems.
+    ///
+    /// @param group the group's binary name
+    /// @return positions into [#order(String)], ascending
+    public int[] flushes(String group) {
+        var order = order(group);
+        var positions = new int[order.length];
+        var count = 0;
+        for (var position = 0; position < order.length; position++) {
+            if (systems.get(order[position]).flush()) {
+                positions[count++] = position;
+            }
+        }
+        return Arrays.copyOf(positions, count);
+    }
+
+    /// Returns the barrier edges of a group's `@Flush` systems: from every system before a flush point to it, and
+    /// from it to every system after it. They are derived from the defined order and never change it.
+    ///
+    /// @param group the group's binary name
+    /// @return the edges, as indices into the list of systems this schedule was built from, by flush point then
+    /// position
+    public List<Edge> barriers(String group) {
+        var order = order(group);
+        var edges = new ArrayList<Edge>();
+        for (var flush : flushes(group)) {
+            for (var position = 0; position < order.length; position++) {
+                if (position < flush) {
+                    edges.add(new Edge(order[position], order[flush]));
+                } else if (position > flush) {
+                    edges.add(new Edge(order[flush], order[position]));
+                }
+            }
+        }
+        return edges;
+    }
+
+    /// An edge between two systems.
+    ///
+    /// @param from the index of the system that runs first
+    /// @param to the index of the system that runs after it
+    public record Edge(int from, int to) {}
+
+    // Builds the graph of every group at once: no edge crosses groups, so the global order, restricted to a group,
+    // is that group's own.
+    private static final class Builder {
+
+        private final List<SystemInfo> systems;
+        private final Map<String, PhaseDescriptor> descriptors = new TreeMap<>();
+        private final Set<String> groups = new TreeSet<>();
+        // The entry node of each phase, main phases included; its exit node is the next one.
+        private final Map<String, Integer> entries = new HashMap<>();
+        private final List<String> phaseNames = new ArrayList<>();
+        private final List<String> nodePhases = new ArrayList<>();
+        private final Map<String, List<Integer>> byHost = new HashMap<>();
+        private final IntPairs edges = new IntPairs();
+
+        Builder(List<SystemInfo> systems, Collection<? extends PhaseDescriptor> descriptors) {
+            this.systems = systems;
+            for (var descriptor : descriptors) {
+                requireNonNull(descriptor, "descriptor");
+                var other = this.descriptors.putIfAbsent(descriptor.phase(), descriptor);
+                if (other != null) {
+                    var names = new String[] {
+                        other.getClass().getName(), descriptor.getClass().getName()
+                    };
+                    Arrays.sort(names);
+                    throw new IllegalStateException("Phase " + descriptor.phase() + " has two descriptors, " + names[0]
+                            + " and " + names[1] + ": remove the one not generated by ecs-processor");
+                }
+            }
+        }
+
+        void build(Schedule schedule) {
+            for (var info : systems) {
+                groups.add(info.group());
+            }
+            for (var descriptor : descriptors.values()) {
+                groups.add(descriptor.group());
+                schedule.phases.put(descriptor.phase(), descriptor.group());
+            }
+            checkSystemPhases();
+            checkPhaseEntries();
+            var sorted = sortedSystems();
+            for (var index : sorted) {
+                byHost.computeIfAbsent(systems.get(index).host(), host -> new ArrayList<>())
+                        .add(index);
+            }
+            var n = systems.size();
+            for (var group : groups) {
+                addPhase(group, n);
+            }
+            for (var descriptor : descriptors.values()) {
+                addPhase(descriptor.phase(), n);
+            }
+            for (var index : sorted) {
+                var entry = entry(systems.get(index).phase());
+                edges.add(entry, index);
+                edges.add(index, entry + 1);
+            }
+            addPhaseEdges();
+            addConstraintEdges(sorted);
+            order(schedule, n + phaseNames.size());
+        }
+
+        private void addPhaseEdges() {
+            for (var descriptor : descriptors.values()) {
+                var entry = entry(descriptor.phase());
+                for (var name : descriptor.before()) {
+                    var other = sibling(descriptor, name);
+                    if (other >= 0) {
+                        edges.add(entry + 1, other);
+                    }
+                }
+                for (var name : descriptor.after()) {
+                    var other = sibling(descriptor, name);
+                    if (other >= 0) {
+                        edges.add(other + 1, entry);
+                    }
+                }
+            }
+        }
+
+        private void addConstraintEdges(int[] sorted) {
+            for (var index : sorted) {
+                for (var constraint : systems.get(index).constraints()) {
+                    for (var target : targets(index, constraint)) {
+                        if (constraint.before()) {
+                            edges.add(index, target);
+                        } else {
+                            edges.add(target, index);
+                        }
+                    }
+                }
+            }
+        }
+
+        private int[] sortedSystems() {
+            var sorted = new Integer[systems.size()];
+            for (var i = 0; i < sorted.length; i++) {
+                sorted[i] = i;
+            }
+            Arrays.sort(sorted, (a, b) -> KEY.compare(systems.get(a), systems.get(b)));
+            return Arrays.stream(sorted).mapToInt(Integer::intValue).toArray();
+        }
+
+        private int entry(String phase) {
+            return requireNonNull(entries.get(phase), phase);
+        }
+
+        private void addPhase(String phase, int systemCount) {
+            var entry = systemCount + phaseNames.size();
+            entries.put(phase, entry);
+            phaseNames.add("entry of " + phase);
+            phaseNames.add("exit of " + phase);
+            nodePhases.add(phase);
+            nodePhases.add(phase);
+            edges.add(entry, entry + 1);
+        }
+
+        private void checkSystemPhases() {
+            for (var info : systems) {
+                if (info.phase().equals(info.group())) {
+                    continue;
+                }
+                var descriptor = descriptors.get(info.phase());
+                if (descriptor == null) {
+                    throw new IllegalStateException("System " + info + " is in phase " + info.phase()
+                            + ", which has no descriptor: compile it with ecs-processor");
+                }
+                if (!descriptor.group().equals(info.group())) {
+                    throw new IllegalStateException("System " + info + " records group " + info.group()
+                            + " for phase " + info.phase() + ", whose descriptor names group " + descriptor.group()
+                            + ": recompile " + info.host());
+                }
+            }
+        }
+
+        private void checkPhaseEntries() {
+            for (var descriptor : descriptors.values()) {
+                checkPhaseEntries(descriptor, "before", descriptor.before());
+                checkPhaseEntries(descriptor, "after", descriptor.after());
+            }
+        }
+
+        private void checkPhaseEntries(PhaseDescriptor descriptor, String side, List<String> names) {
+            for (var name : names) {
+                if (name.equals(descriptor.group())) {
+                    continue;
+                }
+                var other = descriptors.get(name);
+                if (other != null) {
+                    if (!other.group().equals(descriptor.group())) {
+                        throw new IllegalStateException("Phase " + descriptor.phase() + " of group "
+                                + descriptor.group() + " runs " + side + " phase " + name + ", which belongs to group "
+                                + other.group() + ": a phase is ordered within its own group only");
+                    }
+                } else if (groups.contains(name)) {
+                    throw new IllegalStateException("Phase " + descriptor.phase() + " of group " + descriptor.group()
+                            + " runs " + side + " group " + name + ": a phase is ordered within its own group only");
+                }
+            }
+        }
+
+        // The entry node of a phase entry of a descriptor, or -1 when it names no known phase (no effect).
+        private int sibling(PhaseDescriptor descriptor, String name) {
+            if (name.equals(descriptor.group()) || descriptors.containsKey(name)) {
+                return entry(name);
+            }
+            return -1;
+        }
+
+        private List<Integer> targets(int index, OrderingConstraint constraint) {
+            var info = systems.get(index);
+            var hosted = byHost.get(constraint.host());
+            if (hosted == null) {
+                return List.of();
+            }
+            var form = (constraint.before() ? "@Before(" : "@After(") + constraint.host();
+            if (!constraint.method().isEmpty()) {
+                for (var target : hosted) {
+                    var other = systems.get(target);
+                    if (other.method().equals(constraint.method())) {
+                        if (!other.group().equals(info.group())) {
+                            throw new IllegalStateException("System " + info + " is in group " + info.group()
+                                    + ", but its " + form + ", method = \"" + constraint.method() + "\") names "
+                                    + other + ", which is in group " + other.group()
+                                    + ": a constraint orders systems of one group");
+                        }
+                        return List.of(target);
+                    }
+                }
+                throw new IllegalStateException("System " + info + "'s " + form + ", method = \"" + constraint.method()
+                        + "\") names no system of " + constraint.host());
+            }
+            var targets = new ArrayList<Integer>();
+            for (var target : hosted) {
+                var other = systems.get(target);
+                if (other.group().equals(info.group()) && other.phase().equals(info.phase())) {
+                    targets.add(target);
+                }
+            }
+            if (targets.isEmpty()) {
+                throw new IllegalStateException("System " + info + "'s " + form + ") names no system of "
+                        + constraint.host() + " in group " + info.group() + " and phase " + info.phase()
+                        + ": name a system of another phase with method = \"...\"");
+            }
+            return targets;
+        }
+
+        private void order(Schedule schedule, int nodeCount) {
+            var graph = edges.toGraph(nodeCount);
+            var pending = new int[nodeCount];
+            var ready = new Ready(nodeCount);
+            for (var node = 0; node < nodeCount; node++) {
+                pending[node] = graph.predecessorCount(node);
+                if (pending[node] == 0) {
+                    ready.add(node);
+                }
+            }
+            var byGroup = new HashMap<String, IntPairs>();
+            var released = 0;
+            while (!ready.isEmpty()) {
+                var node = ready.next();
+                if (node < systems.size()) {
+                    byGroup.computeIfAbsent(systems.get(node).group(), group -> new IntPairs())
+                            .add(node, 0);
+                }
+                released++;
+                for (var successor : graph.successors(node)) {
+                    if (--pending[successor] == 0) {
+                        ready.add(successor);
+                    }
+                }
+            }
+            if (released < nodeCount) {
+                throw new IllegalStateException(cycle(graph, pending));
+            }
+            for (var group : groups) {
+                var members = byGroup.get(group);
+                schedule.orders.put(group, members == null ? new int[0] : members.firsts());
+            }
+        }
+
+        // Whether node a comes before node b in a cycle's message: systems by key, before every keyless node.
+        private boolean lower(int a, int b) {
+            var n = systems.size();
+            return a < n && (b >= n || KEY.compare(systems.get(a), systems.get(b)) < 0);
+        }
+
+        // Walks predecessors among the unreleased nodes, each of which has one, until a node repeats.
+        private String cycle(Graph graph, int[] pending) {
+            var start = -1;
+            for (var node = 0; node < pending.length; node++) {
+                if (pending[node] > 0 && (start < 0 || lower(node, start))) {
+                    start = node;
+                }
+            }
+            var position = new int[pending.length];
+            Arrays.fill(position, -1);
+            var path = new ArrayList<Integer>();
+            var node = start;
+            while (position[node] < 0) {
+                position[node] = path.size();
+                path.add(node);
+                node = unreleasedPredecessor(graph, pending, node);
+            }
+            var cycle = new ArrayList<Integer>();
+            for (var i = path.size() - 1; i >= position[node]; i--) {
+                cycle.add(path.get(i));
+            }
+            // Start at the cycle's lowest system, so the message does not depend on where the walk began.
+            var first = 0;
+            for (var i = 1; i < cycle.size(); i++) {
+                if (lower(cycle.get(i), cycle.get(first))) {
+                    first = i;
+                }
+            }
+            var names = new ArrayList<String>();
+            for (var i = 0; i <= cycle.size(); i++) {
+                names.add(name(cycle.get((first + i) % cycle.size())));
+            }
+            return "Ordering cycle in group " + group(cycle.get(first)) + ": " + String.join(" -> ", names);
+        }
+
+        private static int unreleasedPredecessor(Graph graph, int[] pending, int node) {
+            for (var predecessor : graph.predecessors(node)) {
+                if (pending[predecessor] > 0) {
+                    return predecessor;
+                }
+            }
+            throw new IllegalStateException("An unreleased node has no unreleased predecessor");
+        }
+
+        private String name(int node) {
+            var n = systems.size();
+            return node < n ? systems.get(node).toString() : phaseNames.get(node - n);
+        }
+
+        private String group(int node) {
+            var n = systems.size();
+            if (node < n) {
+                return systems.get(node).group();
+            }
+            var phase = nodePhases.get(node - n);
+            var descriptor = descriptors.get(phase);
+            return descriptor == null ? phase : descriptor.group();
+        }
+
+        // The ready nodes: keyless ones first, in any order, then systems by lowest key.
+        private final class Ready {
+            private final int[] keyless;
+            private int keylessCount;
+            private final PriorityQueue<Integer> keyed =
+                    new PriorityQueue<>((a, b) -> KEY.compare(systems.get(a), systems.get(b)));
+
+            Ready(int nodeCount) {
+                keyless = new int[nodeCount];
+            }
+
+            void add(int node) {
+                if (node < systems.size()) {
+                    keyed.add(node);
+                } else {
+                    keyless[keylessCount++] = node;
+                }
+            }
+
+            boolean isEmpty() {
+                return keylessCount == 0 && keyed.isEmpty();
+            }
+
+            int next() {
+                return keylessCount > 0 ? keyless[--keylessCount] : keyed.remove();
+            }
+        }
+    }
+
+    // A growable list of int pairs.
+    private static final class IntPairs {
+        private static final int INITIAL = 16;
+        private int[] firsts = new int[INITIAL];
+        private int[] seconds = new int[INITIAL];
+        private int size;
+
+        void add(int first, int second) {
+            if (size == firsts.length) {
+                firsts = Arrays.copyOf(firsts, size * 2);
+                seconds = Arrays.copyOf(seconds, size * 2);
+            }
+            firsts[size] = first;
+            seconds[size] = second;
+            size++;
+        }
+
+        int[] firsts() {
+            return Arrays.copyOf(firsts, size);
+        }
+
+        Graph toGraph(int nodeCount) {
+            return new Graph(nodeCount, Arrays.copyOf(firsts, size), Arrays.copyOf(seconds, size));
+        }
+    }
+
+    // Adjacency in both directions, in compressed rows; neighbours keep the order their edges were added in.
+    private static final class Graph {
+        private final int[] successorStart;
+        private final int[] successors;
+        private final int[] predecessorStart;
+        private final int[] predecessors;
+
+        Graph(int nodeCount, int[] from, int[] to) {
+            successorStart = new int[nodeCount + 1];
+            predecessorStart = new int[nodeCount + 1];
+            successors = new int[from.length];
+            predecessors = new int[from.length];
+            fill(nodeCount, from, to, successorStart, successors);
+            fill(nodeCount, to, from, predecessorStart, predecessors);
+        }
+
+        private static void fill(int nodeCount, int[] keys, int[] values, int[] start, int[] out) {
+            for (var key : keys) {
+                start[key + 1]++;
+            }
+            for (var node = 0; node < nodeCount; node++) {
+                start[node + 1] += start[node];
+            }
+            var next = Arrays.copyOf(start, nodeCount);
+            for (var i = 0; i < keys.length; i++) {
+                out[next[keys[i]]++] = values[i];
+            }
+        }
+
+        int predecessorCount(int node) {
+            return predecessorStart[node + 1] - predecessorStart[node];
+        }
+
+        int[] successors(int node) {
+            return Arrays.copyOfRange(successors, successorStart[node], successorStart[node + 1]);
+        }
+
+        int[] predecessors(int node) {
+            return Arrays.copyOfRange(predecessors, predecessorStart[node], predecessorStart[node + 1]);
+        }
+    }
+}

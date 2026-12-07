@@ -3,9 +3,11 @@
 /// ## Declaring systems
 ///
 /// There is no `@System` annotation: the name would shadow `java.lang.System` in every class that imports it. A
-/// system is a method annotated with a *group annotation*: an annotation type that you declare yourself and mark
-/// with [GroupingAnnotation]. That one annotation both marks the method as a system and names the system's group,
-/// which [Engine#systems(Class)] returns and [SystemGroup#tick(float)] runs:
+/// system is a method annotated with exactly one of these, which both marks the method as a system and names its
+/// group, the set of systems that [Engine#systems(Class)] returns and [SystemGroup#tick(float)] runs:
+///
+/// - a *group annotation*: an annotation type marked [GroupingAnnotation], such as the shipped [Update] and
+///   [Render], or one you declare yourself; the system runs in the group's main phase:
 ///
 /// ```java
 /// @GroupingAnnotation
@@ -22,9 +24,30 @@
 /// engine.systems(Movement.class).tick(delta);
 /// ```
 ///
+/// - a *phase annotation*: an annotation type marked [PhaseAnnotation], such as the shipped [PreUpdate] and
+///   [PostUpdate], or one you declare yourself; the system belongs to the phase's group and runs in the phase's place
+///   within the group's tick:
+///
+/// ```java
+/// @PhaseAnnotation(group = Update.class, after = PostUpdate.class)
+/// @Target(ElementType.METHOD)
+/// public @interface LateUpdate {}
+///
+/// class Followers {
+///     @LateUpdate
+///     void follow(Follower follower, @Read Position position) { ... }
+/// }
+///
+/// engine.systems(Update.class).tick(delta);   // PreUpdate, Update, PostUpdate, then LateUpdate
+/// ```
+///
 /// A system runs once per entity matching its aspect: every component parameter (except `@Nullable` ones), plus the
-/// components of [With], [Without], [WithAny] and [AspectAnnotation] annotations on the method. A system without
-/// component parameters needs a requirement in its aspect. [Query] parameters and [World#query(Aspect)] iterate
+/// components of [With], [Without], [WithAny] and [AspectAnnotation] annotations on the method. A system with no
+/// such requirement is a no-entity system: it runs once per tick of its group, and takes only [Delta], [World],
+/// [Commands], [Store] and [Query] parameters. [Interval] runs a system at most once per interval.
+///
+/// A group's systems run in its defined order: phases in their order, [Before] and [After] constraints, then the
+/// declaring class's binary name and the declaration order. [Query] parameters and [World#query(Aspect)] iterate
 /// other sets of entities.
 @NullMarked
 package be.imgn.ecs;

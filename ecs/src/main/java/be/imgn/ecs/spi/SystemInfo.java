@@ -1,5 +1,6 @@
 package be.imgn.ecs.spi;
 
+import static be.imgn.gaia.core.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
 import java.util.List;
@@ -12,9 +13,8 @@ public final class SystemInfo extends MemberInfo {
     private final String group;
     private final boolean flush;
     private final List<String> components;
-    private final List<String> all;
-    private final List<String> none;
-    private final List<String> any;
+    private final AspectNames aspect;
+    private final Placement placement;
 
     /// Creates a system's metadata.
     ///
@@ -48,19 +48,17 @@ public final class SystemInfo extends MemberInfo {
         this.group = requireNonNull(group, "group");
         this.flush = flush;
         this.components = List.of(components);
-        all = this.components;
-        none = List.of();
-        any = List.of();
+        aspect = new AspectNames(this.components, List.of(), List.of());
+        placement = new Placement(group, 0f, List.of());
     }
 
-    private SystemInfo(SystemInfo info, List<String> all, List<String> none, List<String> any) {
+    private SystemInfo(SystemInfo info, AspectNames aspect, Placement placement) {
         super(info.host(), info.method(), info.declarationIndex());
         group = info.group;
         flush = info.flush;
         components = info.components;
-        this.all = all;
-        this.none = none;
-        this.any = any;
+        this.aspect = aspect;
+        this.placement = placement;
     }
 
     /// Returns a copy of this metadata with an aspect, which selects the tables the system runs on: every component
@@ -77,7 +75,43 @@ public final class SystemInfo extends MemberInfo {
     /// @throws NullPointerException if an array, or one of its elements, is `null`
     /// @since 0.1.0
     public SystemInfo withAspect(String[] all, String[] none, String[] any) {
-        return new SystemInfo(this, List.of(all), List.of(none), List.of(any));
+        return new SystemInfo(this, new AspectNames(List.of(all), List.of(none), List.of(any)), placement);
+    }
+
+    /// Returns a copy of this metadata in a phase of its group. Without it, a system is in its group's main phase.
+    ///
+    /// @param phase the binary name of the system's phase annotation, or of its group annotation for the main phase
+    /// @return a copy in that phase
+    /// @throws NullPointerException if `phase` is `null`
+    /// @since 0.1.0
+    public SystemInfo withPhase(String phase) {
+        requireNonNull(phase, "phase");
+        return new SystemInfo(this, aspect, new Placement(phase, placement.interval(), placement.constraints()));
+    }
+
+    /// Returns a copy of this metadata with an interval: the system runs at most once per tick, once that much time
+    /// has accumulated. Without it, a system runs on every tick.
+    ///
+    /// @param interval the interval, in units of the tick delta
+    /// @return a copy with that interval
+    /// @throws IllegalArgumentException if `interval` is not positive and finite
+    /// @since 0.1.0
+    public SystemInfo withInterval(float interval) {
+        checkArgument(
+                interval > 0f && interval <= Float.MAX_VALUE, "interval must be positive and finite: %s", interval);
+        return new SystemInfo(this, aspect, new Placement(placement.phase(), interval, placement.constraints()));
+    }
+
+    /// Returns a copy of this metadata with ordering constraints, from the method's `@Before` and `@After`
+    /// annotations. Without it, a system has none.
+    ///
+    /// @param constraints the constraints, in declaration order
+    /// @return a copy with those constraints
+    /// @throws NullPointerException if the array, or one of its elements, is `null`
+    /// @since 0.1.0
+    public SystemInfo withConstraints(OrderingConstraint... constraints) {
+        return new SystemInfo(
+                this, aspect, new Placement(placement.phase(), placement.interval(), List.of(constraints)));
     }
 
     /// Returns the binary name of the system's group annotation.
@@ -110,7 +144,7 @@ public final class SystemInfo extends MemberInfo {
     /// @return the required components' binary names; unmodifiable
     /// @since 0.1.0
     public List<String> all() {
-        return all;
+        return aspect.all();
     }
 
     /// Returns the binary names of the components the system excludes.
@@ -118,7 +152,7 @@ public final class SystemInfo extends MemberInfo {
     /// @return the excluded components' binary names; unmodifiable
     /// @since 0.1.0
     public List<String> none() {
-        return none;
+        return aspect.none();
     }
 
     /// Returns the binary names of the alternatives, of which an entity needs one when there are any.
@@ -126,6 +160,39 @@ public final class SystemInfo extends MemberInfo {
     /// @return the alternatives' binary names; unmodifiable
     /// @since 0.1.0
     public List<String> any() {
-        return any;
+        return aspect.any();
     }
+
+    /// Returns the binary name of the system's phase.
+    ///
+    /// @return the phase annotation's binary name, or the group annotation's for the main phase
+    /// @since 0.1.0
+    public String phase() {
+        return placement.phase();
+    }
+
+    /// Returns the system's interval.
+    ///
+    /// @return the interval, in units of the tick delta; `0` for a system that runs on every tick
+    /// @since 0.1.0
+    public float interval() {
+        return placement.interval();
+    }
+
+    /// Returns the system's ordering constraints.
+    ///
+    /// @return the constraints, in declaration order; unmodifiable
+    /// @since 0.1.0
+    public List<OrderingConstraint> constraints() {
+        return placement.constraints();
+    }
+
+    @Override
+    public String toString() {
+        return host() + "#" + method();
+    }
+
+    private record AspectNames(List<String> all, List<String> none, List<String> any) {}
+
+    private record Placement(String phase, float interval, List<OrderingConstraint> constraints) {}
 }

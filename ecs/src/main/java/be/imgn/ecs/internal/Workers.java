@@ -75,6 +75,22 @@ final class Workers {
         }
     }
 
+    /// Runs the rest of engine build once the workers run: if it throws, stops and joins them first, since the engine
+    /// is then never returned, so never closed.
+    ///
+    /// @param build the rest of engine build
+    void buildOrStop(Runnable build) {
+        var built = false;
+        try {
+            build.run();
+            built = true;
+        } finally {
+            if (!built) {
+                stop();
+            }
+        }
+    }
+
     /// Stops and joins every started worker; idempotent.
     void stop() {
         if (stopped) {

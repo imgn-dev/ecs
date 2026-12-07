@@ -30,11 +30,14 @@ final class SystemNode implements TickNode {
             return;
         }
         var buffer = this.buffer;
-        if (buffer != null) {
-            buffer.recording(true);
+        if (buffer == null) {
+            system.run(delta);
+            return;
         }
-        system.run(delta);
-        if (buffer != null) {
+        buffer.recording(true);
+        try {
+            system.run(delta);
+        } finally {
             buffer.recording(false);
         }
     }

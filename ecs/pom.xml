@@ -140,6 +140,9 @@
             <id>unpadded</id>
             <properties>
                 <padding.sources>src/unpadded/java</padding.sources>
+                <!-- The unpadded jar only measures what the padding gains: never installed or deployed. -->
+                <maven.install.skip>true</maven.install.skip>
+                <maven.deploy.skip>true</maven.deploy.skip>
             </properties>
             <build>
                 <directory>${project.basedir}/target/unpadded</directory>

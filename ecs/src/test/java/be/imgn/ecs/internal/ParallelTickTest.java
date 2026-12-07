@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.locks.LockSupport;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -201,6 +203,94 @@ class ParallelTickTest {
         assertThatThrownBy(() -> tick.run(graph.graph, 1f)).isInstanceOf(AssertionError.class);
     }
 
+    @Test
+    void workersWokenAtTheOpeningTakeTheNodesAKeylessRootReleases() {
+        var tick = scheduler(7);
+        tick.spins(0);
+        // As in every real group: a keyless entry node, completed inline before the tick opens, releases the systems.
+        var graph = new SimulatedGraph(
+                new int[] {SimulatedGraph.KEYLESS, 1, 1, 1, 1}, new int[][] {{0, 1}, {0, 2}, {0, 3}, {0, 4}});
+        graph.busyNanos = TimeUnit.MILLISECONDS.toNanos(20);
+        tick.prepare(graph.graph);
+        awaitParked();
+        var before = tick.unparks();
+        tick.run(graph.graph, 1f);
+        graph.assertCompletedOnce();
+        var participants = new HashSet<Integer>();
+        for (var node = 1; node < 5; node++) {
+            participants.add(graph.ranBy.get(node));
+        }
+        // Three workers woken once the tick is open take three of the four nodes while the thread that ticks runs one.
+        assertThat(participants).hasSizeGreaterThan(1);
+        assertThat(tick.unparks() - before).isBetween(3, 4);
+    }
+
+    @Test
+    void aThrowableRecordedTwiceIsRethrownOnceAndLeavesNoFailureBehind() {
+        var tick = scheduler(3);
+        var graph = new SimulatedGraph(new int[] {1, 1, 1}, new int[0][]);
+        graph.failing[0] = true;
+        graph.failing[1] = true;
+        graph.busyNanos = TimeUnit.MILLISECONDS.toNanos(2);
+        var shared = new IllegalStateException("shared");
+        graph.shared = shared;
+        tick.prepare(graph.graph);
+        for (var t = 0; t < 100; t++) {
+            graph.clear();
+            assertThatThrownBy(() -> tick.run(graph.graph, 1f)).isSameAs(shared);
+            assertThat(shared.getSuppressed()).isEmpty();
+            assertThat(tick.joined()).isZero();
+        }
+        graph.failing[0] = false;
+        graph.failing[1] = false;
+        graph.clear();
+        tick.run(graph.graph, 1f);
+        graph.assertCompletedOnce();
+    }
+
+    @Test
+    void aWorkerWokenOutsideATickTouchesNoTickState() throws InterruptedException {
+        var tick = new ParallelTick(3);
+        var workers = Workers.start(tick, Thread.ofPlatform().daemon().factory(), worker -> {});
+        started.add(workers);
+        tick.spins(0);
+        var graph = new SimulatedGraph(new int[] {1, 1, 1}, new int[0][]);
+        tick.prepare(graph.graph);
+        for (var round = 0; round < 200; round++) {
+            tick.run(graph.graph, 1f);
+            graph.clear();
+            // Stray wakes between ticks: a worker sees no open tick, runs nothing and parks again.
+            for (var thread : workers.threads()) {
+                LockSupport.unpark(thread);
+            }
+            LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(100));
+            for (var node = 0; node < 3; node++) {
+                assertThat(graph.completions.get(node)).isZero();
+                assertThat(graph.runs.get(node)).isZero();
+            }
+        }
+        Thread.sleep(20);
+        for (var thread : workers.threads()) {
+            assertThat(thread.isAlive()).isTrue();
+        }
+        tick.run(graph.graph, 1f);
+        graph.assertCompletedOnce();
+    }
+
+    @Test
+    void aBuildFailingOnceTheWorkersRunStopsThem() throws InterruptedException {
+        var tick = new ParallelTick(3);
+        var workers = Workers.start(tick, Thread.ofPlatform().daemon().factory(), worker -> {});
+        assertThatThrownBy(() -> workers.buildOrStop(() -> {
+                    throw new IllegalStateException("build failed");
+                }))
+                .hasMessage("build failed");
+        for (var thread : workers.threads()) {
+            thread.join(TimeUnit.SECONDS.toMillis(5));
+            assertThat(thread.isAlive()).isFalse();
+        }
+    }
+
     // Lets the workers reach their parked state between ticks.
     private static void awaitParked() {
         LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
@@ -222,8 +312,14 @@ class ParallelTickTest {
         private final AtomicIntegerArray runs;
         private final AtomicIntegerArray chunkRuns;
         private final AtomicIntegerArray abandoned;
+        // The participant that ran each plain node, plus one.
+        private final AtomicIntegerArray ranBy;
         private volatile int failingChunk = -1;
         private volatile boolean error;
+        // How long a plain or failing node runs, busy.
+        private volatile long busyNanos;
+        // The one instance failing nodes throw, when set.
+        private volatile @Nullable RuntimeException shared;
 
         SimulatedGraph(Random random, int size) {
             this(randomKinds(random, size), randomEdges(random, size));
@@ -243,6 +339,7 @@ class ParallelTickTest {
             runs = new AtomicIntegerArray(size);
             chunkRuns = new AtomicIntegerArray(size * 16);
             abandoned = new AtomicIntegerArray(size);
+            ranBy = new AtomicIntegerArray(size);
             var nodes = new TickNode[size];
             for (var node = 0; node < size; node++) {
                 nodes[node] = kinds[node] == CHUNKED ? new Chunked(node) : new Plain(node);
@@ -287,6 +384,7 @@ class ParallelTickTest {
                 completions.set(node, 0);
                 runs.set(node, 0);
                 abandoned.set(node, 0);
+                ranBy.set(node, 0);
             }
             for (var i = 0; i < chunkRuns.length(); i++) {
                 chunkRuns.set(i, 0);
@@ -328,13 +426,24 @@ class ParallelTickTest {
                     throw new AssertionError("node " + node + " erred");
                 }
                 if (failing[node]) {
-                    throw new IllegalStateException("node " + node + " failed");
+                    busy();
+                    var failure = shared;
+                    throw failure != null ? failure : new IllegalStateException("node " + node + " failed");
                 }
                 if (kinds[node] == SimulatedGraph.INACTIVE || kinds[node] == SimulatedGraph.NOT_FIRING) {
                     return;
                 }
                 if (kinds[node] == SimulatedGraph.PLAIN) {
                     runs.incrementAndGet(node);
+                    ranBy.set(node, participant + 1);
+                    busy();
+                    Thread.onSpinWait();
+                }
+            }
+
+            private void busy() {
+                var end = System.nanoTime() + busyNanos;
+                while (System.nanoTime() < end) {
                     Thread.onSpinWait();
                 }
             }

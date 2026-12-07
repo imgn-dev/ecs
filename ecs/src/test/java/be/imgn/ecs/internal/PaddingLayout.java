@@ -9,8 +9,9 @@ import org.openjdk.jol.info.ClassLayout;
 
 /// The padding layout check, by JOL's field offsets: every field of a padded class declared between its padding
 /// superclass and its padding subclass lies at least 128 bytes from the object's start and from its end, and every
-/// field of a system class, `GeneratedSystem` included, at least 128 bytes from the start. Run in the test's JVM and,
-/// through [#main(String\[\])], in a child JVM with another object header.
+/// field of a system class, `GeneratedSystem` included, at least 128 bytes from the start, and every field of the guard
+/// task, a `FutureTask`, at least 128 bytes from its end. Run in the test's JVM and, through [#main(String\[\])], in a
+/// child JVM with another object header.
 final class PaddingLayout {
 
     private static final int LINE_PAIR = 128;
@@ -25,12 +26,14 @@ final class PaddingLayout {
                 "be.imgn.ecs.internal.PaddedJoin",
                 "be.imgn.ecs.internal.PaddedCommandBuffer",
                 "be.imgn.ecs.internal.PaddedQueryState",
+                "be.imgn.ecs.internal.PaddedStep",
                 "be.imgn.ecs.spi.PaddedCounter")) {
             padded(Class.forName(name), violations);
         }
         for (var system : List.<Class<?>>of(GeneratedSystem.class, MoveSystem.class, ParallelSystem.class)) {
             started(system, violations);
         }
+        ended(Class.forName("be.imgn.ecs.internal.PaddedGuardTask"), violations);
         return violations;
     }
 
@@ -54,6 +57,18 @@ final class PaddingLayout {
         }
         if (hot == 0) {
             violations.add(type.getName() + " has no field between its paddings");
+        }
+    }
+
+    // A class whose superclass is not ours: its fields, the superclass's first, end at least 128 bytes before its end.
+    private static void ended(Class<?> type, List<String> violations) {
+        var layout = ClassLayout.parseClass(type);
+        var size = layout.instanceSize();
+        for (var field : layout.fields()) {
+            if (!field.name().startsWith("unusedR") && size - (field.offset() + field.size()) < LINE_PAIR) {
+                violations.add(type.getName() + "." + field.name() + " ends " + (size - field.offset() - field.size())
+                        + " bytes before the end");
+            }
         }
     }
 

@@ -29,6 +29,7 @@ One line per design decision; each links to its record.
 - [aspect-matching](decisions/aspect-matching.md) — Aspects become bit masks tested once per table through the tables' listeners (the engine's and one per query); `SystemInfo.withAspect` carries a system's aspect; unresolved reusable aspects make their host wait, then fail.
 - [query-cursors](decisions/query-cursors.md) — Cursor state lives in `Cursor`; pools reset with one store per call; store cursor reads go through a `$C$$Impl` view keyed by the table's `Columns` holder; `world.commands()` applies at the last return. The cursor loop's gap to a counted loop is accepted (2026-12-07).
 - [worker-threads](decisions/worker-threads.md) — A user-provided `ThreadFactory` switches parallelism on; groups are then parallel unless declared `parallel = false`.
+- [parallel-scheduler](decisions/parallel-scheduler.md) — One engine-wide scheduler runs a reduced graph that keeps keyless phase nodes; waking `k - 1`, workers leave before parking; per-participant state padded, `-Punpadded` measures the gain.
 - [relationships](decisions/relationships.md) — Relationships are `@Relation` components with one `@EntityRef` target and an intrusive reverse index.
 - [templates](decisions/templates.md) — Templates are private one-row tables of their target archetype; per-spawn values by overwriting adds.
 - [serialization](decisions/serialization.md) — Binary snapshots with a member catalogue and generated codecs; load fires observers as one round.

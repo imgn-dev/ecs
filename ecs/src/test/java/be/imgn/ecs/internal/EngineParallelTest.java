@@ -377,6 +377,28 @@ class EngineParallelTest {
     }
 
     @Test
+    void chunkArraysAndBuffersGrowOnlyWhenTheMatchingTableCountGrows() {
+        var engine = parallelEngine(3, UPDATE);
+        populate(9_000);
+        host.row((position, entity, delta, commands, positions, query) -> {});
+        var update = engine.systems(Update.class);
+        update.tick(1f);
+        var node = requireNode(engine);
+        var buffers = node.buffers();
+        // More rows in the matching tables, and a table the system does not match: nothing grows.
+        populate(9_000);
+        world.add(world.create(), Enemy.class);
+        update.tick(1f);
+        assertThat(node.buffers()).isSameAs(buffers);
+        // A new matching table: one more chunk slot, the existing buffers kept.
+        var entity = world.create();
+        world.add(entity, Fixtures.position(world, 0f, 0f));
+        world.add(entity, Fixtures.health(1, 0, ""));
+        update.tick(1f);
+        assertThat(node.buffers()).hasSize(buffers.length + 1).startsWith(buffers);
+    }
+
+    @Test
     void aSequentialGroupWithoutParallelSystemsWakesNoWorker() {
         var log = new ArrayList<String>();
         var engine = engine(EngineConfig.defaults().workers(factory, 3).parallel(Update.class, false), context ->

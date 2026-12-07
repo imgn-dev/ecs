@@ -149,8 +149,9 @@ public final class EngineImpl implements Engine {
         }
         world.support().concurrent();
         parallel = new ParallelTick(count);
-        workers = startWorkers(parallel, factory, provided);
-        parallelize(infos, uses, configs.parallel(config));
+        var started = startWorkers(parallel, factory, provided);
+        workers = started;
+        started.buildOrStop(() -> parallelize(infos, uses, configs.parallel(config)));
     }
 
     @Override
@@ -389,13 +390,15 @@ public final class EngineImpl implements Engine {
                 queries[k][worker + 1] = workerContext.close();
             }
         });
-        for (var k = 0; k < indices.size(); k++) {
-            var index = indices.get(k);
-            var entry = requireNonNull(entries.get(key(systems[index])));
-            var node = new ParallelNode(world, instances[k], queries[k], entry.flags(), entry.index());
-            nodes[index] = node;
-            entry.parallel(parallel, node);
-        }
+        started.buildOrStop(() -> {
+            for (var k = 0; k < indices.size(); k++) {
+                var index = indices.get(k);
+                var entry = requireNonNull(entries.get(key(systems[index])));
+                var node = new ParallelNode(world, instances[k], queries[k], entry.flags(), entry.index());
+                nodes[index] = node;
+                entry.parallel(parallel, node);
+            }
+        });
         return started;
     }
 

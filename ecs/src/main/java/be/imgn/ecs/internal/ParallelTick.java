@@ -2,6 +2,8 @@ package be.imgn.ecs.internal;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.locks.LockSupport;
 import org.jspecify.annotations.Nullable;
@@ -11,8 +13,9 @@ import org.jspecify.annotations.Nullable;
 ///
 /// **Tick start.** The thread that ticks resets the predecessor counts from the graph's, the ready queue's slots to
 /// `-1`, its head and tail, the remaining-node counter and the registry of chunked nodes; completes the keyless roots
-/// inline and queues the others; then opens the tick: it writes a new epoch with the open bit into the join word, the
-/// release that publishes all of it, and wakes up to `k - 1` parked participants for `k` queued roots.
+/// inline, queueing what they release, and queues the other roots; then opens the tick: it writes a new epoch with the
+/// open bit into the join word, the release that publishes all of it, and wakes up to `k - 1` parked participants for
+/// the `k` nodes queued. Nothing is woken before the tick opens, since a worker woken then would find it closed.
 ///
 /// **Finding work.** A participant loops over (1) the registry, claiming a chunk of any open node, (2) the ready
 /// queue, reading the slot at its head and advancing the head by a compare-and-set only once that slot is published,
@@ -65,6 +68,10 @@ final class ParallelTick {
     private AtomicIntegerArray queue = new AtomicIntegerArray(1);
     private volatile boolean stopping;
     private int spins = DEFAULT_SPINS;
+    // While the thread that ticks completes the keyless roots, before the tick opens: completions then count what they
+    // publish instead of waking, and the opening wakes for all of it once workers can join.
+    private boolean opening;
+    private int deferred;
 
     // The tick's state, written by the thread that ticks before the open release, read by workers after their join.
     private @Nullable TickGraph graph;
@@ -139,7 +146,10 @@ final class ParallelTick {
         for (var node : graph.registry()) {
             node.reset();
         }
-        // Keyless roots complete inline: no user code runs, nothing throws.
+        // Keyless roots complete inline: no user code runs, nothing throws. Nothing is woken before the tick opens: a
+        // worker woken then would see it closed and park again.
+        opening = true;
+        deferred = 0;
         var queued = 0;
         for (var root : graph.roots()) {
             if (graph.nodes()[root].kind() == TickNode.KEYLESS) {
@@ -150,6 +160,8 @@ final class ParallelTick {
                 queued++;
             }
         }
+        opening = false;
+        queued += deferred;
         if (remaining.plain() == 0 || join.failed()) {
             finish(graph);
             return;
@@ -397,7 +409,9 @@ final class ParallelTick {
                 }
             }
         }
-        if (published > 1) {
+        if (opening) {
+            deferred += published;
+        } else if (published > 1) {
             wake(published - 1, participant);
         }
         if (remaining.decrementAndGet() == 0) {
@@ -455,19 +469,25 @@ final class ParallelTick {
                 node.abandon();
             }
         }
+        // Every slot is cleared and the failed flag reset before anything can throw, so no failure outlives its tick;
+        // a throwable recorded by several participants (one instance thrown twice) is reported once.
         var index = first.plain();
-        var failure = failures[(index + 1) * REFERENCE_STRIDE];
-        failures[(index + 1) * REFERENCE_STRIDE] = null;
+        @Nullable Throwable[] recorded = new Throwable[participants];
         for (var participant = 0; participant < participants; participant++) {
-            var other = failures[(participant + 1) * REFERENCE_STRIDE];
-            if (other != null) {
-                failures[(participant + 1) * REFERENCE_STRIDE] = null;
-                if (failure != null) {
+            recorded[participant] = failures[(participant + 1) * REFERENCE_STRIDE];
+            failures[(participant + 1) * REFERENCE_STRIDE] = null;
+        }
+        join.failed(false);
+        var failure = recorded[index];
+        if (failure != null) {
+            var reported = Collections.<Throwable>newSetFromMap(new IdentityHashMap<>());
+            reported.add(failure);
+            for (var other : recorded) {
+                if (other != null && reported.add(other)) {
                     failure.addSuppressed(other);
                 }
             }
         }
-        join.failed(false);
         if (failure instanceof RuntimeException exception) {
             throw exception;
         }
@@ -490,36 +510,34 @@ final class ParallelTick {
     }
 
     // What a participant runs, a node or a chunk, through its guard: a throwable fails the tick, not the thread.
+    // What it runs is written in a padded cell, since each participant writes its own on every hand-off; the step and
+    // its guard are read-only, and the guard's task is padded after its fields.
     private final class Step implements Runnable {
         private final int participant;
+        private final PaddedStep cell = new PaddedStep();
         private final Guard guard = new Guard(this);
-        private int node;
-        // The chunked node's index in the registry for a chunk, -1 for a node.
-        private int registry = -1;
-        private int chunk;
 
         Step(int participant) {
             this.participant = participant;
         }
 
         void start(int node) {
-            this.node = node;
-            registry = -1;
+            cell.node(node);
             execute();
         }
 
         void chunk(int registry, int chunk) {
-            this.registry = registry;
-            this.chunk = chunk;
+            cell.chunk(registry, chunk);
             execute();
         }
 
         @Override
         public void run() {
-            if (registry < 0) {
-                ParallelTick.this.start(participant, node);
+            var cell = this.cell;
+            if (cell.registry() < 0) {
+                ParallelTick.this.start(participant, cell.node());
             } else {
-                runChunk(participant, registry, chunk);
+                runChunk(participant, cell.registry(), cell.chunk());
             }
         }
 

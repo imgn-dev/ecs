@@ -1,5 +1,6 @@
 package be.imgn.ecs.benchmarks;
 
+import be.imgn.ecs.HostHandle;
 import be.imgn.ecs.SystemGroup;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.SystemInfo;
@@ -16,12 +17,20 @@ public final class Harness {
     public static final String BASELINE_GROUP = "be.imgn.ecs.benchmarks.Baseline";
 
     /// A group placeholder, before setup.
-    public static final SystemGroup NO_GROUP = delta -> {};
+    public static final SystemGroup NO_GROUP = group(delta -> {});
 
     /// A system placeholder, before setup.
     public static final GeneratedSystem NO_SYSTEM = new NoSystem();
 
     private Harness() {}
+
+    /// A group whose tick runs a loop of a benchmark instead of systems, for a benchmark method that ticks either.
+    ///
+    /// @param tick the loop
+    /// @return a group running it; its [SystemGroup#host(Class)] is unsupported
+    public static SystemGroup group(Tick tick) {
+        return new LoopGroup(tick);
+    }
 
     /// The metadata of a baseline, in the baselines' group.
     ///
@@ -31,6 +40,28 @@ public final class Harness {
     /// @return the baseline's metadata
     public static SystemInfo baseline(String host, String method, String... components) {
         return new SystemInfo(host, method, 0, BASELINE_GROUP, components);
+    }
+
+    /// A loop a benchmark ticks like a group.
+    @FunctionalInterface
+    public interface Tick {
+
+        /// Runs the loop once.
+        ///
+        /// @param delta the time step of the tick
+        void tick(float delta);
+    }
+
+    private record LoopGroup(Tick loop) implements SystemGroup {
+        @Override
+        public void tick(float delta) {
+            loop.tick(delta);
+        }
+
+        @Override
+        public <H> HostHandle<H> host(Class<H> host) {
+            throw new UnsupportedOperationException("A benchmark loop has no host");
+        }
     }
 
     private static final class NoSystem extends GeneratedSystem {

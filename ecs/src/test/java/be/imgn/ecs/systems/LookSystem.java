@@ -11,7 +11,7 @@ public final class LookSystem extends GeneratedSystem {
     private final InventoryImpl inventoryImpl = new InventoryImpl();
 
     public LookSystem(SystemInfo info, Looting host, int inventory) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.inventory = inventory;
     }

@@ -1,5 +1,7 @@
 package be.imgn.ecs;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.ecs.internal.ApiAccess;
 import be.imgn.ecs.internal.CommandBuffer;
 
@@ -13,6 +15,9 @@ import be.imgn.ecs.internal.CommandBuffer;
 /// A buffer records only while its system runs. Every recording call, including the store calls that take the
 /// buffer, throws [IllegalStateException] otherwise, before recording anything: a buffer kept by its host and used
 /// by another system, of the same group or another, or between ticks, is refused.
+///
+/// A buffer also records the activation and deactivation of systems, applied with it in record order: a system
+/// toggles systems this way during a tick, where [Activatable#activate()] and [Activatable#deactivate()] throw.
 ///
 /// The world has a buffer of its own, [World#commands()], for code between ticks: it records while a [Cursor] opened
 /// between ticks is open, and is applied when the last one returns.
@@ -54,6 +59,29 @@ public final class Commands {
     /// @since 0.1.0
     public void destroy(long entity) {
         buffer.destroy(entity);
+    }
+
+    /// Records the activation of a system or of a host's systems, applied with the buffer in record order.
+    ///
+    /// @param target a handle of this engine
+    /// @throws NullPointerException if `target` is `null`
+    /// @throws IllegalStateException if the buffer's system is not running
+    /// @throws IllegalArgumentException if `target` is a handle of another engine
+    /// @since 0.1.0
+    public void activate(Activatable target) {
+        buffer.recordActivation(requireNonNull(target, "target"), true);
+    }
+
+    /// Records the deactivation of a system or of a host's systems, applied with the buffer in record order: until
+    /// then, the target still runs.
+    ///
+    /// @param target a handle of this engine
+    /// @throws NullPointerException if `target` is `null`
+    /// @throws IllegalStateException if the buffer's system is not running
+    /// @throws IllegalArgumentException if `target` is a handle of another engine
+    /// @since 0.1.0
+    public void deactivate(Activatable target) {
+        buffer.recordActivation(requireNonNull(target, "target"), false);
     }
 
     /// Tells whether the buffer records, that is whether its system is running.

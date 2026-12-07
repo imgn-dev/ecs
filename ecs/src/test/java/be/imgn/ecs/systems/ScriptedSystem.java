@@ -10,7 +10,11 @@ public final class ScriptedSystem extends GeneratedSystem {
     private Step step = () -> {};
 
     public ScriptedSystem(SystemInfo info, List<String> log) {
-        super(info);
+        this(info, new Object(), log);
+    }
+
+    public ScriptedSystem(SystemInfo info, Object host, List<String> log) {
+        super(info, host);
         this.log = log;
     }
 

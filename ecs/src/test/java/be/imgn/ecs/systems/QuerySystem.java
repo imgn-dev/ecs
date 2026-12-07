@@ -12,7 +12,7 @@ public final class QuerySystem extends GeneratedSystem {
     private Body body = (entity, query) -> {};
 
     public QuerySystem(SystemInfo info, Query query) {
-        super(info);
+        super(info, new Object());
         this.query = query;
     }
 

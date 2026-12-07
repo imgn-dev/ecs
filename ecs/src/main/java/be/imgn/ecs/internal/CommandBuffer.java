@@ -2,6 +2,7 @@ package be.imgn.ecs.internal;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.ecs.Activatable;
 import be.imgn.ecs.Commands;
 import be.imgn.ecs.spi.Table;
 import java.util.Arrays;
@@ -16,12 +17,16 @@ import org.jspecify.annotations.Nullable;
 /// sequences are left under the current one, so a range never spans two ids.
 public final class CommandBuffer {
 
-    // An operation's code: the operation in the low OP_BITS bits, the component of an add or a remove above them.
+    // An operation's code: the operation in the low OP_BITS bits, the component of an add or a remove above them,
+    // so component ids stay below 2^28. Only a creation, an add or a remove opens a run, and only adds and removes,
+    // from ADD up, join one; an activation operation is a run of its own.
     private static final int CREATE = 0;
     private static final int DESTROY = 1;
-    private static final int ADD = 2;
-    private static final int REMOVE = 3;
-    private static final int OP_BITS = 2;
+    private static final int ACTIVATE = 2;
+    private static final int DEACTIVATE = 3;
+    private static final int ADD = 4;
+    private static final int REMOVE = 5;
+    private static final int OP_BITS = 3;
     private static final int OP_MASK = (1 << OP_BITS) - 1;
     private static final int INITIAL_CAPACITY = 16;
     private static final long SEQUENCES = 1L << Integer.SIZE;
@@ -36,9 +41,13 @@ public final class CommandBuffer {
 
     private int[] codes = new int[INITIAL_CAPACITY];
     private long[] operands = new long[INITIAL_CAPACITY];
-    // The row of an add's value in the buffer's table of its component.
+    // The row of an add's value in the buffer's table of its component, or the index of an activation operation's
+    // target in switches.
     private int[] slots = new int[INITIAL_CAPACITY];
     private int count;
+    // The targets of the activation operations, cleared with the buffer so it keeps no system past its flush.
+    private @Nullable Switch[] switches = new Switch[INITIAL_CAPACITY];
+    private int switchCount;
     // Indexed by component id, created on the first add of the component.
     private final @Nullable Table[] tables;
 
@@ -145,6 +154,24 @@ public final class CommandBuffer {
         return table;
     }
 
+    /// Records the activation or the deactivation of a handle's systems.
+    ///
+    /// @param target the handle
+    /// @param active `true` to activate, `false` to deactivate
+    /// @throws IllegalStateException if the buffer does not record
+    /// @throws IllegalArgumentException if `target` is a handle of another engine
+    public void recordActivation(Activatable target, boolean active) {
+        checkRecording();
+        if (!(target instanceof Switch toggle) || toggle.world() != world) {
+            throw new IllegalArgumentException(target + " is a handle of another engine");
+        }
+        if (switchCount == switches.length) {
+            switches = Arrays.copyOf(switches, switchCount * 2);
+        }
+        switches[switchCount] = toggle;
+        append(active ? ACTIVATE : DEACTIVATE, 0, switchCount++);
+    }
+
     /// Drops the addition just recorded, whose value could not be copied.
     void unrecord() {
         count--;
@@ -181,6 +208,11 @@ public final class CommandBuffer {
         var i = 0;
         while (i < count) {
             var op = codes[i] & OP_MASK;
+            if (op == ACTIVATE || op == DEACTIVATE) {
+                requireNonNull(switches[slots[i]]).set(op == ACTIVATE);
+                i++;
+                continue;
+            }
             var operand = operands[i];
             var end = i + 1;
             if (op != DESTROY) {
@@ -339,6 +371,8 @@ public final class CommandBuffer {
             return true;
         }
         count = 0;
+        Arrays.fill(switches, 0, switchCount, null);
+        switchCount = 0;
         for (var table : tables) {
             if (table != null && table.size() != 0) {
                 table.clear();

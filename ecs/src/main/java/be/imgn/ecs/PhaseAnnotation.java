@@ -10,8 +10,9 @@ import java.lang.annotation.Target;
 /// Marks an annotation type as a phase of a group: a method annotated with it is a system of that group, run in the
 /// phase's place within the group's tick.
 ///
-/// A phase is a second way to declare a system, beside a group annotation; there is no `@System` annotation, since
-/// the name would shadow `java.lang.System`. The [package documentation][be.imgn.ecs] lists both ways.
+/// A phase is one of the three ways to declare a system, beside a [GroupingAnnotation] group and [Standalone]; there
+/// is no `@System` annotation, since the name would shadow `java.lang.System`. The
+/// [package documentation][be.imgn.ecs] lists the three ways.
 ///
 /// ```java
 /// @PhaseAnnotation(group = Update.class, after = PostUpdate.class)

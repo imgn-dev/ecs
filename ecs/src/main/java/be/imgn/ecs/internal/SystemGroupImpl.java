@@ -1,39 +1,57 @@
 package be.imgn.ecs.internal;
 
 import static be.imgn.gaia.core.base.Preconditions.checkState;
+import static java.util.Objects.requireNonNull;
 
+import be.imgn.ecs.HostHandle;
 import be.imgn.ecs.SystemGroup;
 import be.imgn.ecs.spi.GeneratedSystem;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// The systems of one group, in their defined order, each with its buffer (`null` for a system without `Commands`
-/// or `Store` parameter), and its flush points: the positions of its `@Flush` systems, ascending. A flush point
-/// belongs to the schedule: it applies whether or not its system did anything that tick (an interval system that does
-/// not fire returns at once from `run`).
+/// or `Store` parameter) and its active flag, and its flush points: the positions of its `@Flush` systems,
+/// ascending. A flush point belongs to the schedule: it applies whether or not its system did anything that tick (an
+/// interval system that does not fire returns at once from `run`, an inactive system does not run).
 final class SystemGroupImpl implements SystemGroup {
 
+    private final String name;
     private final WorldImpl world;
     private final Flusher flusher;
     private final GeneratedSystem[] systems;
     private final @Nullable CommandBuffer[] buffers;
     private final int[] flushes;
+    private final boolean[] active;
+    // The positions of each host's systems, by host binary name, in every phase of the group.
+    private final Map<String, int[]> hosts = new HashMap<>();
 
-    SystemGroupImpl(WorldImpl world, GeneratedSystem[] systems, @Nullable CommandBuffer[] buffers, int[] flushes) {
+    SystemGroupImpl(
+            String name, WorldImpl world, GeneratedSystem[] systems, @Nullable CommandBuffer[] buffers, int[] flushes) {
+        this.name = name;
         this.world = world;
         flusher = world.flusher();
         this.systems = systems;
         this.buffers = buffers;
         this.flushes = flushes;
+        active = new boolean[systems.length];
+        Arrays.fill(active, true);
+        var positions = new HashMap<String, List<Integer>>();
+        for (var i = 0; i < systems.length; i++) {
+            positions
+                    .computeIfAbsent(systems[i].info().host(), host -> new ArrayList<>())
+                    .add(i);
+        }
+        positions.forEach((host, indices) ->
+                hosts.put(host, indices.stream().mapToInt(Integer::intValue).toArray()));
     }
 
     @Override
     public void tick(float delta) {
-        // One comparison pair rejects negatives, infinities and NaN, which fails every comparison.
-        if (!(delta >= 0f && delta <= Float.MAX_VALUE)) {
-            throw new IllegalArgumentException("delta must be finite and not negative: " + delta);
-        }
-        checkState(!world.ticking(), "A tick of this engine is running");
-        checkState(world.openCursors() == 0, "A cursor opened between ticks is open: close it before ticking");
+        checkTick(world, delta);
         world.ticking(true);
         // One try around the whole loop, not one per system, which would change what C2 makes of the loop.
         var completed = false;
@@ -45,18 +63,22 @@ final class SystemGroupImpl implements SystemGroup {
             if (systems.length != 0) {
                 var buffers = this.buffers;
                 var flushes = this.flushes;
+                var active = this.active;
                 var unapplied = 0;
                 var nextFlush = 0;
                 var flushAt = flushes.length == 0 ? -1 : flushes[0];
                 var i = 0;
                 do {
-                    var buffer = buffers[i];
-                    if (buffer != null) {
-                        buffer.recording(true);
-                    }
-                    systems[i].run(delta);
-                    if (buffer != null) {
-                        buffer.recording(false);
+                    // Read once per system per tick: a flush may apply a deactivation of a later system.
+                    if (active[i]) {
+                        var buffer = buffers[i];
+                        if (buffer != null) {
+                            buffer.recording(true);
+                        }
+                        systems[i].run(delta);
+                        if (buffer != null) {
+                            buffer.recording(false);
+                        }
                     }
                     if (i == flushAt) {
                         flusher.flush(buffers, unapplied, i + 1);
@@ -69,10 +91,71 @@ final class SystemGroupImpl implements SystemGroup {
             completed = true;
         } finally {
             if (!completed) {
-                discard();
+                discard(buffers);
             }
             world.ticking(false);
         }
+    }
+
+    @Override
+    public <H> HostHandle<H> host(Class<H> host) {
+        requireNonNull(host, "host");
+        var indices = hosts.get(host.getName());
+        if (indices == null) {
+            throw new IllegalArgumentException(host.getName() + " has no system in group " + name);
+        }
+        return new HostView<>(this, host.getName(), indices, SystemEntry.bean(host, systems[indices[0]]));
+    }
+
+    /// Checks a tick, of a group or of one system, in the order both document: the delta, then a running tick, then
+    /// an open cursor.
+    static void checkTick(WorldImpl world, float delta) {
+        // One comparison pair rejects negatives, infinities and NaN, which fails every comparison.
+        if (!(delta >= 0f && delta <= Float.MAX_VALUE)) {
+            throw new IllegalArgumentException("delta must be finite and not negative: " + delta);
+        }
+        checkState(!world.ticking(), "A tick of this engine is running");
+        checkState(world.openCursors() == 0, "A cursor opened between ticks is open: close it before ticking");
+    }
+
+    // A failed tick discards every buffer it ran: what an earlier flush applied stays, the rest is dropped and its
+    // provisional handles are stale. Discarding never throws, so the failure that stopped the tick propagates.
+    static void discard(@Nullable CommandBuffer[] buffers) {
+        for (var buffer : buffers) {
+            if (buffer != null) {
+                buffer.recording(false);
+                buffer.discard();
+            }
+        }
+    }
+
+    String name() {
+        return name;
+    }
+
+    WorldImpl world() {
+        return world;
+    }
+
+    /// Returns the active flags, by position in the defined order; shared with the handles, never copied.
+    boolean[] active() {
+        return active;
+    }
+
+    /// Returns the system at a position in the defined order.
+    GeneratedSystem system(int position) {
+        return systems[position];
+    }
+
+    /// Returns the buffer of the system at a position in the defined order.
+    @Nullable
+    CommandBuffer buffer(int position) {
+        return buffers[position];
+    }
+
+    /// Returns the number of systems in the group.
+    int size() {
+        return systems.length;
     }
 
     /// Returns the group's systems, in their defined order; for tests.
@@ -83,16 +166,5 @@ final class SystemGroupImpl implements SystemGroup {
     /// Returns the group's flush points; for tests.
     int[] flushes() {
         return flushes.clone();
-    }
-
-    // A failed tick discards every buffer of the group: what an earlier flush applied stays, the rest is dropped and
-    // its provisional handles are stale. Discarding never throws, so the failure that stopped the tick propagates.
-    private void discard() {
-        for (var buffer : buffers) {
-            if (buffer != null) {
-                buffer.recording(false);
-                buffer.discard();
-            }
-        }
     }
 }

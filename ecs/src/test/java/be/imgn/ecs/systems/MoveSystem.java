@@ -14,7 +14,7 @@ public final class MoveSystem extends GeneratedSystem {
     private final VelocityImpl velocityImpl = new VelocityImpl();
 
     public MoveSystem(SystemInfo info, Movement host, int position, int velocity) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.position = position;
         this.velocity = velocity;

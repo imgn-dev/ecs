@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeMap;
@@ -147,7 +148,10 @@ public final class Schedule {
 
         void build(Schedule schedule) {
             for (var info : systems) {
-                groups.add(info.group());
+                var group = info.group();
+                if (group != null) {
+                    groups.add(group);
+                }
             }
             for (var descriptor : descriptors.values()) {
                 groups.add(descriptor.group());
@@ -168,10 +172,14 @@ public final class Schedule {
             for (var descriptor : descriptors.values()) {
                 addPhase(descriptor.phase(), n);
             }
+            // A standalone system is a node without edges: it belongs to no group's order.
             for (var index : sorted) {
-                var entry = entry(systems.get(index).phase());
-                edges.add(entry, index);
-                edges.add(index, entry + 1);
+                var phase = systems.get(index).phase();
+                if (phase != null) {
+                    var entry = entry(phase);
+                    edges.add(entry, index);
+                    edges.add(index, entry + 1);
+                }
             }
             addPhaseEdges();
             addConstraintEdges(sorted);
@@ -235,23 +243,29 @@ public final class Schedule {
 
         private void checkSystemPhases() {
             for (var info : systems) {
-                if (info.phase().equals(info.group())) {
-                    var phase = descriptors.get(info.group());
-                    if (phase != null) {
-                        throw new IllegalStateException("System " + info + " records group " + info.group()
-                                + ", which is now a phase of group " + phase.group() + ": recompile " + info.host());
+                var group = info.group();
+                var phase = info.phase();
+                if (group == null || phase == null) {
+                    continue;
+                }
+                if (phase.equals(group)) {
+                    var descriptor = descriptors.get(group);
+                    if (descriptor != null) {
+                        throw new IllegalStateException(
+                                "System " + info + " records group " + group + ", which is now a phase of group "
+                                        + descriptor.group() + ": recompile " + info.host());
                     }
                     continue;
                 }
-                var descriptor = descriptors.get(info.phase());
+                var descriptor = descriptors.get(phase);
                 if (descriptor == null) {
-                    throw new IllegalStateException("System " + info + " is in phase " + info.phase()
+                    throw new IllegalStateException("System " + info + " is in phase " + phase
                             + ", which has no descriptor: compile it with ecs-processor");
                 }
-                if (!descriptor.group().equals(info.group())) {
-                    throw new IllegalStateException("System " + info + " records group " + info.group()
-                            + " for phase " + info.phase() + ", whose descriptor names group " + descriptor.group()
-                            + ": recompile " + info.host());
+                if (!descriptor.group().equals(group)) {
+                    throw new IllegalStateException("System " + info + " records group " + group + " for phase "
+                            + phase + ", whose descriptor names group " + descriptor.group() + ": recompile "
+                            + info.host());
                 }
             }
         }
@@ -310,31 +324,18 @@ public final class Schedule {
             }
             var form = (constraint.before() ? "@Before(" : "@After(") + constraint.host();
             if (!constraint.method().isEmpty()) {
-                for (var target : hosted) {
-                    var other = systems.get(target);
-                    if (other.method().equals(constraint.method())) {
-                        if (!other.group().equals(info.group())) {
-                            throw new IllegalStateException("System " + info + " is in group " + info.group()
-                                    + ", but its " + form + ", method = \"" + constraint.method() + "\") names "
-                                    + other + ", which is in group " + other.group()
-                                    + ": a constraint orders systems of one group");
-                        }
-                        return List.of(target);
-                    }
-                }
-                throw new IllegalStateException("System " + info + "'s " + form + ", method = \"" + constraint.method()
-                        + "\") names no system of " + constraint.host());
+                return List.of(precise(info, constraint, hosted, form));
             }
             var targets = new ArrayList<Integer>();
             for (var target : hosted) {
                 var other = systems.get(target);
-                if (other.group().equals(info.group()) && other.phase().equals(info.phase())) {
+                if (Objects.equals(other.group(), info.group()) && Objects.equals(other.phase(), info.phase())) {
                     targets.add(target);
                 }
             }
             if (targets.isEmpty()) {
                 var inGroup = hosted.stream()
-                        .anyMatch(target -> systems.get(target).group().equals(info.group()));
+                        .anyMatch(target -> Objects.equals(systems.get(target).group(), info.group()));
                 throw new IllegalStateException("System " + info + "'s " + form + ") names no system of "
                         + constraint.host() + " in group " + info.group() + " and phase " + info.phase()
                         + (inGroup
@@ -342,6 +343,29 @@ public final class Schedule {
                                 : ": name a host with systems in group " + info.group()));
             }
             return targets;
+        }
+
+        // The precise target of a constraint naming a method, which must be a system of the constraining system's
+        // group.
+        private int precise(SystemInfo info, OrderingConstraint constraint, List<Integer> hosted, String form) {
+            var named = form + ", method = \"" + constraint.method() + "\")";
+            for (var target : hosted) {
+                var other = systems.get(target);
+                if (other.method().equals(constraint.method())) {
+                    if (other.group() == null) {
+                        throw new IllegalStateException("System " + info + "'s " + named + " names " + other
+                                + ", which is @Standalone: standalone systems are not ordering targets");
+                    }
+                    if (!Objects.equals(other.group(), info.group())) {
+                        throw new IllegalStateException("System " + info + " is in group " + info.group() + ", but its "
+                                + named + " names " + other + ", which is in group " + other.group()
+                                + ": a constraint orders systems of one group");
+                    }
+                    return target;
+                }
+            }
+            throw new IllegalStateException(
+                    "System " + info + "'s " + named + " names no system of " + constraint.host());
         }
 
         private void order(Schedule schedule, int nodeCount) {
@@ -358,9 +382,9 @@ public final class Schedule {
             var released = 0;
             while (!ready.isEmpty()) {
                 var node = ready.next();
-                if (node < systems.size()) {
-                    byGroup.computeIfAbsent(systems.get(node).group(), group -> new IntPairs())
-                            .add(node, 0);
+                var group = node < systems.size() ? systems.get(node).group() : null;
+                if (group != null) {
+                    byGroup.computeIfAbsent(group, key -> new IntPairs()).add(node, 0);
                 }
                 released++;
                 for (var successor : graph.successors(node)) {
@@ -436,7 +460,8 @@ public final class Schedule {
         private String group(int node) {
             var n = systems.size();
             if (node < n) {
-                return systems.get(node).group();
+                // A node of a cycle has edges, so it is a grouped system.
+                return requireNonNull(systems.get(node).group(), "group");
             }
             var phase = nodePhases.get(node - n);
             var descriptor = descriptors.get(phase);

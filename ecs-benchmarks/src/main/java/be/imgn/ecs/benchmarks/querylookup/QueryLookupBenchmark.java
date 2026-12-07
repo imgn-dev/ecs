@@ -113,16 +113,17 @@ public class QueryLookupBenchmark {
         this.loops = loops;
         baselines.idiomatic().set(lookup, operation, handles);
         var idiomatic = baselines.idiomatic();
-        idiomaticBaseline = idiomatic::run;
+        idiomaticBaseline = Harness.group(idiomatic::run);
         var count = operation == Operation.COUNT;
         if (setting == Setting.PARAMETER) {
             accessor = engine.systems(count ? LookupCount.class : LookupContains.class);
             baselines.count().matching(lookup);
             baselines.contains().matching(lookup);
-            accessorBaseline = count ? baselines.count()::run : baselines.contains()::run;
+            accessorBaseline = Harness.group(count ? baselines.count()::run : baselines.contains()::run);
         } else {
-            accessor = count ? delta -> loops.count() : delta -> loops.contains();
-            accessorBaseline = count ? delta -> loops.countBaseline() : delta -> loops.containsBaseline();
+            accessor = Harness.group(count ? delta -> loops.count() : delta -> loops.contains());
+            accessorBaseline =
+                    Harness.group(count ? delta -> loops.countBaseline() : delta -> loops.containsBaseline());
         }
     }
 

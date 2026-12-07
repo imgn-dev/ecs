@@ -9,9 +9,9 @@ import java.lang.annotation.Target;
 /// Marks an annotation type as a group: a method annotated with it is a system of that group, and the annotation
 /// type is the group's key in [Engine#systems(Class)].
 ///
-/// This is one of the two ways to declare a system, beside a [PhaseAnnotation] of a group: there is no `@System`
-/// annotation, since the name would shadow `java.lang.System` in every class that imports it. Declare a group
-/// annotation and put it on the system methods:
+/// This is one of the three ways to declare a system, beside a [PhaseAnnotation] of a group and [Standalone]: there
+/// is no `@System` annotation, since the name would shadow `java.lang.System` in every class that imports it.
+/// Declare a group annotation and put it on the system methods:
 ///
 /// ```java
 /// @GroupingAnnotation

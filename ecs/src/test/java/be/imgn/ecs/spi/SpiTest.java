@@ -82,6 +82,35 @@ class SpiTest {
     }
 
     @Test
+    void aStandaloneSystemInfoHasNoGroupNorPhaseNorConstraintNorFlush() {
+        var info = new SystemInfo("a.Host", "m", 0, null, "a.C").withInterval(0.5f);
+
+        assertThat(info.group()).isNull();
+        assertThat(info.phase()).isNull();
+        assertThat(info.interval()).isEqualTo(0.5f);
+        assertThat(info.withConstraints().constraints()).isEmpty();
+        assertThatThrownBy(() -> info.withPhase("a.P"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("A standalone system has no phase: a.Host#m");
+        assertThatThrownBy(() -> info.withConstraints(new OrderingConstraint(true, "b.B", "")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("A standalone system cannot be ordered: a.Host#m");
+        assertThatThrownBy(() -> new SystemInfo("a.Host", "m", 0, null, true))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A standalone system cannot be @Flush: a.Host#m");
+    }
+
+    @Test
+    @SuppressWarnings("NullAway")
+    void aGeneratedSystemRejectsANullHost() {
+        assertThatThrownBy(() -> new GeneratedSystem(new SystemInfo("a.Host", "m", 0, "a.G"), null) {
+                    @Override
+                    public void run(float delta) {}
+                })
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     @SuppressWarnings("NullAway")
     void systemInfoRejectsANullComponent() {
         assertThatThrownBy(() -> new SystemInfo("a.Host", "move", 0, "a.G", "a.C", null))
@@ -178,7 +207,8 @@ class SpiTest {
 
     @Test
     void generatedSystemGrowsItsTables() {
-        var system = new GeneratedSystem(new SystemInfo("a.Host", "m", 0, "a.G", "a.C")) {
+        var host = new Object();
+        var system = new GeneratedSystem(new SystemInfo("a.Host", "m", 0, "a.G", "a.C"), host) {
             @Override
             public void run(float delta) {}
 
@@ -193,6 +223,7 @@ class SpiTest {
         }
 
         assertThat(system.count()).isEqualTo(20);
+        assertThat(system.host()).isSameAs(host);
     }
 
     @Test

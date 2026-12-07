@@ -11,7 +11,7 @@ public final class HealSystem extends GeneratedSystem {
     private final HealthImpl healthImpl = new HealthImpl();
 
     public HealSystem(SystemInfo info, Healing host, int health) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.health = health;
     }

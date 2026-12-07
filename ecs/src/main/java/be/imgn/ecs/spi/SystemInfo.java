@@ -1,16 +1,18 @@
 package be.imgn.ecs.spi;
 
 import static be.imgn.gaia.core.base.Preconditions.checkArgument;
+import static be.imgn.gaia.core.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// The metadata of a system, reported to the engine by its generated class. Immutable.
 ///
 /// @since 0.1.0
 public final class SystemInfo extends MemberInfo {
 
-    private final String group;
+    private final @Nullable String group;
     private final boolean flush;
     private final List<String> components;
     private final AspectNames aspect;
@@ -21,12 +23,12 @@ public final class SystemInfo extends MemberInfo {
     /// @param host the host class's binary name
     /// @param method the system method's name
     /// @param declarationIndex the method's index among the host's members, in declaration order
-    /// @param group the binary name of the system's group annotation
+    /// @param group the binary name of the system's group annotation, or `null` for a `@Standalone` system
     /// @param components the binary names of the component parameters' types, in parameter order
-    /// @throws NullPointerException if an argument, or an element of `components`, is `null`
+    /// @throws NullPointerException if an argument other than `group`, or an element of `components`, is `null`
     /// @throws IllegalArgumentException if `declarationIndex` is negative
     /// @since 0.1.0
-    public SystemInfo(String host, String method, int declarationIndex, String group, String... components) {
+    public SystemInfo(String host, String method, int declarationIndex, @Nullable String group, String... components) {
         this(host, method, declarationIndex, group, false, components);
     }
 
@@ -36,16 +38,22 @@ public final class SystemInfo extends MemberInfo {
     /// @param host the host class's binary name
     /// @param method the system method's name
     /// @param declarationIndex the method's index among the host's members, in declaration order
-    /// @param group the binary name of the system's group annotation
+    /// @param group the binary name of the system's group annotation, or `null` for a `@Standalone` system
     /// @param flush whether the method is annotated `@Flush`
     /// @param components the binary names of the component parameters' types, in parameter order
-    /// @throws NullPointerException if an argument, or an element of `components`, is `null`
-    /// @throws IllegalArgumentException if `declarationIndex` is negative
+    /// @throws NullPointerException if an argument other than `group`, or an element of `components`, is `null`
+    /// @throws IllegalArgumentException if `declarationIndex` is negative, or if a standalone system is `@Flush`
     /// @since 0.1.0
     public SystemInfo(
-            String host, String method, int declarationIndex, String group, boolean flush, String... components) {
+            String host,
+            String method,
+            int declarationIndex,
+            @Nullable String group,
+            boolean flush,
+            String... components) {
         super(host, method, declarationIndex);
-        this.group = requireNonNull(group, "group");
+        checkArgument(group != null || !flush, "A standalone system cannot be @Flush: %s#%s", host, method);
+        this.group = group;
         this.flush = flush;
         this.components = List.of(components);
         aspect = new AspectNames(this.components, List.of(), List.of());
@@ -83,9 +91,11 @@ public final class SystemInfo extends MemberInfo {
     /// @param phase the binary name of the system's phase annotation, or of its group annotation for the main phase
     /// @return a copy in that phase
     /// @throws NullPointerException if `phase` is `null`
+    /// @throws IllegalStateException if the system is standalone
     /// @since 0.1.0
     public SystemInfo withPhase(String phase) {
         requireNonNull(phase, "phase");
+        checkState(group != null, "A standalone system has no phase: %s", this);
         return new SystemInfo(this, aspect, new Placement(phase, placement.interval(), placement.constraints()));
     }
 
@@ -108,17 +118,19 @@ public final class SystemInfo extends MemberInfo {
     /// @param constraints the constraints, in declaration order
     /// @return a copy with those constraints
     /// @throws NullPointerException if the array, or one of its elements, is `null`
+    /// @throws IllegalStateException if the system is standalone and `constraints` is not empty
     /// @since 0.1.0
     public SystemInfo withConstraints(OrderingConstraint... constraints) {
+        checkState(group != null || constraints.length == 0, "A standalone system cannot be ordered: %s", this);
         return new SystemInfo(
                 this, aspect, new Placement(placement.phase(), placement.interval(), List.of(constraints)));
     }
 
     /// Returns the binary name of the system's group annotation.
     ///
-    /// @return the group annotation's binary name
+    /// @return the group annotation's binary name, or `null` for a `@Standalone` system
     /// @since 0.1.0
-    public String group() {
+    public @Nullable String group() {
         return group;
     }
 
@@ -165,9 +177,10 @@ public final class SystemInfo extends MemberInfo {
 
     /// Returns the binary name of the system's phase.
     ///
-    /// @return the phase annotation's binary name, or the group annotation's for the main phase
+    /// @return the phase annotation's binary name, the group annotation's for the main phase, or `null` for a
+    /// `@Standalone` system
     /// @since 0.1.0
-    public String phase() {
+    public @Nullable String phase() {
         return placement.phase();
     }
 
@@ -194,5 +207,5 @@ public final class SystemInfo extends MemberInfo {
 
     private record AspectNames(List<String> all, List<String> none, List<String> any) {}
 
-    private record Placement(String phase, float interval, List<OrderingConstraint> constraints) {}
+    private record Placement(@Nullable String phase, float interval, List<OrderingConstraint> constraints) {}
 }

@@ -3,6 +3,7 @@ package be.imgn.ecs.spi;
 import static java.util.Objects.requireNonNull;
 
 import java.util.Arrays;
+import org.jspecify.annotations.Nullable;
 
 /// A system, generated as `$Host$$method$$System`: the loop calling the host's method for every matching entity.
 ///
@@ -24,14 +25,27 @@ public abstract class GeneratedSystem {
     protected int tableCount;
 
     private final SystemInfo info;
+    private final @Nullable Object host;
 
-    /// Creates a system.
+    /// Creates a system without its host, as code generated before handles did.
     ///
     /// @param info the system's metadata
     /// @throws NullPointerException if `info` is `null`
     /// @since 0.1.0
     protected GeneratedSystem(SystemInfo info) {
         this.info = requireNonNull(info, "info");
+        host = null;
+    }
+
+    /// Creates a system.
+    ///
+    /// @param info the system's metadata
+    /// @param host the host instance the system's method is called on
+    /// @throws NullPointerException if an argument is `null`
+    /// @since 0.1.0
+    protected GeneratedSystem(SystemInfo info, Object host) {
+        this.info = requireNonNull(info, "info");
+        this.host = requireNonNull(host, "host");
     }
 
     /// Returns the system's metadata.
@@ -40,6 +54,14 @@ public abstract class GeneratedSystem {
     /// @since 0.1.0
     public final SystemInfo info() {
         return info;
+    }
+
+    /// Returns the host instance the system's method is called on; read once, when the engine is built.
+    ///
+    /// @return the host instance, or `null` for a system created without it
+    /// @since 0.1.0
+    public final @Nullable Object host() {
+        return host;
     }
 
     /// Appends a matching table; engine-only.

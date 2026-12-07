@@ -1,5 +1,6 @@
 package be.imgn.ecs.internal;
 
+import static be.imgn.gaia.core.base.Preconditions.checkArgument;
 import static be.imgn.gaia.core.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
@@ -7,7 +8,9 @@ import be.imgn.ecs.Commands;
 import be.imgn.ecs.Engine;
 import be.imgn.ecs.EngineConfig;
 import be.imgn.ecs.Query;
+import be.imgn.ecs.Standalone;
 import be.imgn.ecs.SystemGroup;
+import be.imgn.ecs.SystemHandle;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.EngineContext;
 import be.imgn.ecs.spi.GeneratedSystem;
@@ -25,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -39,6 +43,8 @@ public final class EngineImpl implements Engine {
     private final GeneratedSystem[] systems;
     private final @Nullable AspectMasks[] masks;
     private final Map<String, SystemGroupImpl> groups = new HashMap<>();
+    // Every system, grouped or standalone, by host binary name and method name.
+    private final Map<String, SystemEntry> entries = new HashMap<>();
     private final Schedule schedule;
     private final Context context;
 
@@ -70,7 +76,29 @@ public final class EngineImpl implements Engine {
         }
         schedule = new Schedule(infos, phases);
         for (var group : schedule.groups()) {
-            groups.put(group, group(schedule.order(group), schedule.flushes(group)));
+            var impl = group(group, schedule.order(group), schedule.flushes(group));
+            groups.put(group, impl);
+            var optional = Optional.<SystemGroup>of(impl);
+            for (var position = 0; position < impl.size(); position++) {
+                var system = impl.system(position);
+                entries.put(
+                        key(system),
+                        new SystemEntry(world, system, impl.buffer(position), impl.active(), position, optional));
+            }
+        }
+        // A standalone system belongs to no group: its flag is its own.
+        for (var system : systems) {
+            if (system.info().group() == null) {
+                entries.put(
+                        key(system),
+                        new SystemEntry(
+                                world,
+                                system,
+                                context.buffer(system.info()),
+                                new boolean[] {true},
+                                0,
+                                Optional.empty()));
+            }
         }
         world.listen(this::match);
     }
@@ -83,23 +111,48 @@ public final class EngineImpl implements Engine {
     @Override
     public SystemGroup systems(Class<? extends Annotation> group) {
         requireNonNull(group, "group");
+        checkArgument(
+                group != Standalone.class,
+                "Standalone systems form no group: tick each one through engine.system(host, method)");
         var name = group.getName();
         var owner = schedule.groupOf(name);
         if (owner != null) {
             throw new IllegalArgumentException(
                     name + " is a phase of group " + owner + ": tick the group, which runs every phase of it");
         }
-        return groups.computeIfAbsent(name, key -> group(new int[0], new int[0]));
+        return groups.computeIfAbsent(name, key -> group(key, new int[0], new int[0]));
     }
 
-    private SystemGroupImpl group(int[] order, int[] flushes) {
+    @Override
+    public <H> SystemHandle<H> system(Class<H> host, String method) {
+        requireNonNull(host, "host");
+        requireNonNull(method, "method");
+        var entry = entries.get(host.getName() + "#" + method);
+        if (entry == null) {
+            throw new IllegalArgumentException("No system " + host.getName() + "#" + method);
+        }
+        return new SystemView<>(entry, SystemEntry.bean(host, entry.system()));
+    }
+
+    @Override
+    public boolean hasSystem(Class<?> host, String method) {
+        requireNonNull(host, "host");
+        requireNonNull(method, "method");
+        return entries.containsKey(host.getName() + "#" + method);
+    }
+
+    private static String key(GeneratedSystem system) {
+        return system.info().host() + "#" + system.info().method();
+    }
+
+    private SystemGroupImpl group(String name, int[] order, int[] flushes) {
         var members = new GeneratedSystem[order.length];
         @Nullable CommandBuffer[] buffers = new CommandBuffer[order.length];
         for (var i = 0; i < order.length; i++) {
             members[i] = systems[order[i]];
             buffers[i] = context.buffer(members[i].info());
         }
-        return new SystemGroupImpl(world, members, buffers, flushes);
+        return new SystemGroupImpl(name, world, members, buffers, flushes);
     }
 
     // A no-entity system gets no masks, so no table: it runs once per tick, with no entity.

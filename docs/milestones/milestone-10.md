@@ -1,35 +1,17 @@
 # Milestone 10: Templates
 
-## Affected by component-shapes
-
-[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
-revised before its own plan. Line numbers refer to this file.
-
-- Lines 26–27, 123: `with(value)` copies "a data component's fields" → its stored members (fields and accessor
-  columns), read through the component's own members.
-- Lines 28–30: `new Enemy()` and "defaults are spelled `with(new C())`": `Enemy` is an interface in the vision; a
-  default of any shape is `with(world.newValue(C.class))`, a detached `$C$$Impl` holding the defaults.
-- Lines 78–80: the provisional-handle check on "every `@EntityRef` field" → every `@EntityRef` member, accessors
-  included.
-- Lines 151–155: `final class Bow` → non-final; "required: defaults and descriptors use it" is stale: `$C$$Impl`
-  calls the no-argument constructor, or else the only non-private one with zero-valued arguments.
-- Lines 161–162, 176, 182, 188–189: `new Position()`, `new Velocity()`, `position.x = x` →
-  `world.newValue(...)`, `position.x(x)` (accessor interfaces, as vision §7.12 shows).
-- Lines 216–217: `final class Turret`/`Hull` → non-final (`Hull`, a tag, may be an empty interface).
-- Lines 321–332: the flyweight-structured baseline (per-spawn value "through a flyweight") → one baseline per
-  component shape.
-- Line 335: `gc.alloc.rate.norm` < 0.01 B/op → exact per-thread allocation counts over N ticks.
-
 ## Scope
 
 - **Template builder** (vision §7.12, [templates](../decisions/templates.md)): `world.template()` returns a
-  `Template.Builder`; `with(value)` copies a data component's fields in (references shallowly, through its
-  descriptor, looked up by class: setup-time), `tag(Class)` adds a tag, `build()` returns an immutable `Template`.
-  Adding a component twice keeps the last value. `with` given a tag instance adds that tag, as `world.add(entity,
-  new Enemy())` does (Milestone 2); `tag` given a data component class throws `IllegalArgumentException` pointing to
-  `with` (defaults are spelled `with(new C())`), so a relationship can only be added with a value, never by class (it
-  has no default target); a class or value that is not a component throws
-  `IllegalArgumentException`. An empty template (`world.template().build()`) is legal: spawning it is a create. Like
+  `Template.Builder`; `with(value)` copies a data component's stored members in (fields and accessor columns, read
+  through the component's own members by its descriptor's `copyIn`, references shallowly; the component is resolved
+  from the value's class as `world.add` resolves it: setup-time), `tag(Class)` adds a tag, `build()` returns an
+  immutable `Template`. Adding a component twice keeps the last value. `with` given a tag instance adds that tag, as
+  `world.add(entity, value)` does (Milestone 2); `tag` given a data component class throws `IllegalArgumentException`
+  pointing to `with` (a default of any shape is spelled `with(world.newValue(C.class))`, a detached `$C$$Impl`
+  holding the defaults), so a relationship can only be added with a value, never by class (it has no default
+  target); a class or value that is not a component throws `IllegalArgumentException`. An empty template
+  (`world.template().build()`) is legal: spawning it is a create. Like
   `world.store`, `world.template()` throws `IllegalStateException` during a tick (§7.5) and when called from an
   observer; so do `template.derive()` and `build()`, which a system or observer could otherwise reach through a
   template or a builder kept from setup: building may create and match a table (below), which would append to match
@@ -49,19 +31,25 @@ revised before its own plan. Line numbers refer to this file.
   `tag` add or replace components, and `build()` makes a new, independent template. The base is unchanged. Removing a
   component in a derived template is not provided: build another template.
 - **Spawning** (§7.12, §7.3): `world.spawn(template)` between ticks and `commands.spawn(template)` during a tick (or
-  into `world.commands()` while a cursor is open). A spawn creates the entity and inserts one row into the cached target
-  table with one `System.arraycopy` per column from the template's row: no transition lookup, no allocation, no per-type
-  code. `world.spawn` is structural: it throws `IllegalStateException` during a tick, while a cursor is open and when
-  called from an observer (Milestone 8's rule). `commands.spawn` checks the buffer's `recording` flag first, like every
-  recording call (Milestone 2: `IllegalStateException` unless the buffer's owner runs), then records the operation with
-  the template in a preallocated operand column and returns a provisional handle (Milestone 2), resolved at the flush in
-  buffer order like `commands.create()` (a create for Milestone 2's resolution rule). Spawning a template built by
-  another world throws `IllegalArgumentException` (one reference comparison).
+  into `world.commands()` while a cursor is open). A spawn creates the entity and inserts one row into the cached
+  target table with one cell copy per column from the template's row (Milestone 1's per-kind copy, as `Table.moveRow`
+  does, over two tables of the same layout): no transition lookup, no allocation, no per-type code. `world.spawn` is
+  structural: it throws `IllegalStateException` during a tick, while a cursor is open and when called from an
+  observer (Milestone 8's rule). `commands.spawn` checks the buffer's `recording` flag first, like every recording
+  call (Milestone 2: `IllegalStateException` unless the buffer's owner runs), then records the operation with the
+  template in a side array indexed by the operation's slot (Milestone 5's pattern for activations, grown by doubling
+  and kept) and returns a provisional handle (Milestone 2), resolved at the flush in buffer order like
+  `commands.create()` (a create for Milestone 2's resolution rule). Spawning a template built by another world throws
+  `IllegalArgumentException` (one reference comparison).
 - **Per-spawn values** (§7.12 *Per-spawn values*): adding a component the spawned entity already has overwrites it in
   place (Milestone 2), so a parameterized recipe is a plain method of an injected class taking the caller's
   `Commands` and stores; nothing new is needed beyond spawning, and this milestone tests and benchmarks the pattern.
-  A relationship whose target varies per spawn stays out of the template and is added per spawn (one add, one row
-  move): a template's relationship target is fixed when the template is built.
+  A relationship whose target varies per spawn stays out of the template and is added per spawn: a template's
+  relationship target is fixed when the template is built. In a buffer, a spawn and the adds and removes that follow
+  it on its provisional handle form one run, as a create and its run do (Milestone 2): the entity is inserted straight
+  into the table the run ends in, the template's cells copied there, then the run's added values in record order, so
+  the per-spawn overwrite and a per-spawn relationship cost no row move. The result is that of applying them one by
+  one.
 - **Spawns and change detection** (§7.7): the inserted row's stamp columns get `added` and `changed` (tags: `added`
   only, Milestone 7) set to the current counter for every tracked component, and the table's latest stamps are raised. A
   per-spawn overwrite stamps `changed` again (Milestone 7's overwrite rule).
@@ -75,22 +63,24 @@ revised before its own plan. Line numbers refer to this file.
     `changed` and fires no event. Code whose add observers must see per-spawn values between ticks records the spawn
     and its adds into `world.commands()` under an open cursor, or runs in a system.
 - **Entity references in template values** (§7.3 *Provisional handles*, Milestone 9): `with` applies Milestone 9's
-  rule for values outside buffers to every `@EntityRef` field of the value, relationship or not: a provisional
-  handle throws `IllegalArgumentException`. Template rows are in no flush, so a provisional handle copied in would
-  never be remapped and would reach every spawned row. A plain `@EntityRef` field may hold a dead handle or `0L`, as
-  in `world.add`.
+  rule for values outside buffers to every `@EntityRef` member of the value (a field or an accessor pair),
+  relationship or not: a provisional handle throws `IllegalArgumentException`. The check reads the copied row's
+  reference columns, as Milestone 9's immediate adds do, so a user getter is read once. Template rows are in no flush,
+  so a provisional handle copied in would never be remapped and would reach every spawned row. A plain `@EntityRef`
+  member may hold a dead handle or `0L`, as in `world.add`.
 - **Spawns and relationships** (§7.10, Milestone 9): each relationship component of the template links the new entity
   into its target's list. `with` also rejects a relationship value whose target is not alive at that moment (`0L`
   included) with `IllegalArgumentException`, since a dead target can never become alive again. The target may die
   after `build()`, so each spawn checks it again (one generation compare per relationship component of the template):
   - `world.spawn` with a dead target throws `IllegalArgumentException` before any change: no entity, no event;
   - at a flush, Milestone 9's rule for an add with a dead target applies to the spawned row, in the same round: `REMOVE`
-    drops the relationship (the row is inserted, then moved through an ordinary transition to the table without it,
-    created and cached the first time like any transition; no event and no stamp for the relationship, events and stamps
-    for the other components as above); `DESTROY_SOURCE` destroys the spawned entity (its provisional handle resolves to
-    the now dead handle; as for an add followed by a destroy in one round, Milestone 8 fires only `@OnRemove` per
-    component, then `@OnDestroy`, with the template's values, and later operations on the entity in the buffer, such as
-    the recipe's add, are skipped); `NONE` stores the value unlinked, with the usual events and stamps.
+    drops the relationship (the row is inserted straight into the table without it, reached through the ordinary
+    transition from the target table, created and cached the first time like any transition; no event and no stamp
+    for the relationship, events and stamps for the other components as above); `DESTROY_SOURCE` destroys the spawned
+    entity (its provisional handle resolves to the now dead handle; as for an add followed by a destroy in one round,
+    Milestone 8 fires only `@OnRemove` per component, then `@OnDestroy`, with the template's values, and later
+    operations on the entity in the buffer, such as the recipe's add, are skipped); `NONE` stores the value unlinked,
+    with the usual events and stamps.
 - `TemplateBenchmark`; the exact zero-allocation test extended.
 
 ## Non-goals
@@ -106,7 +96,7 @@ revised before its own plan. Line numbers refer to this file.
 - `ecs`: `Template`, `Template.Builder`, `world.template()`, `world.spawn`, `commands.spawn`; template tables kept
   apart from the world's table list, target caching and row insertion in the world's storage; the spawn operation in
   command buffers and the flush, with the relationship check per spawn.
-- `ecs-processor`: nothing new (templates use the descriptors' columns and copy statics of Milestone 1).
+- `ecs-processor`: nothing new (templates use the descriptors' columns and their `copyIn`, Milestone 1).
 - `ecs-tests`: end-to-end template tests; the exact zero-allocation test extended.
 - `ecs-benchmarks`: `TemplateBenchmark`.
 - `ecs-testing`: unchanged. No POM changes.
@@ -120,9 +110,9 @@ public final class Template {                      // immutable; no public const
     public Builder derive();                       // ISE during a tick or from an observer
 
     public interface Builder {
-        Builder with(Object component);            // copies the fields in; replaces a value already present;
+        Builder with(Object component);            // copies the stored members in; replaces a value already present;
                                                    // a tag instance adds the tag; IAE: not a component, a
-                                                   // provisional handle in any @EntityRef field, or a
+                                                   // provisional handle in any @EntityRef member, or a
                                                    // relationship whose target is not alive
         Builder tag(Class<?> tag);                 // IAE: a data component (use with) or not a component
         Template build();                          // ISE during a tick, from an observer, or while a cursor
@@ -130,13 +120,13 @@ public final class Template {                      // immutable; no public const
     }
 }
 
-public interface World {                           // extended
+public interface World {                           // Milestones 1 to 9, plus:
     Template.Builder template();                   // ISE during a tick or from an observer
     long spawn(Template template);                 // ISE during a tick, while a cursor is open, or from an observer;
                                                    // IAE: another world's template, or a relationship target dead
 }
 
-public final class Commands {                      // Milestone 2's class, plus:
+public final class Commands {                      // Milestones 2 and 5, plus:
     public long spawn(Template template);          // a provisional handle, resolved at the flush; ISE unless
                                                    // the buffer's owner runs; IAE: another world's template
 }
@@ -144,49 +134,57 @@ public final class Commands {                      // Milestone 2's class, plus:
 
 ## Usage examples
 
-Building templates at setup, one derived from another:
+Building templates at setup, one derived from another. `Position` and `Velocity` are the vision's accessor
+interfaces, `Health` a field class, `Enemy` an empty interface (a tag):
 
 ```java
 @Component
-public final class Bow {
+public class Bow {
     public int damage;
-
-    public Bow() {}                       // required: defaults and descriptors use it (§3.2)
-    public Bow(int damage) { this.damage = damage; }
 }
 
 var health = new Health();
 health.points = 30;
 var goblin = world.template()
-        .with(new Position())             // a default, overwritten per spawn
-        .with(new Velocity())
+        .with(world.newValue(Position.class))   // a default, overwritten per spawn
+        .with(world.newValue(Velocity.class))
         .with(health)
         .tag(Enemy.class)
         .build();
-var archer = goblin.derive().with(new Bow(5)).build();
+var bow = new Bow();
+bow.damage = 5;
+var archer = goblin.derive().with(bow).build();
 
-long entity = world.spawn(archer);        // between ticks: one row insertion, observers run before return
+long entity = world.spawn(archer);              // between ticks: one row insertion, observers run before return
 ```
+
+`$Bow$$Impl` extends `Bow` and calls its no-argument constructor, or else the only non-private one with zero-valued
+arguments (§3.2); a plain `new Bow()` given to `with` is copied through the same descriptor.
 
 A parameterized recipe used by a system (the vision's §7.12 example):
 
 ```java
 public final class Enemies {
     private final Template goblin;
-    private final Position position = new Position();   // reused for every spawn
+    private final Position position;                    // reused for every spawn
 
     @Inject
     public Enemies(World world) {
         var health = new Health();
         health.points = 30;
-        goblin = world.template().with(new Position()).with(health).tag(Enemy.class).build();
+        goblin = world.template()
+                .with(world.newValue(Position.class))
+                .with(health)
+                .tag(Enemy.class)
+                .build();
+        position = world.newValue(Position.class);
     }
 
-    /** Spawns a goblin at (x, y). */
+    /// Spawns a goblin at (x, y).
     public long goblin(Commands commands, Store<Position> positions, float x, float y) {
         long entity = commands.spawn(goblin);
-        position.x = x;
-        position.y = y;
+        position.x(x);
+        position.y(y);
         positions.add(commands, entity, position);      // already has a Position: overwritten in place
         return entity;
     }
@@ -213,9 +211,8 @@ public final class Waves {
 Relationships: a fixed target inside the template, or a per-spawn target added after the spawn:
 
 ```java
-@Component public final class Turret { public int ammo; }   // a data component
-@Component public final class Hull {}                        // a tag
-
+@Component public class Turret { public int ammo; }   // a data component
+@Component public interface Hull {}                    // a tag
 
 var childOf = new ChildOf();
 childOf.parent = ship;                     // a live entity
@@ -236,7 +233,7 @@ public final class Armory {
     void arm(@EntityId long carrier, Commands commands, Store<ChildOf> parents) {
         long entity = commands.spawn(turret);
         mount.parent = carrier;
-        parents.add(commands, entity, mount);    // one add, one row move at the flush
+        parents.add(commands, entity, mount);    // applied with the spawn: no row move
     }
 }
 ```
@@ -249,6 +246,8 @@ public final class Armory {
 - Milestone 3: matching of new tables (this milestone keeps template tables out of it); cursors freezing the
   structure; `world.commands()` and its application at the last cursor close.
 - Milestone 4: interval systems (the example).
+- Milestone 5: the command buffer's 3-bit operation codes and side arrays indexed by an operation's slot (the
+  activation operations), which the spawn operation follows.
 - Milestone 7: stamps of inserted rows, latest stamps, the overwrite stamping `changed`, stamp columns allocated by
   later tracking (template tables are not enumerated).
 - Milestone 8: rounds, create and add events, overwrites firing nothing, add-then-destroy in one round, the rule that
@@ -276,10 +275,10 @@ Runtime unit tests (`ecs`):
 - `derive()` leaves the base unchanged and replaces or adds values; last value wins in a builder; an empty template
   spawns an entity with no component;
 - argument checks: a tag instance through `with` adds the tag; a data component (a relationship included) through
-  `tag`, a non-component
-  class or value, a provisional handle in a plain `@EntityRef` field (Milestone 9's `Owner`) and in a relationship
-  value, a dead target (`0L` included) in a relationship value, a template of another world all throw
-  `IllegalArgumentException`; a dead handle or `0L` in a plain `@EntityRef` field is accepted;
+  `tag`, a non-component class or value, a provisional handle in a plain `@EntityRef` member (Milestone 9's `Owner`,
+  and `Holder` for an accessor member) and in a relationship value, a dead target (`0L` included) in a relationship
+  value, a template of another world all throw `IllegalArgumentException`, and a failed `with` leaves the builder
+  unchanged; a dead handle or `0L` in a plain `@EntityRef` member is accepted;
 - state checks, all throwing `IllegalStateException` and leaving the world's tables and match arrays unchanged:
   `world.template()` during a tick and from an observer; `template.derive()` in a system and in an observer;
   `build()` of a builder kept from setup, in a system, in an observer (between ticks and at a flush) and while a
@@ -316,24 +315,30 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-`TemplateBenchmark` in `ecs-benchmarks`, under Milestone 1's harness rules. Steady population of 100k entities; each
-tick a system destroys the 1 % oldest and spawns 1k from a template of four data components (`Position`, `Velocity`,
-`Health`, `Sprite` with a reference field) and two tags, with a per-spawn `Position`. The flyweight-structured
-baseline inserts the same rows by hand (one `System.arraycopy` per column from a one-row source, entity records
-updated) and writes the per-spawn value through a flyweight; the idiomatic baseline writes the columns directly.
+Harness rules and method names of Milestone 1 (vision §8.5): a single-shape benchmark has `accessor` /
+`accessorBaseline` and `field` / `fieldBaseline`, its threshold applies to each shape, and `accessor` / `field` is
+reported; both report the ratios to `idiomaticBaseline`. `TemplateBenchmark` in `ecs-benchmarks` is single-shape,
+both shapes, with a `@Param case`: `Position`, `Velocity`, `Health` and `Sprite` (with a reference member) are
+declared in the benchmark's shape. Steady population of 100k entities; each tick a system destroys the 1 % oldest and
+spawns 1k from a template of those four data components and two tags, with a per-spawn `Position`. Each shape's
+baseline inserts the same rows by hand into arrays of the same layout (one cell copy per column from a one-row source,
+entity records updated) and writes the per-spawn value through a reusable instance of that shape; the idiomatic
+baseline writes the columns directly.
 
-- `spawnCommands`: spawning through `commands.spawn` and the recipe: ≥ 0.80 of the flyweight baseline.
+- `spawnCommands`: spawning through `commands.spawn` and the recipe: ≥ 0.80.
 - `spawnWorld`: the same between ticks with `world.spawn` and a store from `world.store`: ≥ 0.80.
 - `spawnVersusAdds`: the same entities built with `commands.create()` and six adds (the four data components and the
   two tags; the `Position` add carries the per-spawn value, with no extra overwrite): `spawnCommands` is at least
-  2 times faster.
+  2 times faster, in each shape (the ratio `spawnCommands` / `spawnVersusAdds` is reported).
 - `spawnObservedTracked`: `spawnCommands` with an `@OnAdd(Health)` observer and `Position` tracked: ≥ 0.80 of a
-  flyweight baseline that also writes the stamp columns of the inserted rows and of the per-spawn overwrite, and
-  calls the same observer method in one batched flyweight loop per round, as Milestone 8's
+  baseline that also writes the stamp columns of the inserted rows and of the per-spawn overwrite, and calls the same
+  observer method in one batched loop per round with a reusable instance of the shape, as Milestone 8's
   `ObserverBenchmark.churnObserved` does.
 
-The ratio to the idiomatic baseline is reported for each case. `gc.alloc.rate.norm` < 0.01 B/op per tick in steady
-state for every case. The exact zero-allocation test in `ecs-tests` is extended with `commands.spawn` and
-`world.spawn` with per-spawn values, tracked components, observers and a relationship component, and still measures
-zero bytes over N ticks. Building a template is setup and may allocate (§8.6): no throughput or allocation criterion
-applies to it; that spawning needs no transition lookup is checked by the unit test above.
+Every case's workload allocates exactly 0 bytes over N ticks after warm-up, counted per thread as Milestone 1's
+harness does ([benchmark-criteria](../decisions/benchmark-criteria.md)); JMH's `-prof gc` is not a criterion. The
+exact zero-allocation test in `ecs-tests` is extended with `commands.spawn` and `world.spawn` with per-spawn values,
+tracked components, observers and a relationship component, and still measures exactly 0 bytes over N ticks.
+Building a template is setup and may allocate (§8.6): no throughput or allocation criterion applies to it; that
+spawning needs no transition lookup is checked by the unit test above. The gates of the earlier benchmarks whose
+paths this milestone touches (the command buffer's apply and `WorldImpl`'s structural calls) still hold.

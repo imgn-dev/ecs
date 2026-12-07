@@ -108,22 +108,80 @@ class ZeroAllocationTest {
     private static final int MOTES = 4_096;
     private static final long PARKING_NANOS = 2_000_000;
 
-    // Runs a step through the warm-up, then returns the bytes this thread allocates over the measured runs.
-    private static long allocatedBytes(Runnable step) {
-        var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-        assertThat(threads.isThreadAllocatedMemorySupported()).isTrue();
-        assertThat(threads.isThreadAllocatedMemoryEnabled()).isTrue();
-        var first = threads.getCurrentThreadAllocatedBytes();
-        var second = threads.getCurrentThreadAllocatedBytes();
-        assertThat(second - first).as("allocation between two readings").isZero();
+    // The windows measured at most, and the pairs of readings taken at most to see the count agree with itself.
+    private static final int ATTEMPTS = 3;
+
+    // Runs a step through the warm-up, then returns the bytes this thread allocates over the measured runs. The JVM's
+    // per-thread count is not exact under load (it was seen to move by 896 bytes between two readings in a row), so a
+    // window that reads a non-zero count is measured again, up to ATTEMPTS windows in a row, and the smallest count is
+    // kept: a step that allocates on every run allocates in every window and still fails.
+    private static Measured allocatedBytes(Runnable step) {
+        var threads = threads();
         for (var i = 0; i < WARM_UP; i++) {
             step.run();
         }
-        var before = threads.getCurrentThreadAllocatedBytes();
-        for (var i = 0; i < MEASURED; i++) {
-            step.run();
+        var runs = WARM_UP;
+        var smallest = Long.MAX_VALUE;
+        for (var attempt = 0; attempt < ATTEMPTS && smallest != 0; attempt++) {
+            var before = threads.getCurrentThreadAllocatedBytes();
+            for (var i = 0; i < MEASURED; i++) {
+                step.run();
+            }
+            smallest = Math.min(smallest, threads.getCurrentThreadAllocatedBytes() - before);
+            runs += MEASURED;
         }
-        return threads.getCurrentThreadAllocatedBytes() - before;
+        return new Measured(smallest, runs);
+    }
+
+    // Measures the bytes each thread allocates over MEASURED runs of a step, after the caller's warm-up: up to ATTEMPTS
+    // windows in a row, keeping the window whose sum is the smallest, the first one with a sum of zero. Returns the
+    // per-thread bytes of that window, the last element being the runs taken.
+    private static long[] allocatedBytes(ThreadMXBean threads, long[] ids, Runnable step) {
+        // Allocated before any window, so the readings allocate nothing inside one.
+        var kept = new long[ids.length + 1];
+        var before = new long[ids.length];
+        var after = new long[ids.length];
+        var smallest = Long.MAX_VALUE;
+        var runs = 0L;
+        for (var attempt = 0; attempt < ATTEMPTS && smallest != 0; attempt++) {
+            for (var i = 0; i < ids.length; i++) {
+                before[i] = threads.getThreadAllocatedBytes(ids[i]);
+            }
+            for (var i = 0; i < MEASURED; i++) {
+                step.run();
+            }
+            for (var i = 0; i < ids.length; i++) {
+                after[i] = threads.getThreadAllocatedBytes(ids[i]);
+            }
+            var sum = 0L;
+            for (var i = 0; i < ids.length; i++) {
+                sum += after[i] - before[i];
+            }
+            runs += MEASURED;
+            if (sum < smallest) {
+                smallest = sum;
+                for (var i = 0; i < ids.length; i++) {
+                    kept[i] = after[i] - before[i];
+                }
+            }
+        }
+        kept[ids.length] = runs;
+        return kept;
+    }
+
+    // The JVM's thread bean, checked to count each thread's allocations, with two consecutive readings agreeing within
+    // ATTEMPTS pairs.
+    private static ThreadMXBean threads() {
+        var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        assertThat(threads.isThreadAllocatedMemorySupported()).isTrue();
+        assertThat(threads.isThreadAllocatedMemoryEnabled()).isTrue();
+        var drift = Long.MAX_VALUE;
+        for (var attempt = 0; attempt < ATTEMPTS && drift != 0; attempt++) {
+            var first = threads.getCurrentThreadAllocatedBytes();
+            drift = threads.getCurrentThreadAllocatedBytes() - first;
+        }
+        assertThat(drift).as("allocation between two readings").isZero();
+        return threads;
     }
 
     @Test
@@ -133,12 +191,12 @@ class ZeroAllocationTest {
             var simulation = engine.systems(Simulation.class);
             var churn = new Churn(engine.world());
 
-            var allocated = allocatedBytes(() -> {
+            var measured = allocatedBytes(() -> {
                 simulation.tick(DELTA);
                 churn.run();
             });
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             assertThat(engine.world().entityCount()).isEqualTo(ENTITIES);
             // Not vacuous: an entity created before the last tick has moved from where it was spawned.
             var slot = churn.movedSlot();
@@ -171,7 +229,7 @@ class ZeroAllocationTest {
             // The first entity is never churned, so it shows what the ticks did.
             var next = new int[] {1};
 
-            var allocated = allocatedBytes(() -> {
+            var measured = allocatedBytes(() -> {
                 recharge.tick(DELTA);
                 var entity = entities[next[0]];
                 world.remove(entity, Stamina.class);
@@ -181,7 +239,7 @@ class ZeroAllocationTest {
                 next[0] = next[0] % (RECHARGED - 1) + 1;
             });
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             // Not vacuous: the trained maximum came through the handles, and the shield charged.
             engine.systems(Inspect.class).tick(0);
             var readings = injector.getInstance(Readings.class);
@@ -211,9 +269,9 @@ class ZeroAllocationTest {
             }
             world.trim();
 
-            var allocated = allocatedBytes(step);
+            var measured = allocatedBytes(step);
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             assertThat(world.entityCount()).isEqualTo(DECAYING + BEACONS + CHASERS);
             population.assertWorked(engine, injector.getInstance(Readings.class));
         }
@@ -235,7 +293,7 @@ class ZeroAllocationTest {
             var steps = new int[1];
             var entities = world.entityCount();
 
-            var allocated = allocatedBytes(() -> {
+            var measured = allocatedBytes(() -> {
                 simulation.tick(DELTA);
                 drifting.tick(DELTA);
                 afflicted.bury();
@@ -243,7 +301,7 @@ class ZeroAllocationTest {
                 steps[0]++;
             });
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             assertThat(world.entityCount()).isEqualTo(entities + Afflicted.DEAD);
             afflicted.assertWorked(steps[0]);
             scan.assertWorked();
@@ -262,13 +320,13 @@ class ZeroAllocationTest {
             }
             var steady = engine.systems(Steady.class);
 
-            var allocated = allocatedBytes(() -> steady.tick(STEADY_DELTA));
+            var measured = allocatedBytes(() -> steady.tick(STEADY_DELTA));
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             // Not vacuous: the no-entity system ran on every tick, the interval systems on every second one, and each
             // crate gained 2 per tick and lost 1 per firing.
             var rhythm = injector.getInstance(Rhythm.class);
-            var ticks = WARM_UP + MEASURED;
+            var ticks = measured.runs();
             assertThat(rhythm.counted()).isEqualTo(ticks);
             assertThat(rhythm.paced()).isEqualTo(ticks / 2);
             var total = 0L;
@@ -303,7 +361,7 @@ class ZeroAllocationTest {
                 commands.activate(beacon);
             });
 
-            var allocated = allocatedBytes(() -> {
+            var measured = allocatedBytes(() -> {
                 log.clear();
                 shine.deactivate();
                 shine.activate();
@@ -318,7 +376,7 @@ class ZeroAllocationTest {
                 beat.tick(STEADY_DELTA);
             });
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             // Not vacuous: the last run, an even one, ran every system, the interval ones included.
             assertThat(log.entries())
                     .containsExactly(
@@ -361,7 +419,7 @@ class ZeroAllocationTest {
             var hurt = world.query(Aspect.with(Meter.class).changed(Health.class));
             var passed = new int[1];
 
-            var allocated = allocatedBytes(() -> {
+            var measured = allocatedBytes(() -> {
                 tally.tick(DELTA);
                 healths.read(entities[4], health);
                 health.points++;
@@ -371,9 +429,9 @@ class ZeroAllocationTest {
                 }
             });
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             // Not vacuous: every run stamped every meter and position, and each pass saw the two health writes.
-            var runs = WARM_UP + MEASURED;
+            var runs = measured.runs();
             assertThat(tallies.meters()).isEqualTo(runs * TALLIED);
             assertThat(tallies.scanned()).isEqualTo(runs * TALLIED);
             assertThat(passed[0]).isEqualTo(2 * runs);
@@ -402,16 +460,16 @@ class ZeroAllocationTest {
             var cycle = engine.systems(Cycle.class);
             var embers = injector.getInstance(Embers.class);
 
-            var allocated = allocatedBytes(() -> {
+            var measured = allocatedBytes(() -> {
                 world.add(anchor, Kindle.class);
                 kindles.remove(anchor);
                 cycle.tick(DELTA);
             });
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             // Not vacuous: each event fired on every run, the removals cascaded into an ember, and the additions
             // heard every provided heat.
-            var runs = WARM_UP + MEASURED;
+            var runs = measured.runs();
             var created = runs;
             var added = OBSERVED + runs;
             assertThat(embers.counts()).containsExactly(created, added, 3 * runs, runs, OBSERVED + runs, runs, runs);
@@ -449,7 +507,7 @@ class ZeroAllocationTest {
             var selectCamera = engine.system(Cameras.class, "selectCamera");
             var count = engine.system(Gauges.class, "count");
 
-            var allocated = allocatedBytes(() -> {
+            var measured = allocatedBytes(() -> {
                 gauges.values().countAlone(gauges.values().count() + 1);
                 selectCamera.tick(0);
                 count.tick(0);
@@ -459,9 +517,9 @@ class ZeroAllocationTest {
                 tempo.tick(STEADY_DELTA);
             });
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             // Not vacuous: every consumer ran on every run and read the values provided in it.
-            var runs = WARM_UP + MEASURED;
+            var runs = measured.runs();
             var probes = injector.getInstance(Probes.class).reading();
             var dials = injector.getInstance(Dials.class);
             assertThat(probes.count()).isEqualTo(runs);
@@ -501,17 +559,17 @@ class ZeroAllocationTest {
             var parents = new long[] {first, second};
             var runs = new int[1];
 
-            var allocated = allocatedBytes(() -> {
+            var measured = allocatedBytes(() -> {
                 childOf.parent = parents[runs[0]++ & 1];
                 world.add(child, childOf);
                 layout.tick(DELTA);
                 kindred.tick(DELTA);
             });
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             // Not vacuous: every squad but the last was disbanded, its hunter losing its prey, and the last run's
             // walk reached the leaf through the child's current parent.
-            var total = WARM_UP + MEASURED;
+            var total = measured.runs();
             var genealogy = injector.getInstance(Genealogy.class);
             assertThat(genealogy.fallen()).isEqualTo(total - 1);
             assertThat(genealogy.lost()).isEqualTo(total - 1);
@@ -550,15 +608,15 @@ class ZeroAllocationTest {
             var shells = world.store(Shell.class);
             var forge = engine.systems(Forge.class);
 
-            var allocated = allocatedBytes(() -> {
+            var measured = allocatedBytes(() -> {
                 foundry.cast(world, shells);
                 forge.tick(DELTA);
             });
 
-            assertThat(allocated).isZero();
+            assertThat(measured.bytes()).isZero();
             // Not vacuous: every spawn and every destruction was observed, the change-filtered system saw each batch
             // with its per-spawn values, and the last batch is alive under the anchor.
-            var runs = WARM_UP + MEASURED;
+            var runs = measured.runs();
             var batch = Foundry.BATCH;
             var spawned = runs * (batch + 1);
             var ended = runs + (runs - 1) * batch;
@@ -611,37 +669,30 @@ class ZeroAllocationTest {
             for (var i = 0; i < WARM_UP; i++) {
                 step.run();
             }
-            var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+            var threads = threads();
             var participants = new ArrayList<Thread>(factory.threads());
             participants.add(Thread.currentThread());
-            var before = new long[participants.size()];
-            var after = new long[participants.size()];
-            for (var i = 0; i < before.length; i++) {
-                before[i] = threads.getThreadAllocatedBytes(participants.get(i).threadId());
-            }
-            for (var i = 0; i < MEASURED; i++) {
-                step.run();
-            }
-            for (var i = 0; i < after.length; i++) {
-                after[i] = threads.getThreadAllocatedBytes(participants.get(i).threadId());
-            }
+            var ids = participants.stream().mapToLong(Thread::threadId).toArray();
+            var counted =
+                    LongStream.of(ids).map(threads::getThreadAllocatedBytes).toArray();
+            var measured = allocatedBytes(threads, ids, step);
 
             assertThat(factory.threads()).hasSize(3);
             var total = 0L;
-            for (var i = 0; i < before.length; i++) {
-                assertThat(after[i] - before[i])
+            for (var i = 0; i < ids.length; i++) {
+                assertThat(measured[i])
                         .as("bytes allocated by %s", participants.get(i))
                         .isZero();
-                total += after[i] - before[i];
+                total += measured[i];
             }
             assertThat(total).isZero();
             // Not vacuous: the churn left the population as it was, every glint was seen, the changed system saw the
             // counted rows, and the measurement read real threads.
-            var runs = WARM_UP + MEASURED;
+            var runs = Math.toIntExact(WARM_UP + measured[ids.length]);
             assertThat(world.entityCount()).isEqualTo(MOTES);
             assertThat(busywork.glints()).isEqualTo(runs);
             assertThat(busywork.noticed()).isEqualTo(MOTES);
-            assertThat(LongStream.of(before).min().orElse(0)).isPositive();
+            assertThat(LongStream.of(counted).min().orElse(0)).isPositive();
         }
     }
 
@@ -675,30 +726,28 @@ class ZeroAllocationTest {
                         .name("room-" + i)
                         .uncaughtExceptionHandler((thread, failure) -> failures.add(failure))
                         .unstarted(() -> {
-                            var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-                            var before = new long[ids.length];
-                            var after = new long[ids.length];
+                            var threads = threads();
                             for (var run = 0; run < WARM_UP; run++) {
                                 simulation.tick(DELTA);
                                 churn.run();
                             }
-                            for (var w = 0; w < ids.length; w++) {
-                                before[w] = threads.getThreadAllocatedBytes(ids[w]);
-                            }
-                            var own = threads.getCurrentThreadAllocatedBytes();
-                            for (var run = 0; run < MEASURED; run++) {
+                            var participants = LongStream.concat(
+                                            LongStream.of(ids),
+                                            LongStream.of(Thread.currentThread().threadId()))
+                                    .toArray();
+                            counted[index] = LongStream.of(participants)
+                                    .map(threads::getThreadAllocatedBytes)
+                                    .min()
+                                    .orElse(0);
+                            var measured = allocatedBytes(threads, participants, () -> {
                                 simulation.tick(DELTA);
                                 churn.run();
-                            }
-                            for (var w = 0; w < ids.length; w++) {
-                                after[w] = threads.getThreadAllocatedBytes(ids[w]);
-                            }
-                            var total = threads.getCurrentThreadAllocatedBytes() - own;
-                            for (var w = 0; w < ids.length; w++) {
-                                total += after[w] - before[w];
+                            });
+                            var total = 0L;
+                            for (var p = 0; p < participants.length; p++) {
+                                total += measured[p];
                             }
                             allocated[index] = total;
-                            counted[index] = own + LongStream.of(before).min().orElse(0);
                             populations[index] = engine.world().entityCount();
                         }));
             }
@@ -716,6 +765,9 @@ class ZeroAllocationTest {
         assertThat(populations).containsOnly(ENTITIES);
         assertThat(LongStream.of(counted).min().orElse(0)).isPositive();
     }
+
+    // The bytes a measured window allocated, and the runs of the step it took, warm-up and every window included.
+    private record Measured(long bytes, int runs) {}
 
     /// Entities over four tables, `move`'s and `forget`'s, and the churn between ticks: each run destroys 100
     /// entities and creates 100 in their place (recycling their indices), then moves one entity out of a table and

@@ -8,18 +8,35 @@ owner approved Milestone 3 on 2026-12-07 and asked to run the remaining mileston
 
 Four branches off `ecs-design`, each a worktree under `.claude/worktrees/`, squashed and merged back in this order:
 
-1. `m4-runtime` (step 1) and `m4-processor` (step 2), in parallel: they touch different modules, and the processor
-   names runtime types by name only, so it builds against the contract below before the runtime exists. Step 1 owns
-   the `ecs` POM change that runs `ecs-processor` on `ecs` (decision 1); until step 2 merges, the shipped phases have
-   no generated descriptor, so step 1's unit tests pass hand-written test descriptors (named apart from the
-   generated `$X$$Phase`, so the two never clash on the test class path) to the engines they build.
+1. `m4-processor` (step 2) and `m4-runtime` (step 1), started in parallel: they touch different modules, and the
+   processor names runtime types by name only, so it builds against the contract below before the runtime exists.
+   `m4-processor` merges first; it also updates `ecs-tests`' `AspectDiagnosticsTest`, whose Milestone 3 messages the
+   kind rule rewords. `Engine` takes a `Set<PhaseDescriptor>` with no `@Default`, so an engine cannot be built until
+   the shipped descriptors are generated and provided: before its final verify, `m4-runtime` merges `m4-processor`
+   (once merged on `ecs-design`) into itself and adds the four descriptor factories to `ecs`'s `module-info.java`
+   `provides` list, so it merges green with no in-between state. Until then its unit tests may pass hand-written test
+   descriptors (named apart from the generated `$X$$Phase`) to the engines they build.
 2. `m4-e2e` (step 3), after both: end-to-end tests and `ZeroAllocationTest`.
 3. `m4-bench` (step 4), after both, in parallel with step 3: the benchmarks and their allocation tests.
 4. Step 5 (records) on `ecs-design`.
 
-`./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge. Step 1's branch
-passes alone because a phase without a descriptor only fails engine build when a system uses it, and no system of
-`ecs`'s own tests uses a shipped phase without the test descriptor.
+`./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
+
+### Plan check amendments
+
+The [plan check](../reviews/milestone-4-plan-check.md) found no blocker; these points override the steps below:
+
+- The runner keeps its flush points as precomputed indices (an `int[]` of positions in the flat system array), as the
+  milestone states, not Milestone 2's `boolean[]` flags; the unit test checks those indices.
+- The `processingOver` cycle search reports only cycles that contain at least one system; cycles made only of phase
+  nodes are `PhaseStep`'s, so no cycle is reported twice. A cycle is reported on the first system of the cycle, by
+  (host binary name, declaration index), that is in the current compilation; the message names the whole cycle.
+- Step 3's separately compiled tests cover each case of the milestone, not one per row: besides the table's rows, a
+  phase entry recompiled to name another group's phase; one recompiled to name another group's key, failing while a
+  system or phase of that group is present and having no effect otherwise; a phase entry naming a phase whose module
+  is absent; a cross-module ordering cycle; and a separate cross-module phase cycle.
+- The class-path-order test compiles the ordering hosts into separate directories, so reversing the class path
+  reverses the contribution order.
 
 ## Contract between generated code and the runtime
 

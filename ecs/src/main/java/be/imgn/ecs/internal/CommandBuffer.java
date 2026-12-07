@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import be.imgn.ecs.Activatable;
 import be.imgn.ecs.Commands;
+import be.imgn.ecs.OnTargetDestroyed;
 import be.imgn.ecs.spi.Table;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
@@ -33,6 +34,10 @@ public final class CommandBuffer {
     private static final long MIN_SEQUENCES_LEFT = 1L << 31;
     private static final long MAX_CREATES = Integer.MAX_VALUE;
     private static final long SEQUENCE_MASK = 0xFFFF_FFFFL;
+    // What remap(int, int, long) found in a run.
+    private static final int RELATION = 1;
+    private static final int OWN = 2;
+    private static final int DEAD = 4;
 
     private final WorldImpl world;
     private final BufferIds ids;
@@ -74,6 +79,11 @@ public final class CommandBuffer {
     private @Nullable Table[] copySources = new Table[INITIAL_CAPACITY];
     private int[] copySourceColumns = new int[INITIAL_CAPACITY];
     private int[] copyColumns = new int[INITIAL_CAPACITY];
+    // The relationships a coalesced run touches, each once: its id, or its complement if the entity lacked it before
+    // the run, and the entity's target before the run.
+    private int[] relationComponents = new int[INITIAL_CAPACITY];
+    private long[] relationTargets = new long[INITIAL_CAPACITY];
+    private int relationCount;
 
     CommandBuffer(WorldImpl world) {
         this(world, "Commands record only while their system runs");
@@ -240,28 +250,43 @@ public final class CommandBuffer {
     }
 
     // Creates an entity in the table the adds and removes of [from, to) take it to, then copies their values; or, when
-    // the run holds an observed removal, creates it empty and applies them one by one, so each removal captures the
-    // values as they are at that operation.
+    // the run holds an observed removal or a relationship add whose target is dead, creates it empty and applies them
+    // one by one, so each removal captures the values as they are at that operation and each dead target applies its
+    // policy. The run's entity references are resolved before the entity is created, but those naming the entity
+    // itself, resolved right after.
     private void createInto(int from, int to) {
-        if (observedRemoval(from, to)) {
+        var own = operands[from - 1];
+        var references = remap(from, to, own);
+        if ((references & DEAD) != 0 || observedRemoval(from, to)) {
             var entity = world.createEntity(world.tables().root());
             resolved[applied++] = entity;
+            if ((references & OWN) != 0) {
+                remapOwn(from, to, own, entity);
+            }
             oneByOne(entity, from, to);
             return;
         }
         var table = target(world.tables().root(), from, to);
         var entity = world.createEntity(table);
         resolved[applied++] = entity;
+        if ((references & OWN) != 0) {
+            remapOwn(from, to, own, entity);
+        }
         var row = world.rowOf(entity);
         copyAdded(table, row, from);
+        if ((references & RELATION) != 0) {
+            collectRelations(null, 0, from, to);
+            relinkRun(entity, table, row);
+        }
         stampAdded(null, table, row, from, to);
         recordAdded(null, table, entity, from, to);
     }
 
-    // Applies the adds and removes of [from, to) to a live entity.
+    // Applies the adds and removes of [from, to) to a live entity, its entity references resolved first.
     private void change(long entity, int from, int to) {
+        var references = remap(from, to, 0L);
         var source = world.tableOf(entity);
-        if (observedRemoval(from, to)) {
+        if ((references & DEAD) != 0 || observedRemoval(from, to)) {
             oneByOne(entity, from, to);
             return;
         }
@@ -272,11 +297,127 @@ public final class CommandBuffer {
             oneByOne(entity, from, to);
             return;
         }
+        if ((references & RELATION) != 0) {
+            collectRelations(source, world.rowOf(entity), from, to);
+        }
         world.moveEntity(entity, source, target);
         var row = world.rowOf(entity);
         copyAdded(target, row, from);
+        if ((references & RELATION) != 0) {
+            relinkRun(entity, target, row);
+        }
         stampAdded(source, target, row, from, to);
         recordAdded(source, target, entity, from, to);
+    }
+
+    // Resolves the provisional entity references of the values added in [from, to), in the buffer's tables, through
+    // resolve(long): all but those equal to `own`, the provisional handle of the entity a creation run creates (0L
+    // for a run on an existing entity). Returns RELATION if the run adds or removes a relationship, OWN if a
+    // reference names `own`, and DEAD if a relationship add's target, `own` aside, is not alive.
+    private int remap(int from, int to, long own) {
+        var flags = 0;
+        for (var i = from; i < to; i++) {
+            var component = codes[i] >>> OP_BITS;
+            var target = world.relationTarget(component);
+            if (target >= 0) {
+                flags |= RELATION;
+            }
+            var columns = world.referenceColumns(component);
+            if (columns != null && (codes[i] & OP_MASK) == ADD) {
+                flags |= remapAdd(component, slots[i], columns, target, own);
+            }
+        }
+        return flags;
+    }
+
+    // Resolves the references of one added value; returns OWN and DEAD as remap(int, int, long) does.
+    private int remapAdd(int component, int slot, int[] columns, int target, long own) {
+        var flags = 0;
+        var table = table(component);
+        var first = table.column(component);
+        for (var column : columns) {
+            var cells = table.longs(first + column);
+            var reference = cells[slot];
+            if (own < 0L && reference == own) {
+                flags |= OWN;
+            } else if (reference < 0L) {
+                cells[slot] = resolve(reference);
+            }
+        }
+        if (target >= 0) {
+            var value = table.longs(first + target)[slot];
+            if (!(own < 0L && value == own) && !world.isAliveEntity(value)) {
+                flags |= DEAD;
+            }
+        }
+        return flags;
+    }
+
+    // Replaces the references to the entity a creation run creates by its real handle.
+    private void remapOwn(int from, int to, long own, long entity) {
+        for (var i = from; i < to; i++) {
+            var component = codes[i] >>> OP_BITS;
+            var columns = world.referenceColumns(component);
+            if (columns == null || (codes[i] & OP_MASK) != ADD) {
+                continue;
+            }
+            var table = table(component);
+            var first = table.column(component);
+            for (var column : columns) {
+                var cells = table.longs(first + column);
+                if (cells[slots[i]] == own) {
+                    cells[slots[i]] = entity;
+                }
+            }
+        }
+    }
+
+    // Collects the relationships a run touches, each once, with the entity's state before the run: whether its row
+    // in `source` (null for a creation) held each, and its target there.
+    private void collectRelations(@Nullable Table source, int row, int from, int to) {
+        relationCount = 0;
+        for (var i = from; i < to; i++) {
+            var component = codes[i] >>> OP_BITS;
+            if (world.relationTarget(component) < 0 || touched(component)) {
+                continue;
+            }
+            if (relationCount == relationComponents.length) {
+                relationComponents = Arrays.copyOf(relationComponents, 2 * relationCount);
+                relationTargets = Arrays.copyOf(relationTargets, 2 * relationCount);
+            }
+            if (source != null && source.contains(component)) {
+                relationComponents[relationCount] = component;
+                relationTargets[relationCount] = world.target(source, row, component);
+            } else {
+                relationComponents[relationCount] = ~component;
+                relationTargets[relationCount] = 0L;
+            }
+            relationCount++;
+        }
+    }
+
+    private boolean touched(int component) {
+        for (var k = 0; k < relationCount; k++) {
+            var touched = relationComponents[k];
+            if ((touched < 0 ? ~touched : touched) == component) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Relinks the relationships collectRelations found, from the entity's row after the run.
+    private void relinkRun(long entity, Table table, int row) {
+        for (var k = 0; k < relationCount; k++) {
+            var touched = relationComponents[k];
+            var had = touched >= 0;
+            var component = had ? touched : ~touched;
+            if (table.contains(component)) {
+                world.relink(component, entity, had, relationTargets[k], world.target(table, row, component));
+            } else if (had) {
+                world.unlink(component, entity, relationTargets[k]);
+            }
+        }
     }
 
     // Stamps the adds of [from, to) that the target holds, each as applied one by one would: a fresh add when the
@@ -294,15 +435,31 @@ public final class CommandBuffer {
         }
     }
 
-    // Applies the adds and removes of [from, to) to a live entity one by one, each through the world's own path.
+    // Applies the adds and removes of [from, to) to a live entity one by one, each through the world's own path. A
+    // relationship add whose target is dead applies the relationship's policy: REMOVE drops it and removes the
+    // relationship the entity has, DESTROY_SOURCE destroys the entity and skips the rest of the run, NONE stores the
+    // value unlinked.
     private void oneByOne(long entity, int from, int to) {
         for (var i = from; i < to; i++) {
             var component = codes[i] >>> OP_BITS;
-            if ((codes[i] & OP_MASK) == ADD) {
-                world.addFrom(entity, component, table(component), slots[i]);
-            } else {
+            if ((codes[i] & OP_MASK) != ADD) {
                 world.removeComponent(entity, component);
+                continue;
             }
+            var table = table(component);
+            var target = world.relationTarget(component);
+            if (target >= 0 && !world.isAliveEntity(table.longs(table.column(component) + target)[slots[i]])) {
+                var policy = world.policy(component);
+                if (policy == OnTargetDestroyed.DESTROY_SOURCE) {
+                    world.destroyEntity(entity);
+                    return;
+                }
+                if (policy == OnTargetDestroyed.REMOVE) {
+                    world.removeComponent(entity, component);
+                    continue;
+                }
+            }
+            world.addFrom(entity, component, table, slots[i]);
         }
     }
 
@@ -500,6 +657,12 @@ public final class CommandBuffer {
         return codes.length;
     }
 
+    /// Returns the real handle of a creation of the range the last apply resolved, by its offset in that range;
+    /// for tests.
+    long resolvedHandle(int offset) {
+        return resolved[offset];
+    }
+
     /// Opens the range at a sequence, on an empty buffer; for tests of id renewal, which would otherwise take 2^31
     /// creations.
     void nextSequence(long sequence) {
@@ -527,18 +690,25 @@ public final class CommandBuffer {
         }
     }
 
+    /// Checks a provisional handle: it must be in the current range of the buffer that issued it.
+    ///
+    /// @throws IllegalArgumentException if the handle is stale, or was never issued
+    void checkProvisional(long handle) {
+        // The buffer's own handles, the common operand, skip the lookup: its current id maps to itself.
+        var bufferId = bufferId(handle);
+        var owner = bufferId == id ? this : ids.get(bufferId);
+        if (owner == null
+                || Long.compareUnsigned(
+                                (handle & SEQUENCE_MASK) - owner.rangeStart, owner.nextSequence - owner.rangeStart)
+                        >= 0) {
+            throw new IllegalArgumentException("Provisional handle " + handle
+                    + " is stale: it is valid only until its buffer is applied or discarded");
+        }
+    }
+
     private void checkOperand(long entity) {
         if (entity < 0) {
-            // The buffer's own handles, the common operand, skip the lookup: its current id maps to itself.
-            var bufferId = bufferId(entity);
-            var owner = bufferId == id ? this : ids.get(bufferId);
-            if (owner == null
-                    || Long.compareUnsigned(
-                                    (entity & SEQUENCE_MASK) - owner.rangeStart, owner.nextSequence - owner.rangeStart)
-                            >= 0) {
-                throw new IllegalArgumentException("Provisional handle " + entity
-                        + " is stale: it is valid only until its buffer is applied or discarded");
-            }
+            checkProvisional(entity);
         } else if (!world.isAliveEntity(entity)) {
             throw new IllegalArgumentException("Entity " + entity + " is not alive");
         }

@@ -15,6 +15,11 @@
     <name>imgn ecs</name>
     <description>Runtime and public API of imgn ecs, an entity-component-system library for Java.</description>
 
+    <properties>
+        <!-- The parent's hook: ChildOf's public @EntityRef field passes VisibilityModifier. -->
+        <checkstyle.visibility.ignoredAnnotations>be.imgn.ecs.EntityRef</checkstyle.visibility.ignoredAnnotations>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>be.imgn.inject</groupId>

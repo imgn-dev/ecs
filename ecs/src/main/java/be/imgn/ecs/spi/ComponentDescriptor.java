@@ -1,9 +1,12 @@
 package be.imgn.ecs.spi;
 
+import static be.imgn.gaia.core.base.Preconditions.checkArgument;
 import static java.util.Objects.checkIndex;
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.ecs.OnTargetDestroyed;
 import be.imgn.ecs.Store;
+import org.jspecify.annotations.Nullable;
 
 /// The description of a component, generated as `$C$$Component` and contributed to `Set<ComponentDescriptor>`.
 ///
@@ -15,8 +18,11 @@ public abstract class ComponentDescriptor {
 
     private final Class<?> type;
     private final ColumnKind[] columns;
+    private final boolean[] entityRefs;
+    private final int relationTarget;
+    private final @Nullable OnTargetDestroyed onTargetDestroyed;
 
-    /// Creates a descriptor.
+    /// Creates the descriptor of a component without [be.imgn.ecs.EntityRef] members.
     ///
     /// @param type the component type
     /// @param columns the kind of each column, in layout order
@@ -24,12 +30,65 @@ public abstract class ComponentDescriptor {
     /// @since 0.1.0
     protected ComponentDescriptor(Class<?> type, ColumnKind... columns) {
         this.type = requireNonNull(type, "type");
-        this.columns = columns.clone();
-        for (var column : this.columns) {
-            requireNonNull(column, "columns contains null");
-        }
+        this.columns = checkedColumns(columns);
+        entityRefs = new boolean[this.columns.length];
+        relationTarget = -1;
+        onTargetDestroyed = null;
     }
 
+    /// Creates the descriptor of a component with [be.imgn.ecs.EntityRef] members, a relationship or not.
+    ///
+    /// @param type the component type
+    /// @param columns the kind of each column, in layout order
+    /// @param entityRefs for each column, whether it is an entity reference
+    /// @param relationTarget the target's column if the component is a [be.imgn.ecs.Relation], else `-1`
+    /// @param onTargetDestroyed the relationship's policy, or `null` if the component is not a relationship
+    /// @throws NullPointerException if `type`, `columns`, one of its elements or `entityRefs` is `null`
+    /// @throws IllegalArgumentException if `entityRefs` and `columns` differ in length, if a reference column
+    /// is not a `long` column, if `relationTarget` is neither `-1` nor a reference column, or if
+    /// `onTargetDestroyed` is `null` for a relationship or set for a component that is not one
+    /// @since 0.1.0
+    protected ComponentDescriptor(
+            Class<?> type,
+            ColumnKind[] columns,
+            boolean[] entityRefs,
+            int relationTarget,
+            @Nullable OnTargetDestroyed onTargetDestroyed) {
+        this.type = requireNonNull(type, "type");
+        this.columns = checkedColumns(columns);
+        this.entityRefs = requireNonNull(entityRefs, "entityRefs").clone();
+        checkArgument(
+                this.entityRefs.length == this.columns.length,
+                "entityRefs has %s elements for %s columns",
+                this.entityRefs.length,
+                this.columns.length);
+        for (var column = 0; column < this.columns.length; column++) {
+            checkArgument(
+                    !this.entityRefs[column] || this.columns[column] == ColumnKind.LONG,
+                    "Column %s is an entity reference but not a long column",
+                    column);
+        }
+        checkArgument(
+                relationTarget == -1
+                        || (relationTarget >= 0
+                                && relationTarget < this.columns.length
+                                && this.entityRefs[relationTarget]),
+                "relationTarget %s is neither -1 nor an entity reference column",
+                relationTarget);
+        checkArgument(
+                (onTargetDestroyed == null) == (relationTarget == -1),
+                "onTargetDestroyed must be set exactly for a relationship");
+        this.relationTarget = relationTarget;
+        this.onTargetDestroyed = onTargetDestroyed;
+    }
+
+    private static ColumnKind[] checkedColumns(ColumnKind[] columns) {
+        var copy = requireNonNull(columns, "columns").clone();
+        for (var column : copy) {
+            requireNonNull(column, "columns contains null");
+        }
+        return copy;
+    }
     /// Returns the component type.
     ///
     /// @return the component type
@@ -55,6 +114,33 @@ public abstract class ComponentDescriptor {
     public final ColumnKind kind(int column) {
         checkIndex(column, columns.length);
         return columns[column];
+    }
+
+    /// Tells whether a column is an entity reference, a `long` member marked [be.imgn.ecs.EntityRef].
+    ///
+    /// @param column the column's index in layout order
+    /// @return `true` for a reference column
+    /// @throws IndexOutOfBoundsException if `column` is not a column index of this component
+    /// @since 0.1.0
+    public final boolean entityRef(int column) {
+        checkIndex(column, columns.length);
+        return entityRefs[column];
+    }
+
+    /// Returns the target's column of a [be.imgn.ecs.Relation] component.
+    ///
+    /// @return the target's index in layout order, or `-1` if the component is not a relationship
+    /// @since 0.1.0
+    public final int relationTarget() {
+        return relationTarget;
+    }
+
+    /// Returns what happens to a relationship's sources when their target is destroyed.
+    ///
+    /// @return the policy, or `null` if the component is not a relationship
+    /// @since 0.1.0
+    public final @Nullable OnTargetDestroyed onTargetDestroyed() {
+        return onTargetDestroyed;
     }
 
     /// Returns a new detached value of the component (its generated implementation on storage of its own), holding

@@ -292,3 +292,31 @@ What `m9-processor` generates; `m9-runtime` matches it exactly.
   `$C$$Store`, like `Store<C>`; `Store<C>` and `RelationStore<C>` for one `C` in one method are a compile error.
 - **Not the processor's:** the Checkstyle hook property for `@EntityRef` fields in `ecs` (`ChildOf`), and `ChildOf`
   itself, which `m9-runtime` adds after merging this branch.
+
+## Runtime notes
+
+What `m9-runtime` built, where it settles or departs from the steps above.
+
+- **Index.** `Relations` is created on the first link of any relationship (`WorldImpl.relations`, null until then, so a
+  destroy in a world where none was linked costs one null check). A relationship's arrays are sized to
+  `EntityRecords.capacity()` at its first link and regrown on a later link when the records grew, rather than through a
+  growth notification. `next` holds `0` for unlinked, `Relations.END` (`-1`) for the last source, index + 1 otherwise.
+- **Never linking a dead target** is one rule in `WorldImpl.relink`: an add whose target is dead stores the value
+  unlinked, which is the `NONE` policy at a flush; `REMOVE` and `DESTROY_SOURCE` act in `CommandBuffer.oneByOne`
+  before reaching the add.
+- **Remapping** (`CommandBuffer.remap`) runs at the start of each run on a live operand; a creation run resolves every
+  reference but those naming its own new entity before creating it, so an unresolvable handle throws before the run
+  changes anything, then resolves those right after. It also reports whether the run touches a relationship and whether
+  a relationship add's target is dead, which sends the run one operation at a time.
+- **Coalesced runs** record each touched relationship's state before the move (held or not, target) and relink from
+  the row after it (`collectRelations`, `relinkRun`); one-at-a-time and immediate paths relink inside `addValue`,
+  `addFrom` and `removeComponent`.
+- **Destruction** pushes the entity on the worklist and drains it: for each popped live entity, each relationship's
+  list is taken whole and each source detached, then handled by the policy (`REMOVE` through `removeComponent`, so
+  Milestone 8 captures it; `DESTROY_SOURCE` pushed); then the row is destroyed, unlinking it as a source. Indices are
+  marked at push and unmarked when the drain ends, so the worklist is bounded by the records' capacity.
+- **Value-less adds** of a relationship throw in `World.add(entity, Class)` and `StoreSupport.addDefault` too, besides
+  the generated stores.
+- **Tests** use hand-written relationships `Leash` (`REMOVE`), `Bond` (`DESTROY_SOURCE`), `Grudge` (`NONE`) over one
+  `Link` shape, and `Ref`, a plain reference, in `ecs`'s test sources; `CommandBuffer.resolvedHandle(int)` exposes a
+  flush's resolved handles to them.

@@ -1,3 +1,4 @@
+import be.imgn.ecs.$$0ChildOf$0$0Component$$Factory;
 import be.imgn.ecs.$$0PostRender$0$0Phase$$Factory;
 import be.imgn.ecs.$$0PostUpdate$0$0Phase$$Factory;
 import be.imgn.ecs.$$0PreRender$0$0Phase$$Factory;
@@ -20,8 +21,9 @@ module be.imgn.ecs {
     exports be.imgn.ecs;
     exports be.imgn.ecs.spi;
 
-    // The factories inject-processor generates for the runtime's beans and the shipped phase descriptors, as listed in
-    // its compile-time note: on the module path, inject finds factories through these provides directives only.
+    // The factories inject-processor generates for the runtime's beans, the shipped phase descriptors and ChildOf's
+    // descriptor, as listed in its compile-time note: on the module path, inject finds factories through these provides
+    // directives only.
     provides be.imgn.inject.context.Factory with
             $EngineImpl$$Factory,
             $WorldImpl$$Factory,
@@ -32,5 +34,6 @@ module be.imgn.ecs {
             $$0PostRender$0$0Phase$$Factory,
             $$0PostUpdate$0$0Phase$$Factory,
             $$0PreRender$0$0Phase$$Factory,
-            $$0PreUpdate$0$0Phase$$Factory;
+            $$0PreUpdate$0$0Phase$$Factory,
+            $$0ChildOf$0$0Component$$Factory;
 }

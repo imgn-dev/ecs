@@ -2,6 +2,7 @@ package be.imgn.ecs.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.ecs.$ChildOf$$Component;
 import be.imgn.ecs.Engine;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.ComponentDescriptor;
@@ -109,6 +110,7 @@ import org.junit.jupiter.api.Test;
 class InjectTest {
 
     private static final List<Class<?>> DESCRIPTORS = List.of(
+            $ChildOf$$Component.class,
             $Brain$$Component.class,
             $Burning$$Component.class,
             $Charge$$Component.class,

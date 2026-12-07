@@ -26,6 +26,7 @@ class ModuleDescriptorTest {
                         "be.imgn.ecs.$$0PostUpdate$0$0Phase$$Factory",
                         "be.imgn.ecs.$$0PreRender$0$0Phase$$Factory",
                         "be.imgn.ecs.$$0PostRender$0$0Phase$$Factory",
+                        "be.imgn.ecs.$$0ChildOf$0$0Component$$Factory",
                         "be.imgn.ecs.internal.$WorldImpl$$Factory",
                         "be.imgn.ecs.internal.$Wiring$$componentDescriptors$$Factory",
                         "be.imgn.ecs.internal.$Wiring$$engineConfig$$Factory",

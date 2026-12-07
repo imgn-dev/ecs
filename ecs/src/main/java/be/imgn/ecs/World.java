@@ -134,6 +134,21 @@ public interface World {
     /// @since 0.1.0
     <C> Store<C> store(Class<C> component);
 
+    /// Returns the world's store of a [Relation] component as a [RelationStore], to walk its reverse index between
+    /// ticks.
+    ///
+    /// It is the instance [#store(Class)] returns, with the same rules: obtain it once, at setup, and use
+    /// it between ticks only.
+    ///
+    /// @param <C> the relationship component type
+    /// @param relationship the relationship component type itself (not a subclass of it)
+    /// @return the component's store
+    /// @throws NullPointerException if `relationship` is `null`
+    /// @throws IllegalArgumentException if `relationship` is not a component type, or not a relationship
+    /// @throws IllegalStateException if an observer is running, or if a tick is running
+    /// @since 0.1.0
+    <C> RelationStore<C> relationStore(Class<C> relationship);
+
     /// Shrinks the capacity of every table to its number of entities, for instance after unloading a level.
     ///
     /// Tables are kept, even empty ones, so the systems' matches and the cached transitions stay. The arrays grow

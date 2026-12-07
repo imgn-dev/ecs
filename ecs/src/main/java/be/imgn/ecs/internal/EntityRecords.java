@@ -84,6 +84,16 @@ final class EntityRecords {
         free[freeCount++] = index;
     }
 
+    /// Returns the capacity of the records, the bound of every entity index issued so far.
+    int capacity() {
+        return generations.length;
+    }
+
+    /// Returns the handle of the live entity at an index.
+    long handle(int index) {
+        return (long) generations[index] << Integer.SIZE | index;
+    }
+
     /// Returns the number of live entities.
     int alive() {
         return alive;

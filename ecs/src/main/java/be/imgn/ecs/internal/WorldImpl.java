@@ -6,7 +6,9 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.ecs.Aspect;
 import be.imgn.ecs.Commands;
 import be.imgn.ecs.EngineConfig;
+import be.imgn.ecs.OnTargetDestroyed;
 import be.imgn.ecs.Query;
+import be.imgn.ecs.RelationStore;
 import be.imgn.ecs.Store;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.ComponentDescriptor;
@@ -61,6 +63,16 @@ public final class WorldImpl implements World {
     // The number of observers running, nested only through the hook of the tests: structural changes are refused
     // while it is positive.
     private int observerDepth;
+    // Indexed by component id: the relative columns of its @EntityRef members, null when it has none.
+    private final int[] @Nullable [] referenceColumns;
+    // Indexed by component id: the relative column of its target, -1 when it is not a relationship.
+    private final int[] relationTargets;
+    // Indexed by component id: a relationship's policy, null for other components.
+    private final @Nullable OnTargetDestroyed[] policies;
+    // The relationship components' ids, ascending.
+    private final int[] relationIds;
+    // The reverse index, created on the first link of any relationship.
+    private @Nullable Relations relations;
 
     /// Creates a world over a set of components.
     ///
@@ -78,6 +90,30 @@ public final class WorldImpl implements World {
         flusher = new Flusher(this, support);
         tracked = new boolean[registry.size()];
         tables.listen(this::trackIn);
+        var descriptors = registry.descriptors();
+        referenceColumns = new int[descriptors.length][];
+        relationTargets = new int[descriptors.length];
+        policies = new OnTargetDestroyed[descriptors.length];
+        var relationships = new ArrayList<Integer>();
+        for (var id = 0; id < descriptors.length; id++) {
+            var descriptor = descriptors[id];
+            var references = new ArrayList<Integer>();
+            for (var column = 0; column < descriptor.columnCount(); column++) {
+                if (descriptor.entityRef(column)) {
+                    references.add(column);
+                }
+            }
+            if (!references.isEmpty()) {
+                referenceColumns[id] =
+                        references.stream().mapToInt(Integer::intValue).toArray();
+            }
+            relationTargets[id] = descriptor.relationTarget();
+            policies[id] = descriptor.onTargetDestroyed();
+            if (descriptor.relationTarget() >= 0) {
+                relationships.add(id);
+            }
+        }
+        relationIds = relationships.stream().mapToInt(Integer::intValue).toArray();
     }
 
     @Override
@@ -120,6 +156,7 @@ public final class WorldImpl implements World {
         checkNotFrozen();
         requireNonNull(component, "component");
         var type = componentType(component);
+        checkNotRelationship(type.id());
         checkAlive(entity);
         startCall();
         addValue(entity, type.id(), type.defaultInstance());
@@ -166,6 +203,22 @@ public final class WorldImpl implements World {
         checkState(!ticking, "World.store cannot be called during a tick; take the store as a system parameter");
         requireNonNull(component, "component");
         return worldStore(component);
+    }
+
+    @Override
+    public <C> RelationStore<C> relationStore(Class<C> relationship) {
+        checkNotObserving("World.relationStore", "take the store as a RelationStore parameter");
+        checkState(
+                !ticking, "World.relationStore cannot be called during a tick; take the store as a system parameter");
+        requireNonNull(relationship, "relationship");
+        if (relationTargets[componentType(relationship).id()] < 0) {
+            throw new IllegalArgumentException(relationship.getName() + " is not a @Relation component");
+        }
+        if (!(worldStore(relationship) instanceof RelationStore<C> store)) {
+            throw new IllegalStateException("The store of " + relationship.getName()
+                    + " is not a RelationStore: recompile it with ecs-processor");
+        }
+        return store;
     }
 
     @Override
@@ -606,11 +659,58 @@ public final class WorldImpl implements World {
         move(EntityRecords.index(entity), source, target);
     }
 
-    /// Destroys a live entity.
+    /// Destroys a live entity. If it is the target of relationships, their policies apply to its sources first,
+    /// and the sources a cascade destroys follow, breadth first, each destroyed once.
     void destroyEntity(long entity) {
+        var relations = this.relations;
+        if (relations == null) {
+            destroyRow(entity);
+            return;
+        }
+        relations.push(entity);
+        try {
+            for (var next = relations.pop(); next != 0L; next = relations.pop()) {
+                if (records.isAlive(next)) {
+                    releaseSources(relations, next);
+                    destroyRow(next);
+                }
+            }
+        } finally {
+            relations.endDrain();
+        }
+    }
+
+    // Applies the policies to the sources of a target about to be destroyed: relationship components in id order,
+    // each list in list order, every list unlinked.
+    private void releaseSources(Relations relations, long target) {
+        for (var relation : relationIds) {
+            var policy = requireNonNull(policies[relation]);
+            var source = relations.takeList(relation, target);
+            while (source != 0) {
+                var index = source - 1;
+                source = relations.detach(relation, index);
+                if (policy == OnTargetDestroyed.REMOVE) {
+                    removeComponent(records.handle(index), relation);
+                } else if (policy == OnTargetDestroyed.DESTROY_SOURCE) {
+                    relations.push(records.handle(index));
+                }
+            }
+        }
+    }
+
+    // Destroys a live entity's row, unlinking it as a source of its relationships.
+    private void destroyRow(long entity) {
         var index = EntityRecords.index(entity);
         var table = tables.get(records.table(index));
         var row = records.row(index);
+        var relations = this.relations;
+        if (relations != null) {
+            for (var relation : relationIds) {
+                if (table.contains(relation)) {
+                    relations.unlink(relation, index, target(table, row, relation));
+                }
+            }
+        }
         var observers = this.observers;
         if (observers != null) {
             observers.destroying(entity, table, row);
@@ -622,23 +722,32 @@ public final class WorldImpl implements World {
         records.free(index);
     }
 
-    /// Adds a component with a value to a live entity, or overwrites it in place if present.
+    /// Adds a component with a value to a live entity, or overwrites it in place if present. The value's entity
+    /// references are checked once copied, before the entity changes: a provisional one, or a relationship's target
+    /// that is `0L` or dead, throws and leaves the entity as it was.
     void addValue(long entity, int componentId, Object value) {
         var descriptor = registry.type(componentId).descriptor();
         var index = EntityRecords.index(entity);
         var source = tables.get(records.table(index));
         if (source.contains(componentId)) {
-            overwrite(source, records.row(index), componentId, descriptor, value);
-            stampAdd(source, records.row(index), componentId, false);
+            var row = records.row(index);
+            var relation = relationTargets[componentId] >= 0;
+            var before = relation ? target(source, row, componentId) : 0L;
+            overwrite(source, row, componentId, descriptor, value);
+            stampAdd(source, row, componentId, false);
+            if (relation) {
+                relink(componentId, entity, true, before, target(source, row, componentId));
+            }
             return;
         }
         var target = tables.withComponent(source, componentId);
         var targetRow = target.append(entity);
-        // The value is copied before the row moves, and its row dropped if the copy throws (the user's own getter),
-        // so a failed add leaves the entity exactly as it was.
+        // The value is copied and checked before the row moves, and its row dropped if either throws (the user's own
+        // getter, a provisional or dead reference), so a failed add leaves the entity exactly as it was.
         var copied = false;
         try {
             descriptor.copyIn(value, target, target.column(componentId), targetRow);
+            checkReferences(target, targetRow, componentId);
             copied = true;
         } finally {
             if (!copied) {
@@ -646,37 +755,171 @@ public final class WorldImpl implements World {
             }
         }
         finishMove(index, source, target, targetRow);
+        if (relationTargets[componentId] >= 0) {
+            link(componentId, entity, target(target, targetRow, componentId));
+        }
         stampAdd(target, targetRow, componentId, true);
         added(componentId, entity);
     }
 
-    /// Adds a component to a live entity from a row of a buffer's table, or overwrites it in place if present.
+    /// Adds a component to a live entity from a row of a buffer's table, or overwrites it in place if present; a
+    /// relationship is relinked from its new target, and stays unlinked if that target is dead.
     void addFrom(long entity, int componentId, Table buffer, int slot) {
         var index = EntityRecords.index(entity);
         var source = tables.get(records.table(index));
+        var relation = relationTargets[componentId] >= 0;
         if (source.contains(componentId)) {
-            source.copyComponent(componentId, records.row(index), buffer, slot);
-            stampAdd(source, records.row(index), componentId, false);
+            var row = records.row(index);
+            var before = relation ? target(source, row, componentId) : 0L;
+            source.copyComponent(componentId, row, buffer, slot);
+            stampAdd(source, row, componentId, false);
+            if (relation) {
+                relink(componentId, entity, true, before, target(source, row, componentId));
+            }
             return;
         }
         var target = tables.withComponent(source, componentId);
         var targetRow = target.append(entity);
         target.copyComponent(componentId, targetRow, buffer, slot);
         finishMove(index, source, target, targetRow);
+        if (relation) {
+            relink(componentId, entity, false, 0L, target(target, targetRow, componentId));
+        }
         stampAdd(target, targetRow, componentId, true);
         added(componentId, entity);
     }
 
-    /// Removes a component from a live entity; nothing happens if it does not have it.
+    /// Removes a component from a live entity; nothing happens if it does not have it. A relationship is unlinked.
     void removeComponent(long entity, int componentId) {
         var index = EntityRecords.index(entity);
         var source = tables.get(records.table(index));
         if (source.contains(componentId)) {
+            var row = records.row(index);
+            var relations = this.relations;
+            if (relations != null && relationTargets[componentId] >= 0) {
+                relations.unlink(componentId, index, target(source, row, componentId));
+            }
             var observers = this.observers;
             if (observers != null && observers.removeObserved(componentId)) {
-                observers.removing(componentId, entity, source, records.row(index));
+                observers.removing(componentId, entity, source, row);
             }
             move(index, source, tables.withoutComponent(source, componentId));
+        }
+    }
+
+    /// Returns the relative columns of a component's entity references, or `null` if it has none.
+    int @Nullable [] referenceColumns(int componentId) {
+        return referenceColumns[componentId];
+    }
+
+    /// Returns the relative column of a relationship's target, or `-1` if the component is not a relationship.
+    int relationTarget(int componentId) {
+        return relationTargets[componentId];
+    }
+
+    /// Returns a relationship's policy.
+    OnTargetDestroyed policy(int componentId) {
+        return requireNonNull(policies[componentId]);
+    }
+
+    /// Returns the target of a relationship in a row of a table holding it.
+    long target(Table table, int row, int relation) {
+        return table.longs(table.column(relation) + relationTargets[relation])[row];
+    }
+
+    /// Moves an entity's link of a relationship from its state before a change to its state after it: `had` and
+    /// `before` before, the relationship held with `after` after. A target kept is kept in place; a dead target is
+    /// never linked.
+    void relink(int relation, long entity, boolean had, long before, long after) {
+        if (had && before == after) {
+            return;
+        }
+        var relations = this.relations;
+        if (had && relations != null) {
+            relations.unlink(relation, EntityRecords.index(entity), before);
+        }
+        link(relation, entity, after);
+    }
+
+    /// Unlinks an entity that held a relationship and no longer does.
+    void unlink(int relation, long entity, long before) {
+        var relations = this.relations;
+        if (relations != null) {
+            relations.unlink(relation, EntityRecords.index(entity), before);
+        }
+    }
+
+    // Links a source under its target, unless the target is dead; creates the index on the first link.
+    private void link(int relation, long entity, long target) {
+        if (!records.isAlive(target)) {
+            return;
+        }
+        var relations = this.relations;
+        if (relations == null) {
+            relations = new Relations(records, registry.size());
+            this.relations = relations;
+        }
+        relations.link(relation, EntityRecords.index(entity), target);
+    }
+
+    /// Returns the most recently linked source of a target, or `0L` if it has none.
+    long firstSource(int relation, long target) {
+        checkNotProvisional(target);
+        var relations = this.relations;
+        if (relations == null || !records.isAlive(target)) {
+            return 0L;
+        }
+        var first = relations.first(relation, target);
+        return first == 0 ? 0L : records.handle(first - 1);
+    }
+
+    /// Returns the source after a linked source, or `0L` at the end of its list.
+    long nextSource(int relation, long source) {
+        checkAlive(source);
+        var relations = this.relations;
+        var next = relations == null ? 0 : relations.next(relation, EntityRecords.index(source));
+        if (next == 0) {
+            throw new IllegalArgumentException(
+                    "Entity " + source + " is not linked as a source of " + componentName(relation));
+        }
+        return next == Relations.END ? 0L : records.handle(next - 1);
+    }
+
+    /// Returns the reverse index, or `null` before the first link; for tests.
+    @Nullable
+    Relations relations() {
+        return relations;
+    }
+
+    // The checks of an immediate add, on the row the value was copied into: no provisional reference, and a
+    // relationship's target alive.
+    private void checkReferences(Table table, int row, int componentId) {
+        var columns = referenceColumns[componentId];
+        if (columns == null) {
+            return;
+        }
+        var first = table.column(componentId);
+        for (var column : columns) {
+            var reference = table.longs(first + column)[row];
+            if (reference < 0L) {
+                throw new IllegalArgumentException("Entity reference " + reference + " of a "
+                        + componentName(componentId) + " value is a provisional handle from Commands.create;"
+                        + " it is real only once its buffer is applied");
+            }
+        }
+        if (relationTargets[componentId] >= 0) {
+            var target = table.longs(first + relationTargets[componentId])[row];
+            if (!records.isAlive(target)) {
+                throw new IllegalArgumentException(
+                        "The target " + target + " of a " + componentName(componentId) + " value is not alive");
+            }
+        }
+    }
+
+    /// Throws if a component is a relationship, which is added with a value only.
+    void checkNotRelationship(int componentId) {
+        if (relationTargets[componentId] >= 0) {
+            throw new IllegalArgumentException("A relationship is added with a value: " + componentName(componentId));
         }
     }
 
@@ -688,8 +931,8 @@ public final class WorldImpl implements World {
         }
     }
 
-    // The value goes through a one-row scratch table first, so a copy that throws (the user's own getter) leaves
-    // the entity's row as it was.
+    // The value goes through a one-row scratch table first, so a copy that throws (the user's own getter) or a
+    // reference that fails its check leaves the entity's row as it was.
     private void overwrite(Table table, int row, int componentId, ComponentDescriptor descriptor, Object value) {
         if (descriptor.columnCount() == 0) {
             return;
@@ -702,6 +945,7 @@ public final class WorldImpl implements World {
         var scratchRow = scratchTable.append(0L);
         try {
             descriptor.copyIn(value, scratchTable, scratchTable.column(componentId), scratchRow);
+            checkReferences(scratchTable, scratchRow, componentId);
             table.copyComponent(componentId, row, scratchTable, scratchRow);
         } finally {
             scratchTable.clear();

@@ -102,6 +102,35 @@ public abstract class StoreSupport {
     /// @since 0.1.0
     public abstract void recordRemove(Commands commands, long entity, int componentId);
 
+    /// Checks a provisional handle found in an [be.imgn.ecs.EntityRef] member of a value just recorded into a buffer;
+    /// generated code calls it only for a handle with bit 63 set.
+    ///
+    /// @param commands the buffer the value was recorded into
+    /// @param handle the provisional handle
+    /// @throws IllegalArgumentException if the handle is outside its buffer's accepted range: kept from an earlier
+    /// flush, or never issued
+    /// @since 0.1.0
+    public abstract void checkReference(Commands commands, long handle);
+
+    /// Returns the most recently linked source of a target in a relationship's reverse index.
+    ///
+    /// @param componentId the relationship component's id
+    /// @param target the target's handle
+    /// @return the first source, or `0L` if the target has none, is dead, or its index was reused
+    /// @throws IllegalArgumentException if the handle is provisional
+    /// @since 0.1.0
+    public abstract long firstSource(int componentId, long target);
+
+    /// Returns the source after a source in its target's list of a relationship's reverse index.
+    ///
+    /// @param componentId the relationship component's id
+    /// @param source the source's handle
+    /// @return the next source, or `0L` at the end of the list
+    /// @throws IllegalArgumentException if the handle is provisional, if the source is not alive, or if it is not
+    /// linked under a target
+    /// @since 0.1.0
+    public abstract long nextSource(int componentId, long source);
+
     /// Returns a component's default instance, which the caller only reads.
     ///
     /// @param componentId the component's id

@@ -52,6 +52,21 @@ final class StoreSupportImpl extends StoreSupport {
     }
 
     @Override
+    public void checkReference(Commands commands, long handle) {
+        COMMANDS.buffer(commands).checkProvisional(handle);
+    }
+
+    @Override
+    public long firstSource(int componentId, long target) {
+        return world.firstSource(componentId, target);
+    }
+
+    @Override
+    public long nextSource(int componentId, long source) {
+        return world.nextSource(componentId, source);
+    }
+
+    @Override
     public Object defaults(int componentId) {
         return world.defaults(componentId);
     }
@@ -66,6 +81,7 @@ final class StoreSupportImpl extends StoreSupport {
 
     @Override
     public void addDefault(long entity, int componentId) {
+        world.checkNotRelationship(componentId);
         world.checkAlive(entity);
         world.startCall();
         world.addValue(entity, componentId, world.defaults(componentId));

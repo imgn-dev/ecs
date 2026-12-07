@@ -94,6 +94,23 @@
 /// [World] and [Store] calls, [World#commands()], [World#query(Aspect)], [World#store(Class)], [World#trim()], ticks
 /// and a handle's `activate` and `deactivate` throw [IllegalStateException]. An observer that throws stops the flush
 /// or the call: what was applied stays applied, the rest is discarded, and the throwable propagates.
+///
+/// ## Relationships
+///
+/// A `long` member marked [EntityRef] holds an entity handle: a value recorded into [Commands] may name an entity
+/// created by the same flush, through its provisional handle, which the flush replaces by the real one. A component
+/// marked [Relation] is a relationship: its one reference, a field, is its target, and the engine keeps the reverse
+/// index from each target to its sources, walked through [RelationStore]. When a target is destroyed, each source
+/// follows the relationship's [OnTargetDestroyed] policy. The engine ships one relationship, [ChildOf]:
+///
+/// ```java
+/// var childOf = new ChildOf();
+/// childOf.parent = parent;
+/// world.add(child, childOf);                     // linked under parent
+/// var children = world.relationStore(ChildOf.class);
+/// for (long c = children.firstSource(parent); c != 0L; c = children.nextSource(c)) { ... }
+/// world.destroy(parent);                         // destroys the child too
+/// ```
 @NullMarked
 package be.imgn.ecs;
 

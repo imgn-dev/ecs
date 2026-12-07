@@ -46,5 +46,6 @@ cache key exact without per-table bookkeeping.
 - A loop driven by `cursor.next()` keeps its position in a heap object, so C2 neither counts nor unrolls it:
   `QueryBenchmark` and `CursorScanBenchmark` measure 0.15–0.30 of a hand-written counted loop
   ([benchmark-criteria](benchmark-criteria.md)). Closing that gap needs an iteration the JIT can count (a per-table
-  row range, or a generated query loop), an API decision for the owner.
+  row range, or a generated query loop). On 2026-12-07 the gap was accepted: queries stay meant for cross-set and
+  occasional access (vision §7.5), systems carry the bulk work, and the public `Query`/`Cursor` API stays as it is.
 - A cursor a host keeps past its call is unsupported; it is caught when it reaches another table, not before.

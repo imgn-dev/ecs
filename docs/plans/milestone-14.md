@@ -29,6 +29,37 @@ included, so the guide documents the final API. Branches off `ecs-design`, each 
    and `components.md`'s numbers from the latest reports, the entry-point and coverage checks green, a reading pass.
 4. Review by a separate agent, fixes, then step 5 (records).
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-14-plan-check.md) found one blocker, resolved here; these points override the
+steps below:
+
+- **Build overrides for `ecs-docs`** (the owner approved everything on 2026-12-07; recorded as an amendment to
+  [build-overrides](../decisions/build-overrides.md)):
+  - test compilation adds `-Xlint:-processing`, as `ecs-tests` does;
+  - a Checkstyle suppressions file lets example components under `examples/*/` use public fields, matching the
+    example layout.
+- **Publishing guard:** `ecs-docs` joins `excludeArtifacts` in `ecs-parent`'s `central-publishing-maven-plugin`
+  configuration, beside `ecs-tests` and `ecs-benchmarks`.
+- **Dependencies:** `ecs` and `ecs-testing` are declared once, at runtime scope; the test classpath includes them.
+- **Generator source:** it starts from json's or toml's copy, the newest, whose `ApiLinks` accepts the exact module
+  name `be.imgn.ecs` as well as `be.imgn.ecs.*`. gaia's copy rejects `be.imgn.ecs` itself.
+- **Entry points in step 1:** step 1 writes all five entry-point paragraphs in full: `index.md`'s quick start,
+  `systems.md`'s first section, and the opening sections of `scheduling.md`, `handles-and-activation.md` and
+  `questions.md`. The batches extend those pages without touching those paragraphs, and `EntryPointsTest` passes from
+  step 1.
+- **Publishing:** `scripts/docs-site.sh` is written, as gaia and inject have it, but not run. Publishing stays the
+  owner's action.
+- **`java` blocks** are searched only under the page's own `examples/<page>/` package, `resources/modules` and
+  `resources/invalid/<page>`.
+- **`java invalid` blocks** compile in memory with `-Xlint:all -Werror -Xlint:-processing` and both processors, as
+  `ChildOfModulePathTest` does.
+- **`EntryPointsTest`** checks that each section's text contains `@System` and `java.lang.System`, and that it links
+  to `GroupingAnnotation`, `PhaseAnnotation` and `Standalone` through `api:` and to `systems.md#declaring-systems`.
+- **`CoverageTest`** parses the two feature columns of `docs/milestones/index.md` instead of keeping a copied list.
+- **Module examples:** the module-compile harness arrives in step 1, with `index.md`'s setup.
+- **`xml` setup blocks** are asserted to name `be.imgn.ecs:ecs`, `ecs-processor` and `inject-processor`.
+
 ## Contract: pages and examples
 
 - **Pages** are CommonMark with the tables extension, in `ecs-docs/src/main/markdown`, listed in `pages.txt` in

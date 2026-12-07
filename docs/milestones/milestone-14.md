@@ -14,7 +14,7 @@
   - every problem is reported at once and fails the build, so every build checks the guide.
 
   If gaia ships a shared generator by the time this milestone is planned, `ecs-docs` uses it instead of its own.
-  Checked when this milestone was planned (2026-12-08): gaia ships none; gaia, inject, json and toml each hold a
+  Checked when this milestone was planned (2026-12-07): gaia ships none; gaia, inject, json and toml each hold a
   copy, so `ecs-docs` has its own, keeping the same contract.
 - **The pages**, one per topic, in this order:
   1. `index.md`: what ecs is, the setup (the dependency and both processors on the processor path), and a quick start

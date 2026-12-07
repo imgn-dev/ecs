@@ -1,40 +1,22 @@
 # Milestone 12: Serialization
 
-## Affected by component-shapes
-
-[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
-revised before its own plan. Line numbers refer to this file.
-
-- Lines 26–29: the codec "per serialized field, in declaration order" → per serialized column (field or accessor
-  pair) in layout order.
-- Lines 30–32, 56–58: serialized-type checks apply to accessor types too; `transient` exists only for fields:
-  accessor columns are always serialized, so a value to leave out is a `transient` field.
-- Lines 100–114, 131–133: `SerializedField`/catalogue entries per field → per column, an accessor column named
-  after its accessor, in layout order; `fillDefaults` "from one new C()" → from a detached `$C$$Impl`.
-- Lines 155–159, 306: defaults from `new C()`/"the no-argument constructor's values" → those of a new detached
-  `$C$$Impl` (what the chosen constructor produces, zeros for an interface).
-- Lines 160–163, 186–187: type rules and `@EntityRef long` cover accessor columns (`@EntityRef` on the getter);
-  a relation target is always a field.
-- Lines 217–242, 311: `public final class` components → non-final.
-- Lines 363–372, 397–400: processor and round-trip tests need accessor and mixed components (naming, order,
-  always serialized).
-- Lines 442–443, 462: `-prof gc` and `gc.alloc.rate.norm` → exact per-thread allocation counts; "no flyweight
-  loop" wording.
-
 ## Scope
 
-- **Generated binary codec per component**: one read or write per serialized field, in declaration order, column by
-  column, as instance methods of the component descriptor that fetch the table's columns once and loop over the rows:
-  one virtual call per component per table, none per row (vision §7.14, §4.1 "Component descriptor";
-  [serialization](../decisions/serialization.md)).
-- **Serialized-field checks**: a serialized component's fields are primitives, `String`, enums or `@EntityRef long`;
-  any other reference field must be `transient`, or the component `@Component(serialized = false)`, else a compile
-  error (vision §7.14 "Field types", §3.2).
+- **Generated binary codec per component**: one read or write per serialized column (a field, or an accessor pair), in
+  layout order, column by column, as instance methods of the component descriptor that fetch the table's columns once
+  and loop over the rows: one virtual call per component per table, none per row (vision §7.14, §4.1 "Component
+  descriptor"; [serialization](../decisions/serialization.md)).
+- **Serialized-member checks**: a serialized component's members, fields and accessor pairs alike, are primitives,
+  `String`, enums or `@EntityRef long` (`@EntityRef` on the field, or on the getter of an accessor pair); any other
+  reference field must be `transient`, or the component `@Component(serialized = false)`, else a compile error (vision
+  §7.14 "Field types", §3.2). `transient` exists only for fields: an accessor pair is always serialized, so an accessor
+  pair of another reference type is a compile error unless the component is `serialized = false`; a value to leave
+  out of snapshots is a `transient` field.
 - **World snapshots**: written and read between ticks through `java.io.DataOutput`/`DataInput`: the component
-  catalogue (stable names, field names and types), the entities with their generations, and the tables column by
-  column (vision §7.14, "I/O").
-- **Evolution on load**: fields matched by name; a field missing from the snapshot gets the component's default, a
-  field missing from the class is skipped, a changed type is an error unless it is a widening primitive conversion
+  catalogue (stable names, serialized column names and types), the entities with their generations, and the tables
+  column by column (vision §7.14, "I/O").
+- **Evolution on load**: columns matched by name; a column missing from the snapshot gets the component's default, a
+  column missing from the class is skipped, a changed type is an error unless it is a widening primitive conversion
   (vision §7.14 "Evolution").
 - **Entity references**: restored as written into an empty world; remapped through the loaded entities into a
   non-empty world (vision §7.14 "Entities", §6 "Entity records").
@@ -47,19 +29,20 @@ revised before its own plan. Line numbers refer to this file.
 - Engine state: provided values (vision §7.19 "Scope"), activation flags, interval accumulators and change stamps are
   not part of snapshots.
 - Remapping entity handles held outside components (in services): such handles belong in `@EntityRef` fields.
-- gaia's byte readers and writers (released in gaia 0.2.0; an optional later switch, vision §9).
+- gaia's byte readers and writers (`ByteReader`/`ByteWriter` in gaia-core 0.2.0; an optional later switch, vision §9).
 - Several engines verified and documented, `EngineConfig` filters, `ecs-testing`: Milestone 13. Tests here that need a
   second world create a second injector (one engine each), which needs nothing from Milestone 13.
 
 ## Modules
 
-- **`ecs-processor`**: the `serialized` element of `@Component`; the field checks; per descriptor, the catalogue
-  (serialized field names, field kinds, enum binary names), the codec methods and `fillDefaults`; a `transient` field
+- **`ecs-processor`**: the `serialized` element of `@Component`; the member checks; per descriptor, the catalogue
+  (serialized column names, kinds, enum binary names), the enum constants and the codec methods; a `transient` field
   stays a column but is left out of the catalogue and the codec.
 - **`ecs`**: `@Component.serialized`; `World.writeSnapshot`, `readSnapshot`, `writeTemplate`, `readTemplate`;
   `SnapshotFormatException`; the SPI additions below; internal snapshot writer and reader, catalogue matching, per-kind
-  column readers for evolved layouts, the world-owned spare entity records and remap array, handle remapping, rollback
-  of a failed load; `World.trim()` also releases the spare records, the remap array and the string scratch buffer.
+  column readers for evolved layouts, default filling from the world's default instances, the world-owned spare entity
+  records and remap array, handle remapping, rollback of a failed load; `World.trim()` also releases the spare
+  records, the remap array and the string scratch buffer.
 - **`ecs-tests`**: round-trip, evolution, remapping, relationship, observer, change-detection and failure tests; the
   isolated-compilation harness (below), which Milestone 13 reuses.
 - **`ecs-benchmarks`**: `SnapshotBenchmark` with hand-written baselines.
@@ -94,43 +77,59 @@ table, so it follows Milestone 10's rules for `world.template()` and `build()`: 
 observer and while a cursor opened between ticks is open. `writeTemplate` reads only the immutable template and the
 descriptors, so none of these states affects it.
 
-SPI additions (`be.imgn.ecs.spi`), implemented by the generated `$Position$$Component`:
+SPI additions (`be.imgn.ecs.spi`), overridden by the generated `$Position$$Component`:
 
 ```java
 public enum FieldKind { BOOLEAN, BYTE, SHORT, CHAR, INT, LONG, FLOAT, DOUBLE, STRING, ENUM, ENTITY_REF }
 
+// One serialized column of the catalogue: a field's name or an accessor pair's name; column: its index among the
+// component's columns in layout order (transient ones count)
 public record SerializedField(String name, FieldKind kind, int column, @Nullable String enumType) {}
-                                              // column: index among the component's columns (transient ones count)
 
-public abstract class ComponentDescriptor {  // Milestone 1's abstract class, plus:
-    public abstract boolean serialized();
-    public abstract List<SerializedField> serializedFields();   // declaration order; built once, at construction
-    public abstract Enum<?>[] enumConstants(int column);        // E.values() of an enum column; setup only
+public abstract class ComponentDescriptor {  // Milestones 1 and 9, plus (defaults: not serialized, no column):
+    public boolean serialized();                         // false only under @Component(serialized = false)
+    public List<SerializedField> serializedFields();     // layout order; built once, at construction
+    public Enum<?>[] enumConstants(int column);          // E.values() of an enum column; setup only
     // first: the component's first column in the table; rows [from, to)
-    public abstract void writeColumns(DataOutput out, Table table, int first, int from, int to) throws IOException;
-    public abstract void readColumns(DataInput in, Table table, int first, int from, int to, EnumRemap enums)
-            throws IOException;                                 // same layout only; also fills transient columns
-    // every column of rows [from, to), transient ones included, from one new C() per call (evolved layouts)
-    public abstract void fillDefaults(Table table, int first, int from, int to);
+    public void writeColumns(DataOutput out, Table table, int first, int from, int to) throws IOException;
+    public void readColumns(SnapshotInput in, Table table, int first, int from, int to) throws IOException;
+                                                         // same layout only; serialized columns only
 }
 
-public final class EnumRemap {               // per load and component, from enumConstants and the catalogue
-    public @Nullable Enum<?> constant(int column, int index) throws SnapshotFormatException;   // -1: null
+public final class SnapshotInput {           // one per world, created by the engine; reused by every load
+    public DataInput data();
+    public @Nullable String readString() throws IOException;          // into the world-owned scratch, then one String
+    public @Nullable Enum<?> readEnum(int column) throws IOException; // index → constant of the component being read
+}                                    // SnapshotFormatException: an index outside the catalogue, or a constant gone
+
+public final class Snapshots {
+    public static void writeString(DataOutput out, @Nullable String value) throws IOException;  // count, code units
+    public static void writeEnum(DataOutput out, @Nullable Enum<?> value) throws IOException;   // ordinal, -1: null
+}
+
+public final class Table {                   // Milestones 1 to 11, plus, engine-only:
+    public void ensureCapacity(int capacity);
+    public void truncate(int size);          // drops the rows from size on; clears their reference cells
 }
 ```
 
-Generated code casts `constant`'s result to the field's enum type, which it always has. Evolved layouts are read by
-the runtime's per-kind column readers into `table.floats(column)` and the other typed columns; an enum column is
-filled from `enumConstants`, so no reflection is needed.
+Generated code casts `readEnum`'s result to the column's enum type, which it always has, and reads a `String` or enum
+column through its typed array (`(String[]) table.references(column)`). Evolved layouts are read by the runtime's
+per-kind column readers into `table.floats(column)` and the other typed columns; an enum column is filled from
+`enumConstants`, so no reflection is needed. Default values come from the world's default instance of the component
+(a detached `$C$$Impl` created once with `newValue()`, what the chosen constructor produces, zeros for an interface):
+the runtime copies it into the first row with `copyIn` and spreads each column's cell over the other rows, so no
+generated method fills defaults.
 
 ### Format
 
 Big-endian, as `DataOutput` writes it:
 
 1. Header: the `int` magic `0x45435357` (`ECSW`, `ECST` for a template) and an `int` format number, 1.
-2. Catalogue: component count; per component its binary name and field count; per field its name and kind
-   (`boolean` … `double`, `String`, enum, entity reference) and, for an enum, its binary name and constant names in
-   ordinal order. A tag is a component with no field. `serialized = false` components are absent.
+2. Catalogue: component count; per component its binary name and serialized column count; per column its name (the
+   field's, or the accessor pair's) and kind (`boolean` … `double`, `String`, enum, entity reference) and, for an enum,
+   its binary name and constant names in ordinal order. A tag is a component with no column. `serialized = false`
+   components are absent.
 3. Entity records (snapshots only): the index high-water mark, the generation of every index, the free-index stack in
    order, and the retired indices, so that loading into an empty world reproduces later handles too.
 4. Tables: table count; per non-empty table its catalogue component indices, row count, the `long` handle column, then
@@ -142,26 +141,28 @@ Big-endian, as `DataOutput` writes it:
 Strings, including names, are written as an `int` UTF-16 code-unit count (`-1` for `null`) followed by the code units
 (`writeChars`): every Java string round-trips, unpaired surrogates included, writing allocates nothing, and no 64 KiB
 limit applies; ASCII text takes twice the bytes of UTF-8, the accepted price. An enum value is written as an `int`
-index into its field's catalogue constant names (`-1` for `null`), so it is still matched by name, and rows decode no
+index into its column's catalogue constant names (`-1` for `null`), so it is still matched by name, and rows decode no
 string. Entity references are `long`s.
 
 ### Load semantics
 
 - **Matching**: catalogue components are matched by binary name. A component unknown to this world, or now
-  `serialized = false`, is skipped with its columns. When a component's snapshot fields equal its descriptor's
-  serialized fields (names, kinds, enum types, order), `readColumns` reads it; otherwise per-field column readers (one
-  switch per column, never per row) read, widen, skip or fill defaults. Every type error is found from the catalogue,
+  `serialized = false`, is skipped with its columns. When a component's snapshot columns equal its descriptor's
+  serialized columns (names, kinds, enum types, order), `readColumns` reads it; otherwise per-column readers (one
+  switch per column, never per row) read, widen, skip or leave defaults. Every type error is found from the catalogue,
   before any change.
 - **Defaults**: appended rows reuse cells that destroyed rows left behind, so every column of a loaded row is
-  written. On the same layout, `readColumns` writes the serialized columns and, for a component with `transient`
-  fields, fills those columns from one `new C()` per call. On an evolved layout, the runtime calls `fillDefaults` for
-  the rows first, then the per-kind readers overwrite the columns the snapshot holds; fields missing from the snapshot
-  and `transient` fields thus hold the no-argument constructor's values (§3.2).
-- **Type rules**: a field loads when its kind is unchanged or the change is a widening primitive conversion of JLS
-  §5.1.2. Everything else is a `SnapshotFormatException` naming the component, field and both kinds: narrowing,
+  written. On the same layout, `readColumns` writes the serialized columns and the runtime fills a component's
+  `transient` columns with defaults. On an evolved layout, the runtime fills the columns the snapshot lacks and the
+  `transient` ones with defaults, and the per-kind readers write the others. Defaults are the cells of the world's
+  default instance of the component: a new detached `$C$$Impl`, what the chosen constructor produces (zeros for an
+  interface; §3.2).
+- **Type rules**: a column loads when its kind is unchanged or the change is a widening primitive conversion of JLS
+  §5.1.2. Everything else is a `SnapshotFormatException` naming the component, column and both kinds: narrowing,
   `byte` → `char` (JLS §5.1.4), `boolean` ↔ any numeric kind, `String` ↔ enum, plain `long` ↔ `@EntityRef long`, and
-  an enum field whose enum binary name changed. A constant name the enum no longer has fails only when a row uses it,
-  at that row.
+  an enum column whose enum binary name changed. The rules are the same for a field and an accessor pair, and a
+  column may change shape between versions (a field that became an accessor pair keeps its name). A constant name the
+  enum no longer has fails only when a row uses it, at that row.
 - **Empty world** (no live entity): the record section is read into world-owned spare record arrays (capacity kept),
   rows are inserted against them, and the spare and live records are swapped only once every table has been read; so
   every saved handle is valid again, and references are kept as written. Handles obtained from this world before the
@@ -177,14 +178,15 @@ string. Entity references are `long`s.
 - **Rows**: each snapshot table goes to the world table of its remaining components, capacity ensured once per table
   from the row count, rows appended in snapshot order.
 - **Relationships**: after remapping, each loaded source of a relationship component is linked into its target's
-  list from the descriptor's `relationTarget()` column (Milestone 9) when that target is alive. A source whose target
-  is not alive (stale when written, `0L` after remapping, or a component that was a plain `@EntityRef` holder or had
-  another policy when saved: the catalogue records neither the relation flag nor the policy) follows Milestone 9's
-  rule for an add with a dead target, by its `onTargetDestroyed()`, in the load's round after the commit, with the
-  events of a spawn with a dead target at a flush (Milestone 10): `NONE` stores it unlinked, as in the saved world;
-  `REMOVE` drops the relationship; `DESTROY_SOURCE` destroys the source. A `@Relation` component with
-  `serialized = false` is dropped like any such component; no policy runs. A `transient @EntityRef` field of a
-  non-relationship component takes its default; a `transient` relationship target is a compile error.
+  list from the descriptor's `relationTarget()` column (Milestone 9; always a field) when that target is alive. A
+  source whose target is not alive (stale when written, `0L` after remapping, or a component that was a plain
+  `@EntityRef` holder or had another policy when saved: the catalogue records neither the relation flag nor the
+  policy) follows Milestone 9's rule for an add with a dead target, by its `onTargetDestroyed()`, in the load's
+  round after the commit, with the events of a spawn with a dead target at a flush (Milestone 10): `NONE` stores it
+  unlinked, as in the saved world; `REMOVE` drops the relationship; `DESTROY_SOURCE` destroys the source. A
+  `@Relation` component with `serialized = false` is dropped like any such component; no policy runs. A `transient
+  @EntityRef` field of a non-relationship component takes its default; a `transient` relationship target is a
+  compile error.
 - **Change detection**: loaded rows of tracked components are stamped added and changed with the current counter; the
   table latest stamps are raised when the load commits (vision §4.3).
 - **Commit and failure**: a format error or an `IOException` before the commit truncates every touched table back to
@@ -216,19 +218,27 @@ Components, one excluded from snapshots and one with a transient field:
 
 ```java
 @Component
-public final class Health {
+public class Health {
     public int points;
 }
 
 @Component
-public final class SpriteTexture {
+public class SpriteTexture {
     public String atlasKey;           // serialized
     public transient Texture texture; // not serialized: default (null) after a load, resolved again by a system
 }
 
 @Component(serialized = false)
-public final class PhysicsHandle {
+public class PhysicsHandle {
     public RigidBody body;            // physics-engine object, rebuilt after loading
+}
+
+@Component
+public interface Tint {               // accessor pairs: always serialized, named after the accessors
+    float red();
+    void red(float red);
+    Palette palette();                // an enum
+    void palette(Palette palette);
 }
 ```
 
@@ -236,11 +246,19 @@ A rejected component:
 
 ```java
 @Component
-public final class Weapon {
+public class Weapon {
     public Texture icon;
 }
 // error: Weapon.icon: field of type Texture cannot be serialized; mark it transient or the component
 //        @Component(serialized = false)
+
+@Component
+public interface Decal {
+    Texture texture();
+    void texture(Texture texture);
+}
+// error: Decal.texture: accessor pair of type Texture cannot be serialized; make the component
+//        @Component(serialized = false), or keep the value in a transient field of a class component
 ```
 
 A save service, called from the loop between ticks:
@@ -303,12 +321,12 @@ public final class Textures {
 }
 ```
 
-Evolution: a field added since the save takes the default of `new Health()`, a removed one is skipped, and `int`
-widened to `long` loads:
+Evolution: a field added since the save takes the default of the world's default `Health` (a detached
+`$Health$$Impl`, so the field initializer's value), a removed one is skipped, and `int` widened to `long` loads:
 
 ```java
 @Component
-public final class Health {
+public class Health {
     public long points;               // was int: widened on load
     public int shield = 10;           // new: 10 for every loaded entity
 }
@@ -355,21 +373,25 @@ Milestone 11 is not required: loads and saves happen between ticks, on the loop 
 
 Relies only on the JDK (`DataOutput`, `DataInput`), on gaia-processing 0.2.0 for the codec generation and the checks
 (`AnnotationReader.value` reads `serialized`), and on gaia-processing-testing 0.2.0 (`TestCompiler`,
-`Compilation.generatedFiles()` with class output) for the harness. Missing: none. gaia's byte readers and writers (0.2.0) are
-an optional replacement (vision §9).
+`Compilation.generatedFiles()` with class output) for the harness. Missing: none. gaia's byte readers and writers
+(gaia-core 0.2.0) are an optional replacement (vision §9).
 
 ## Test requirements
 
-**Processor tests** (gaia-processing-testing), compile errors on the field or the class:
+**Processor tests** (gaia-processing-testing), compile errors on the member or the class:
 
-- A reference field of another type than `String` or an enum (a `Texture`, an `int[]`, an `Integer`, a `List<?>`) in
-  a serialized component, not `transient`; the message names the field and both remedies. (`List<String>` stays a
-  Milestone 1 error, whatever the modifiers.)
+- A reference field of another type than `String` or an enum (a `Texture`, an `int[]`, an `Integer`, a
+  `List<String>`, a `List<?>`) in a serialized component, not `transient`; the message names the field and both
+  remedies.
+- An accessor pair of such a type in a serialized component; the message names the pair and the remedy
+  (`serialized = false`, or a `transient` field of a class component).
 - A `transient` target field of a `@Relation` component (the target must be serialized).
-- No error for the same fields when `transient` or under `@Component(serialized = false)`, for a `transient
-  @EntityRef` field, for a `@Relation` with `serialized = false`, nor for tags with `serialized = false`.
-- Generated-source tests: `serializedFields()` in declaration order without transient fields, with the right columns;
-  codec methods per field kind (every primitive, `String`, enum, entity reference).
+- No error for the same fields when `transient` or under `@Component(serialized = false)`, for the same accessor pairs
+  under `serialized = false`, for a `transient @EntityRef` field, for a `@Relation` with `serialized = false`, nor for
+  tags with `serialized = false`.
+- Generated-source tests: `serializedFields()` in layout order without transient fields, with the right columns, for
+  field, accessor and mixed components (an accessor pair named after its accessors, always serialized); codec methods
+  per kind (every primitive, `String`, enum, entity reference on a field and on an accessor getter).
 
 **Runtime unit tests** (`ecs`): header and format checks; catalogue matching (same layout, added, removed, widened,
 narrowed, enum type renamed, enum constant removed and used or unused, enum constants reordered and inserted loading
@@ -380,22 +402,24 @@ string encoding (`null`, empty, non-BMP characters, an unpaired surrogate, more 
 rollback after a truncated stream at every section boundary and inside a table, into an empty and a non-empty world;
 `World.trim()` releasing the spare records, the remap array and the string scratch buffer (capacities back to zero).
 
-**Isolated-compilation harness** (`ecs-tests`, test code): compiles a fixture's sources with `TestCompiler` and both
-processors, the class path given through `withOptions("--class-path", …)`, in steps (each step's class output written
-to a directory on the next step's class path); loads a step's output in a child `URLClassLoader` whose parent is the
-test class loader, which loads the classes of the fixture's own packages child-first (so a fixture class sharing a
-binary name with a compiled `ecs-tests` class, such as the shared `Health`, is still the fixture's version), and whose
-`getResources` for `META-INF/services/be.imgn.inject.context.Factory` returns its own entries plus those of the `ecs`
-runtime only, so the injector sees the fixture and not the other fixtures of `ecs-tests`; creates one injector per
-loader with that loader as the thread context class loader (inject 0.2.0's `DefaultContext` finds factories with
+**Isolated-compilation harness** (`ecs-tests`, test code; Milestone 4's `IsolatedFixture`, extended): compiles a
+fixture's sources with `TestCompiler` and both processors, the class path given through `withOptions("--class-path",
+…)`, in steps (each step's class output written to a directory on the next step's class path); loads a step's output
+in a child `URLClassLoader` whose parent is the test class loader, which loads the classes of the fixture's own
+packages child-first (so a fixture class sharing a binary name with a compiled `ecs-tests` class, such as the shared
+`Health`, is still the fixture's version), and whose `getResources` for
+`META-INF/services/be.imgn.inject.context.Factory` returns its own entries plus those of the `ecs` runtime only, so the
+injector sees the fixture and not the other fixtures of `ecs-tests`; creates one injector per loader with that loader
+as the thread context class loader (inject 0.2.0's `DefaultContext` finds factories with
 `ServiceLoader.load(Factory.class)`, which reads it), restored afterwards. The test drives the fixture through `ecs`'s
 interfaces, shared through the parent loader, and a fixture scenario class implementing a JDK functional interface,
 instantiated by name.
 
 **End-to-end tests** (`ecs-tests`); second worlds come from a second injector:
 
-- Round trip into an empty world of a world with every field kind, tags, several tables, an entity with no component,
-  churned entities (recycled and retired indices): same handles, values, table membership, and the same handles from
+- Round trip into an empty world of a world with every column kind, field, accessor and mixed components (an
+  accessor pair's value restored through its own column), tags, several tables, an entity with no component, churned
+  entities (recycled and retired indices): same handles, values, table membership, and the same handles from
   later `create` calls. Also into a world emptied by destroying its entities, whose rows held non-default values in
   `transient` primitive fields: the loaded rows reuse those cells and read the defaults.
 - Round trip into a non-empty world: new handles, `@EntityRef` fields remapped, stale references `0L`, existing
@@ -439,13 +463,15 @@ instantiated by name.
 
 Serialization is not on the hot path; its criteria are throughput against hand-written baselines and allocation per
 operation. `SnapshotBenchmark` follows Milestone 1's harness rules (`@Fork(3)` with `-Xms2g -Xmx2g
--XX:+AlwaysPreTouch`, 5 × 1 s warm-up, 5 × 1 s measurement, `-prof gc`) except for its methods: serialization has no
-flyweight loop, so the methods are `write`, `writeBaseline`, `readEmpty`, `readBaseline`, `readNonEmpty`,
-`readEvolved`, `writeStrings` and `readStrings`; one operation is one whole snapshot. Workload: entities in two
-tables, `Position` + `Velocity` and `Position` + `Velocity` + `Health` + `Enemy` (tag), half each, at 10k, 100k and 1M
-entities. Per-invocation setup allocates nothing (vision §8.1): the input is a `ByteArrayInputStream` rewound with
-`reset()`, and worlds are emptied by destroying the loaded entities, collected through a query built at trial setup
-into a preallocated `long[]`.
+-XX:+AlwaysPreTouch`, 5 × 1 s warm-up, 5 × 1 s measurement) except for its methods: serialization runs no system, so
+its baselines are hand-written codecs rather than loops, and the methods are `write`, `writeBaseline`, `readEmpty`,
+`readBaseline`, `readNonEmpty`, `readEvolved`, `writeStrings` and `readStrings`; one operation is one whole snapshot.
+Workload: entities in two tables, `Position` + `Velocity` and `Position` + `Velocity` + `Health` + `Enemy` (tag), half
+each, at 10k, 100k and 1M entities, in each component shape (`@Param shape`: the accessor components and the field
+components of Milestone 1's benchmarks); the codec reads columns, so both shapes write the same bytes, and each gate
+holds in each shape. Per-invocation setup allocates nothing (vision §8.1): the input is a `ByteArrayInputStream`
+rewound with `reset()`, and worlds are emptied by destroying the loaded entities, collected through a query built at
+trial setup into a preallocated `long[]`.
 
 - `write` to a `DataOutputStream` over a 64 KiB `BufferedOutputStream` over `OutputStream.nullOutputStream()`: score
   ≥ 0.90 × `writeBaseline`, which writes the same bytes (header, catalogue, entity records, handle columns, data
@@ -459,7 +485,8 @@ into a preallocated `long[]`.
   earlier layout (one field the class no longer has, one of its fields missing), so no second `Health` class is
   compiled.
 - `writeStrings` / `readStrings`: a `Sprite`-like component with a 16-character `String`: reported only.
-- **Allocation**, measured as `gc.alloc.rate.norm` at 1M minus that at 10k entities: `write` < 1 KiB per operation
+- **Allocation**, measured as exact per-thread counts (`com.sun.management.ThreadMXBean.getThreadAllocatedBytes`)
+  of one operation at 1M minus one at 10k entities, in the benchmarks' allocation tests: `write` < 1 KiB per operation
   (strings and enums are written without allocating). `readEmpty` and `readNonEmpty` into worlds that already have the
   capacity (emptied, not trimmed) < 1 KiB per operation: spare records, remap array and string scratch keep their
   capacity. Into a trimmed world, the bytes allocated are at most 1.05 × the capacity created plus 64 KiB, where the

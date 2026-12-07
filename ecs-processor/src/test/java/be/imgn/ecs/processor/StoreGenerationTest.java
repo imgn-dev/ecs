@@ -261,7 +261,7 @@ class StoreGenerationTest {
                     public long j;
                     public short s;
                     public Layer layer;
-                    public Object thing;
+                    public transient Object thing;
 
                     public abstract String text();
 

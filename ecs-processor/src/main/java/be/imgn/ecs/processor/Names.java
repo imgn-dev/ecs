@@ -71,6 +71,10 @@ final class Names {
     static final ClassName PHASE_DESCRIPTOR = ClassName.of("be.imgn.ecs.spi", "PhaseDescriptor");
     static final ClassName ORDERING_CONSTRAINT = ClassName.of("be.imgn.ecs.spi", "OrderingConstraint");
     static final ClassName TABLE = ClassName.of("be.imgn.ecs.spi", "Table");
+    static final ClassName FIELD_KIND = ClassName.of("be.imgn.ecs.spi", "FieldKind");
+    static final ClassName SERIALIZED_FIELD = ClassName.of("be.imgn.ecs.spi", "SerializedField");
+    static final ClassName SNAPSHOT_INPUT = ClassName.of("be.imgn.ecs.spi", "SnapshotInput");
+    static final ClassName SNAPSHOTS = ClassName.of("be.imgn.ecs.spi", "Snapshots");
     static final ClassName VALUE_DESCRIPTOR = ClassName.of("be.imgn.ecs.spi", "ValueDescriptor");
     static final ClassName VALUE_USE = ClassName.of("be.imgn.ecs.spi", "ValueUse");
     static final ClassName OBJECT_VALUE = ClassName.of("be.imgn.ecs.spi", "ObjectValue");

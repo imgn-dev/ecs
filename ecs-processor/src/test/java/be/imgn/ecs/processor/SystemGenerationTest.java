@@ -563,7 +563,7 @@ class SystemGenerationTest {
 
                         @Component
                         public class Holder {
-                            public Later later;
+                            public transient Later later;
                         }
                         """), source("example.Movement", """
                         package example;

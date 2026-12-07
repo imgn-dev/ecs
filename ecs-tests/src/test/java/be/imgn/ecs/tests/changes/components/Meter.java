@@ -14,6 +14,6 @@ public class Meter {
     /// The total, compared by its bits.
     public double total;
 
-    /// The label, compared by identity.
-    public @Nullable Label label;
+    /// The label, compared by identity; `transient`, since a `Label` is no type snapshots hold.
+    public transient @Nullable Label label;
 }

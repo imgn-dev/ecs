@@ -224,10 +224,18 @@ class ComponentGenerationTest {
                 import be.imgn.ecs.Store;
                 import be.imgn.ecs.spi.ColumnKind;
                 import be.imgn.ecs.spi.ComponentDescriptor;
+                import be.imgn.ecs.spi.FieldKind;
+                import be.imgn.ecs.spi.SerializedField;
+                import be.imgn.ecs.spi.SnapshotInput;
+                import be.imgn.ecs.spi.Snapshots;
                 import be.imgn.ecs.spi.StoreSupport;
                 import be.imgn.ecs.spi.Table;
                 import be.imgn.inject.Inject;
                 import be.imgn.inject.IntoSet;
+                import java.io.DataInput;
+                import java.io.DataOutput;
+                import java.io.IOException;
+                import java.util.List;
                 import javax.annotation.processing.Generated;
 
                 @IntoSet(ComponentDescriptor.class)
@@ -236,6 +244,10 @@ class ComponentGenerationTest {
                     public static final String LAYOUT = "F armor INT int\\n"
                             + "F name REFERENCE java.lang.String\\n"
                             + "A x FLOAT float";
+                    private static final List<SerializedField> SERIALIZED = List.of(
+                            new SerializedField("armor", FieldKind.INT, 0, null),
+                            new SerializedField("name", FieldKind.STRING, 1, null),
+                            new SerializedField("x", FieldKind.FLOAT, 2, null));
 
                     @Inject
                     public $Mob$$Component() {
@@ -269,6 +281,51 @@ class ComponentGenerationTest {
                     public Store<?> newStore(StoreSupport support, int componentId) {
                         return new $Mob$$Store(support, componentId, false, null);
                     }
+
+                    @Override
+                    public boolean serialized() {
+                        return true;
+                    }
+
+                    @Override
+                    public List<SerializedField> serializedFields() {
+                        return SERIALIZED;
+                    }
+
+                    @Override
+                    public void writeColumns(DataOutput out, Table table, int first, int from, int to) \
+                throws IOException {
+                        int[] c0 = table.ints(first);
+                        for (int row = from; row < to; row++) {
+                            out.writeInt(c0[row]);
+                        }
+                        String[] c1 = (String[]) table.references(first + 1);
+                        for (int row = from; row < to; row++) {
+                            Snapshots.writeString(out, c1[row]);
+                        }
+                        float[] c2 = table.floats(first + 2);
+                        for (int row = from; row < to; row++) {
+                            out.writeFloat(c2[row]);
+                        }
+                    }
+
+                    @Override
+                    public void readColumns(SnapshotInput in, Table table, int first, int from, int to) \
+                throws IOException {
+                        DataInput data = in.data();
+                        int[] c0 = table.ints(first);
+                        for (int row = from; row < to; row++) {
+                            c0[row] = data.readInt();
+                        }
+                        String[] c1 = (String[]) table.references(first + 1);
+                        for (int row = from; row < to; row++) {
+                            c1[row] = in.readString();
+                        }
+                        float[] c2 = table.floats(first + 2);
+                        for (int row = from; row < to; row++) {
+                            c2[row] = data.readFloat();
+                        }
+                    }
                 }
                 """);
     }
@@ -292,7 +349,7 @@ class ComponentGenerationTest {
                     public short s;
                     public Layer layer;
                     public String text;
-                    public Object thing;
+                    public transient Object thing;
                 }
                 """));
 
@@ -770,7 +827,7 @@ class ComponentGenerationTest {
                         @Component
                         public class Mob extends Body {
                             public java.lang.String name;
-                            public String tag;
+                            public transient String tag;
 
                             public static final class Table {}
                         }
@@ -949,7 +1006,7 @@ class ComponentGenerationTest {
                 import be.imgn.ecs.Component;
                 import java.util.List;
 
-                @Component
+                @Component(serialized = false)
                 public class Bag extends RawBase {
                     public List<?> any;
                 }
@@ -983,7 +1040,7 @@ class ComponentGenerationTest {
                 import be.imgn.ecs.Component;
                 import java.util.List;
 
-                @Component
+                @Component(serialized = false)
                 public abstract class Bag {
                     public List<Item> items;
                     public List<? extends Item> bounded;

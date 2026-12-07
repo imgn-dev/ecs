@@ -1,6 +1,9 @@
 package be.imgn.ecs.spi;
 
 import be.imgn.ecs.Store;
+import java.io.DataOutput;
+import java.io.IOException;
+import java.util.List;
 
 public abstract class ComponentDescriptor {
     private final Class<?> type;
@@ -41,4 +44,24 @@ public abstract class ComponentDescriptor {
     public abstract Object[] newReferenceColumn(int column, int capacity);
 
     public abstract Store<?> newStore(StoreSupport support, int componentId);
+
+    public boolean serialized() {
+        return false;
+    }
+
+    public List<SerializedField> serializedFields() {
+        return List.of();
+    }
+
+    public Enum<?>[] enumConstants(int column) {
+        throw new IllegalArgumentException("Not an enum column: " + column);
+    }
+
+    public void writeColumns(DataOutput out, Table table, int first, int from, int to) throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    public void readColumns(SnapshotInput in, Table table, int first, int from, int to) throws IOException {
+        throw new UnsupportedOperationException();
+    }
 }

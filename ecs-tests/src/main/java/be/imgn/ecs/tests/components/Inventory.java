@@ -5,8 +5,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// The items an entity carries: an accessor pair of a parameterized type, whose typed column view needs the
-/// generated, suppressed helper.
-@Component
+/// generated, suppressed helper. Not serialized: a list is no type snapshots hold.
+@Component(serialized = false)
 public interface Inventory {
 
     /// Returns the items.

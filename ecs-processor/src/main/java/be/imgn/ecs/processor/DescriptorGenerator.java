@@ -72,9 +72,12 @@ final class DescriptorGenerator {
                         .addParameter(Names.STORE_SUPPORT, "support")
                         .addParameter(PrimitiveTypeName.INT, "componentId")
                         .addStatement("return new $T(support, componentId, false, null)", model.store())
-                        .build())
+                        .build());
+        if (model.serialized()) {
+            Serialization.addTo(type, model);
+        }
+        return JavaFile.newBuilder(model.descriptor().packageName(), type.build())
                 .build();
-        return JavaFile.newBuilder(model.descriptor().packageName(), type).build();
     }
 
     // The arguments of the constructor of a component with entity references: its column kinds, which columns hold

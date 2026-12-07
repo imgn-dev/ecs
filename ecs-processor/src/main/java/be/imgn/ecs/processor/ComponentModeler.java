@@ -1,6 +1,7 @@
 package be.imgn.ecs.processor;
 
 import be.imgn.ecs.processor.ComponentModel.Relation;
+import be.imgn.ecs.processor.ComponentModel.SerializedColumn;
 import be.imgn.gaia.processing.Diagnostics;
 import be.imgn.gaia.processing.MoreElements;
 import be.imgn.gaia.processing.ProcessingContext;
@@ -71,6 +72,13 @@ final class ComponentModeler {
         checkMembers(component, members, errors);
         var arguments = constructorArguments(component, errors);
         var relation = relation(component, members, errors);
+        boolean serialized = context.annotation(component, Names.COMPONENT)
+                .map(reader -> reader.value("serialized", Boolean.class))
+                .orElse(true);
+        // A member already reported (an inaccessible or unresolved type) is not reported again as unserializable.
+        var serializedColumns = serialized && errors.count == 0
+                ? serializedColumns(component, members, relation, errors)
+                : List.<SerializedColumn>of();
         // An @EntityRef member's line ends with a ref token, so that a module compiled against another sees the flag.
         var layout = members.stream()
                 .map(member -> member.shape() + " " + member.name() + " "
@@ -86,7 +94,8 @@ final class ComponentModeler {
         if (errors.count > 0) {
             return Optional.empty();
         }
-        return Optional.of(new ComponentModel(component, members, arguments, layout, relation));
+        return Optional.of(
+                new ComponentModel(component, members, arguments, layout, relation, serialized, serializedColumns));
     }
 
     private static @Nullable String kindProblem(TypeElement component) {
@@ -489,6 +498,71 @@ final class ComponentModeler {
                     + " target is a long field, which the runtime writes alone: make " + target.name() + " a field";
         }
         return problem;
+    }
+
+    // The columns a serialized component writes to snapshots: every member but a transient field, each of a kind the
+    // format holds (a primitive, String, an enum, or an @EntityRef long); any other is reported on its member.
+    private List<SerializedColumn> serializedColumns(
+            TypeElement component, List<Member> members, @Nullable Relation relation, Errors errors) {
+        var name = component.getSimpleName();
+        var columns = new ArrayList<SerializedColumn>();
+        for (var member : members) {
+            boolean target = relation != null && relation.target() == member.index();
+            if (member instanceof FieldMember field
+                    && field.field().getModifiers().contains(Modifier.TRANSIENT)) {
+                if (target) {
+                    errors.report(
+                            member.element(),
+                            name + "." + member.name()
+                                    + ": the target of a relationship is serialized: remove transient");
+                }
+                continue;
+            }
+            var kind = serialKind(member);
+            if (kind != null) {
+                columns.add(new SerializedColumn(member, kind, kind.equals("ENUM") ? enumType(member) : null));
+            } else if (member instanceof FieldMember) {
+                errors.report(
+                        member.element(),
+                        name + "." + member.name() + ": field of type " + TypeNames.layoutName(member.type())
+                                + " cannot be serialized;"
+                                + " mark it transient or the component @Component(serialized = false)");
+            } else {
+                errors.report(
+                        member.element(),
+                        name + "." + member.name() + ": accessor pair of type " + TypeNames.layoutName(member.type())
+                                + " cannot be"
+                                + " serialized; make the component @Component(serialized = false), or keep the value"
+                                + " in a transient field of a class component");
+            }
+        }
+        return List.copyOf(columns);
+    }
+
+    // The FieldKind of a member: its primitive's, STRING, ENUM or ENTITY_REF, or null for any other type.
+    private static @Nullable String serialKind(Member member) {
+        if (member.entityRef()) {
+            return "ENTITY_REF";
+        }
+        var type = member.type();
+        if (type.getKind().isPrimitive()) {
+            return type.getKind().name();
+        }
+        String kind = null;
+        if (type.getKind() == TypeKind.DECLARED) {
+            var element = (TypeElement) ((DeclaredType) type).asElement();
+            if (element.getKind() == ElementKind.ENUM) {
+                kind = "ENUM";
+            } else if (element.getQualifiedName().contentEquals("java.lang.String")) {
+                kind = "STRING";
+            }
+        }
+        return kind;
+    }
+
+    private String enumType(Member member) {
+        return elements.getBinaryName((TypeElement) ((DeclaredType) member.type()).asElement())
+                .toString();
     }
 
     private void checkMembers(TypeElement component, List<Member> members, Errors errors) {

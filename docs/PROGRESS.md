@@ -9,12 +9,12 @@ amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 |---|---|---|---|---|---|---|---|---|---|
 | 1–3 | done | done | done | done | done | done | done | done | done |
 | 4 | done | done | done | done | done | done | done | done | done |
-| 5 | done | done | done | done | done | running | done | 5 of 6 (the last in the benchmark fork) | done except benchmark results |
-| 6 | done | done | done | done | done | running | done | done | done except benchmark results |
-| 7 | done | done | done | done | done | running | done | done | done except benchmark results |
-| 8 | done | done | done | done | done | running | done | done | done except benchmark results |
-| 9 | done | done | done | done | done | running | done | done | done except benchmark results |
-| 10 | done | done | done | none needed | done | running | done | done | done except benchmark results |
+| 5 | done | done | done | done | done | done (thresholds partly set from measurement) | done | done | done except benchmark results |
+| 6 | done | done | done | done | done | done (thresholds partly set from measurement) | done | done | done except benchmark results |
+| 7 | done | done | done | done | done | done (thresholds partly set from measurement) | done | done | done except benchmark results |
+| 8 | done | done | done | done | done | done (thresholds partly set from measurement) | done | done | done except benchmark results |
+| 9 | done | done | done | done | done | done (thresholds partly set from measurement) | done | done | done except benchmark results |
+| 10 | done | done | done | none needed | done | done (thresholds partly set from measurement) | done | done | done except benchmark results |
 | 11 | done | done | done | done | done | to do | done | done | done except benchmark results |
 | 12 | done | done | done | done | done | to do | done | done | done except benchmark results |
 | 13 | done | done | done | done (legacy-path cleanup after the benchmarks merge) | running | to do | to do | to do | to do |

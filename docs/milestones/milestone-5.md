@@ -1,16 +1,5 @@
 # Milestone 5: Handles, activation and standalone systems
 
-## Affected by component-shapes
-
-[component-shapes](../decisions/component-shapes.md) changes the passages below; this milestone is
-revised before its own plan. Line numbers refer to this file.
-
-- Line 167: `public final class Obstacle`: a final component is now a compile error; non-final class or accessor
-  interface.
-- Lines 306, 310, 316: `flyweightBaseline` and "the hand-written flyweight loop" become one baseline per
-  component shape (accessors, fields), each library shape gated against its own.
-- Lines 321, 326: `gc.alloc.rate.norm` criteria are replaced by exact per-thread allocation counts over N ticks.
-
 ## Scope
 
 - **`SystemHandle<H>`** from `engine.system(host, method)`, with `activate()`, `deactivate()`, `isActive()`,
@@ -119,7 +108,8 @@ public abstract class GeneratedSystem {
     public final Object host();                                // read once, at engine build
     // Milestone 7 adds begin() and since(), plus attach(StoreSupport) and clampStart(int) (engine only)
 }
-public final class SystemInfo {   // Milestones 1 and 4; both null for a standalone system:
+public final class SystemInfo {   // Milestones 1, 3 and 4; its constructors take a @Nullable group, null for a
+                                  // standalone system, which then has no phase either (withPhase throws ISE):
     public @Nullable String group();
     public @Nullable String phase();
 }
@@ -164,7 +154,7 @@ while (running) {
 A standalone system, ticked when the user decides:
 
 ```java
-@Component public final class Obstacle { public float radius; }   // read as a parameter: a data component
+@Component public class Obstacle { public float radius; }   // read as a parameter: a data component
 
 public final class Navigation {
     @Standalone
@@ -307,28 +297,36 @@ End-to-end tests (`ecs-tests`):
 
 ### Performance
 
-Milestone 1's harness rules apply. Benchmarks in `ecs-benchmarks`; ratios are `library` / `flyweightBaseline`;
-`library` / `idiomaticBaseline` reported:
+Harness rules and method names of Milestone 1 (vision §8.5): a single-shape benchmark has `accessor` /
+`accessorBaseline` and `field` / `fieldBaseline`, its threshold applies to each shape, and `accessor` / `field` is
+reported; a mixed-shape one has `library` / `shapeBaseline`; both report the ratios to `idiomaticBaseline`. A
+benchmark whose systems touch no component has no shape: it uses the accessor names alone.
 
-- `ActivationBenchmark`: a group of 32 per-entity systems over 10k and 100k entities, with 0, 16 and 32 systems
-  inactive. Baseline: the hand-written loops behind one `boolean` check per system. Gate: ≥ 0.95 at each size with 0
-  and 16 inactive. With all 32 inactive, the marginal cost is gated instead: (tick with all 32 inactive − tick of an
-  empty group, a method of the same class) / 32 ≤ 2 ns per inactive system on the gating machine, reported in ns.
-  Each tick time is t = 1/s from a score s with error e/s²; the difference has the error √(e₁²/s₁⁴ + e₂²/s₂⁴) / 32,
-  and Milestone 1's rerun rule applies to it: missing 2 ns by less than that error reruns once, the rerun decides.
-- `SystemTickBenchmark`: `handle.tick(delta)` of one per-entity system (`Position`, `@Read Velocity`) over 10k, 100k and
-  1M entities, standalone and grouped. Baseline: the hand-written flyweight loop. Gate: ≥ 0.95 at each size. The fixed
-  cost of an own tick of an empty no-entity system is gated against the tick of a group holding only that system (a
-  method of the same class): ≥ 0.95 of its throughput, both reported in ns.
-- `ToggleBenchmark`: `activate`/`deactivate` between ticks, and a system recording one `commands.deactivate` and one
-  `commands.activate` per tick, applied at the flush. Throughput reported, no ratio: a toggle between ticks is a flag
-  store behind the in-tick check, and the recorded form is gated by the tick benchmarks it runs in; `gc.alloc.rate.norm`
-  < 0.01 B/op.
+- **`ActivationBenchmark`** (single-shape, both shapes): a group of 32 per-entity systems over 10k and 100k entities,
+  with 0, 16 and 32 systems inactive (`@Param inactive`). `accessorBaseline` and `fieldBaseline`: the hand-written
+  loops of that shape behind one `boolean` check per system; `idiomaticBaseline`: the direct-index loops behind the
+  same check. Threshold ≥ 0.95 at each size with 0 and 16 inactive. With all 32 inactive, the marginal cost is gated
+  instead: (`accessor` with 32 inactive − `emptyGroup`, the tick of an empty group, a method of the same class) / 32
+  ≤ 2 ns per inactive system on the gating machine, reported in ns. Each tick time is t = 1/s from a score s with
+  error e/s²; the difference has the error √(e₁²/s₁⁴ + e₂²/s₂⁴) / 32, and Milestone 1's rerun rule applies to it:
+  missing 2 ns by less than that error reruns once, the rerun decides.
+- **`SystemTickBenchmark`** (single-shape, both shapes): `handle.tick(delta)` of one per-entity system (`Position`,
+  `@Read Velocity`) over 10k, 100k and 1M entities, standalone and grouped (`@Param standalone`). `accessorBaseline`
+  and `fieldBaseline`: the hand-written loop of that shape; `idiomaticBaseline`: the direct-index loop. Threshold ≥
+  0.95 at each size. The fixed cost of an own tick of an empty no-entity system (`ownTick`, no shape) is gated against
+  the tick of a group holding only that system (`groupTick`, a method of the same class): ≥ 0.95 of its throughput,
+  both reported in ns.
+- **`ToggleBenchmark`** (no shape): `activate`/`deactivate` between ticks, and a system recording one
+  `commands.deactivate` and one `commands.activate` per tick, applied at the flush. Throughput reported, no ratio: a
+  toggle between ticks is a flag store behind the in-tick check, and the recorded form is gated by the tick
+  benchmarks it runs in.
 - The runner's `active` read: Milestone 1's `GroupOverheadBenchmark` (≥ 0.90), Milestone 4's `NoEntitySystemBenchmark`
   (64 no-entity systems, the most sensitive to one more load and branch per system, ≥ 0.90) and Milestone 4's
   `PhasedGroupBenchmark` (≥ 0.95) are rerun in this milestone and keep their gates.
-- `gc.alloc.rate.norm` < 0.01 B/op for every tick benchmark in steady state.
-- The exact zero-allocation test in `ecs-tests` is extended: over N iterations of a loop that toggles handles and
-  host handles between ticks, ticks groups whose systems toggle handles and host handles through `Commands`, and ticks
-  a standalone and a grouped system on their own (interval systems included), the loop thread allocates zero bytes.
-  Handle lookups happen before the measured window.
+
+Every tick benchmark's workload, `ToggleBenchmark`'s included, allocates exactly 0 bytes over N ticks after warm-up,
+counted per thread as Milestone 1's harness does ([benchmark-criteria](../decisions/benchmark-criteria.md)); JMH's
+`-prof gc` is not a criterion. The exact zero-allocation test in `ecs-tests` is extended: over N iterations of a loop
+that toggles handles and host handles between ticks, ticks groups whose systems toggle handles and host handles
+through `Commands`, and ticks a standalone and a grouped system on their own (interval systems included), the loop
+thread allocates exactly 0 bytes. Handle lookups happen before the measured window.

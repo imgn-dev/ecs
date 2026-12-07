@@ -1,9 +1,10 @@
 # Progress
 
-**Phase 3 – complete: all 14 milestones implemented, verified and recorded.** The owner approved
-Milestone 3 on 2026-12-07, accepted the cursor gap, and asked to run every remaining milestone to the end with no gates
-and no questions, using at most three agents at a time. Milestones 1 to 13 are implemented, tested, benchmarked,
-reviewed, fixed and recorded; the guide (Milestone 14) is written, reviewed and carries the latest benchmark numbers. The final `./mvnw clean verify` passes (b4c6714). Each
+**Phase 3 – complete: all 14 milestones implemented, verified and recorded.** The owner approved Milestone 3 on
+2026-12-07, accepted the cursor gap, and asked to run every remaining milestone to the end with no gates and no
+questions, using at most three agents at a time. Milestones 1 to 13 are implemented, tested, benchmarked, reviewed,
+fixed and recorded; the guide (Milestone 14) is written, reviewed and carries the latest benchmark numbers. The final
+`./mvnw clean verify` passes (b4c6714). Each
 `docs/plans/milestone-N.md` carries its "Plan check amendments"; the checks and reviews are in `docs/reviews/`.
 
 | Milestone | Plan | Plan check | Runtime | Processor | End to end | Benchmarks | Review | Fixes | Records |

@@ -15,6 +15,28 @@ import be.imgn.ecs.tests.activation.$Pulse$$Systems;
 import be.imgn.ecs.tests.activation.$ShuffleA$$Systems;
 import be.imgn.ecs.tests.activation.$ShuffleB$$Systems;
 import be.imgn.ecs.tests.activation.$ShuffleC$$Systems;
+import be.imgn.ecs.tests.changes.$Arrivals$$Systems;
+import be.imgn.ecs.tests.changes.$Broadphase$$Systems;
+import be.imgn.ecs.tests.changes.$Clerk$$Systems;
+import be.imgn.ecs.tests.changes.$Combos$$Systems;
+import be.imgn.ecs.tests.changes.$Fragility$$Systems;
+import be.imgn.ecs.tests.changes.$Gust$$Value;
+import be.imgn.ecs.tests.changes.$HealthBars$$Systems;
+import be.imgn.ecs.tests.changes.$Hunting$$Systems;
+import be.imgn.ecs.tests.changes.$Injuries$$Systems;
+import be.imgn.ecs.tests.changes.$Lookers$$Systems;
+import be.imgn.ecs.tests.changes.$Mirror$$Systems;
+import be.imgn.ecs.tests.changes.$Painter$$Systems;
+import be.imgn.ecs.tests.changes.$Sentries$$Systems;
+import be.imgn.ecs.tests.changes.$Survey$$Systems;
+import be.imgn.ecs.tests.changes.$Tallies$$Systems;
+import be.imgn.ecs.tests.changes.$Ward$$Systems;
+import be.imgn.ecs.tests.changes.$Weathervane$$Systems;
+import be.imgn.ecs.tests.changes.components.$Body$$Component;
+import be.imgn.ecs.tests.changes.components.$HealthBar$$Component;
+import be.imgn.ecs.tests.changes.components.$Hunter$$Component;
+import be.imgn.ecs.tests.changes.components.$Meter$$Component;
+import be.imgn.ecs.tests.changes.components.$Prey$$Component;
 import be.imgn.ecs.tests.components.$Brain$$Component;
 import be.imgn.ecs.tests.components.$Burning$$Component;
 import be.imgn.ecs.tests.components.$Charge$$Component;
@@ -110,7 +132,12 @@ class InjectTest {
             $Target$$Component.class,
             $Targeting$$Component.class,
             $Temperature$$Component.class,
-            $Velocity$$Component.class);
+            $Velocity$$Component.class,
+            $Body$$Component.class,
+            $HealthBar$$Component.class,
+            $Hunter$$Component.class,
+            $Meter$$Component.class,
+            $Prey$$Component.class);
 
     private static final List<Class<?>> CONTRIBUTIONS = List.of(
             $Caretaker$$Systems.class,
@@ -168,7 +195,23 @@ class InjectTest {
             $Interpolation$$Systems.class,
             $Pacer$$Systems.class,
             $Probes$$Systems.class,
-            $Sprites$$Systems.class);
+            $Sprites$$Systems.class,
+            $Arrivals$$Systems.class,
+            $Broadphase$$Systems.class,
+            $Clerk$$Systems.class,
+            $Combos$$Systems.class,
+            $Fragility$$Systems.class,
+            $HealthBars$$Systems.class,
+            $Hunting$$Systems.class,
+            $Injuries$$Systems.class,
+            $Lookers$$Systems.class,
+            $Mirror$$Systems.class,
+            $Painter$$Systems.class,
+            $Sentries$$Systems.class,
+            $Survey$$Systems.class,
+            $Tallies$$Systems.class,
+            $Ward$$Systems.class,
+            $Weathervane$$Systems.class);
 
     private static final List<Class<?>> VALUES = List.of(
             $ActiveCamera$$Value.class,
@@ -181,7 +224,8 @@ class InjectTest {
             $Ratio$$Value.class,
             $RenderAlpha$$Value.class,
             $Small$$Value.class,
-            $Tiny$$Value.class);
+            $Tiny$$Value.class,
+            $Gust$$Value.class);
 
     @Test
     void factoriesExistForTheHosts() {

@@ -22,6 +22,9 @@ import be.imgn.ecs.tests.activation.Operator;
 import be.imgn.ecs.tests.activation.Pulse;
 import be.imgn.ecs.tests.activation.Relayed;
 import be.imgn.ecs.tests.activation.Switched;
+import be.imgn.ecs.tests.changes.Tallies;
+import be.imgn.ecs.tests.changes.Tally;
+import be.imgn.ecs.tests.changes.components.Meter;
 import be.imgn.ecs.tests.components.Brain;
 import be.imgn.ecs.tests.components.Burning;
 import be.imgn.ecs.tests.components.Crate;
@@ -76,6 +79,7 @@ class ZeroAllocationTest {
     private static final int CRATES = 1_000;
     private static final float STEADY_DELTA = 0.25f;
     private static final int SPRITES = 100;
+    private static final int TALLIED = 1_000;
 
     // Runs a step through the warm-up, then returns the bytes this thread allocates over the measured runs.
     private static long allocatedBytes(Runnable step) {
@@ -302,6 +306,54 @@ class ZeroAllocationTest {
                             "Pulse.beat");
             assertThat(obey.isActive()).isTrue();
             assertThat(beacon.isActive()).isTrue();
+        }
+    }
+
+    /// Change detection: stamping write-backs through fields and accessors, a `@Changed` reader, a
+    /// change-filtered `Query` parameter whose system writes `Health` through its store, a `@Flush` toggling
+    /// two entities' `Body` and overwriting a third's before an `@Added` reader; between ticks, a
+    /// `world.store` write and a `world.query` pass.
+    @Test
+    void changeDetectionAllocatesNothing() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var world = engine.world();
+            var entities = new long[TALLIED];
+            for (var i = 0; i < TALLIED; i++) {
+                var entity = world.create();
+                entities[i] = entity;
+                world.add(entity, world.newValue(Meter.class));
+                world.add(entity, world.newValue(Position.class));
+                world.add(entity, world.newValue(Health.class));
+            }
+            var tallies = injector.getInstance(Tallies.class);
+            tallies.targets(new long[] {entities[0], entities[1]}, entities[2], entities[3]);
+            var tally = engine.systems(Tally.class);
+            var healths = world.store(Health.class);
+            var health = world.newValue(Health.class);
+            var hurt = world.query(Aspect.with(Meter.class).changed(Health.class));
+            var passed = new int[1];
+
+            var allocated = allocatedBytes(() -> {
+                tally.tick(DELTA);
+                healths.read(entities[4], health);
+                health.points++;
+                healths.write(entities[4], health);
+                for (var cursor = hurt.cursor(); cursor.next(); ) {
+                    passed[0]++;
+                }
+            });
+
+            assertThat(allocated).isZero();
+            // Not vacuous: every run stamped every meter and position, and each pass saw the two health writes.
+            var runs = WARM_UP + MEASURED;
+            assertThat(tallies.meters()).isEqualTo(runs * TALLIED);
+            assertThat(tallies.scanned()).isEqualTo(runs * TALLIED);
+            assertThat(passed[0]).isEqualTo(2 * runs);
+            // The first run adds three bodies; every other run after it adds the two toggled ones back.
+            assertThat(tallies.bodies()).isEqualTo(3 + 2 * ((runs - 1) / 2));
+            healths.read(entities[3], health);
+            assertThat(health.points).isEqualTo(runs);
         }
     }
 

@@ -116,6 +116,7 @@ class ChangeGenerationTest {
                         import be.imgn.ecs.spi.Stamps;
                         import be.imgn.ecs.spi.SystemInfo;
                         import be.imgn.ecs.spi.Table;
+                        import java.util.Objects;
                         import javax.annotation.processing.Generated;
 
                         @Generated("be.imgn.ecs.processor.EcsProcessor")
@@ -154,7 +155,7 @@ class ChangeGenerationTest {
                                 c0.$attach(table, table.column(id0));
                                 c1.$attach(table, table.column(id1));
                                 int[] changed1 = table.changedStamps(id1);
-                                int[] changedFilter0 = table.changedStamps(id0);
+                                int[] changedFilter0 = Objects.requireNonNull(table.changedStamps(id0));
                                 boolean touched1 = false;
                                 int row = 0;
                                 try {
@@ -207,6 +208,7 @@ class ChangeGenerationTest {
                         import be.imgn.ecs.spi.Stamps;
                         import be.imgn.ecs.spi.SystemInfo;
                         import be.imgn.ecs.spi.Table;
+                        import java.util.Objects;
                         import javax.annotation.processing.Generated;
 
                         @Generated("be.imgn.ecs.processor.EcsProcessor")
@@ -251,9 +253,9 @@ class ChangeGenerationTest {
                                 int n = table.size();
                                 c0.$attach(table, table.column(id0));
                                 int[] changed0 = table.changedStamps(id0);
-                                int[] changedFilter0 = table.changedStamps(id1);
-                                int[] changedFilter1 = table.changedStamps(id2);
-                                int[] addedFilter0 = table.addedStamps(id3);
+                                int[] changedFilter0 = Objects.requireNonNull(table.changedStamps(id1));
+                                int[] changedFilter1 = Objects.requireNonNull(table.changedStamps(id2));
+                                int[] addedFilter0 = Objects.requireNonNull(table.addedStamps(id3));
                                 boolean touched0 = false;
                                 int row = 0;
                                 try {
@@ -406,7 +408,7 @@ class ChangeGenerationTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Hud$$greet$$System")
-                .contains("int[] addedFilter0 = table.addedStamps(id1);")
+                .contains("int[] addedFilter0 = Objects.requireNonNull(table.addedStamps(id1));")
                 .contains("if (!(Stamps.newer(table.latestStamp(id1), since))) {")
                 .contains("if (!(Stamps.within(addedFilter0[row], since, start))) {")
                 .doesNotContain("changedStamps");

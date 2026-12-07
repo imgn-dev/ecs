@@ -373,14 +373,16 @@ final class SystemGenerator {
         var aspect = system.aspect();
         for (int index = 0; index < aspect.changed().size(); index++) {
             body.addStatement(
-                    "int[] changedFilter$L = table.changedStamps($L)",
+                    "int[] changedFilter$L = $T.requireNonNull(table.changedStamps($L))",
                     index,
+                    Objects.class,
                     id(system, aspect.changed().get(index)));
         }
         for (int index = 0; index < aspect.added().size(); index++) {
             body.addStatement(
-                    "int[] addedFilter$L = table.addedStamps($L)",
+                    "int[] addedFilter$L = $T.requireNonNull(table.addedStamps($L))",
                     index,
+                    Objects.class,
                     id(system, aspect.added().get(index)));
         }
         for (var parameter : written) {

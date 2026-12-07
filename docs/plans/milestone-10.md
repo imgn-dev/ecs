@@ -23,6 +23,26 @@ merged back:
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-10-plan-check.md) found no blocker; these points override the steps below:
+
+- No relationship with a dead target is ever linked, whatever its policy; the destroy path skips it as it skips one
+  stored unlinked under `NONE`.
+- A spawn with no run (`from == to`) skips remapping and `copyAdded`; a unit test interleaves recipe spawns, bare
+  spawns and `create()` runs in one buffer.
+- Unit tests check coalesced spawn runs against one-at-a-time application (values, stamps, events, links) for a
+  per-spawn relationship add, a run removing a template component, and a run overwriting the template's relationship;
+  step 5 adds that requirement to the milestone.
+- `close()` and Milestone 8's `drain()` both reset `spawnCount` and clear `spawns`.
+- `Commands.spawn` runs the recording check before unwrapping the template, so a null template while not recording
+  throws `IllegalStateException`, as the milestone's check order says.
+- `Table.copyRow` is unchecked on the hot path; `build()` checks once that the row table and the target match.
+- No public `Table.transitionCount()`: tests sum `addTarget`/`removeTarget` over the component ids.
+- `m10-bench` starts after `m10-runtime` merges, in parallel with step 3. It has `accessor`/`accessorBaseline`,
+  `field`/`fieldBaseline` and the `idiomaticBaseline` ratios. The extended `ZeroAllocationTest` covers
+  `commands.spawn` and `world.spawn`, per-spawn values, tracked components, observers and a relationship component.
+
 ## Contract between the runtime and its users
 
 No generated code is involved; steps 3 and 4 build against this public API and these engine-internal names, which

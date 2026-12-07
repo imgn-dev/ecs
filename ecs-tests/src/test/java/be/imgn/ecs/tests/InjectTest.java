@@ -10,8 +10,11 @@ import be.imgn.ecs.tests.Readings.PositionReading;
 import be.imgn.ecs.tests.components.$Brain$$Component;
 import be.imgn.ecs.tests.components.$Burning$$Component;
 import be.imgn.ecs.tests.components.$Charge$$Component;
+import be.imgn.ecs.tests.components.$Crate$$Component;
 import be.imgn.ecs.tests.components.$Dead$$Component;
 import be.imgn.ecs.tests.components.$Enemy$$Component;
+import be.imgn.ecs.tests.components.$Flare$$Component;
+import be.imgn.ecs.tests.components.$Follower$$Component;
 import be.imgn.ecs.tests.components.$Frozen$$Component;
 import be.imgn.ecs.tests.components.$Health$$Component;
 import be.imgn.ecs.tests.components.$Hitbox$$Component;
@@ -24,12 +27,25 @@ import be.imgn.ecs.tests.components.$Shield$$Component;
 import be.imgn.ecs.tests.components.$Sprite$$Component;
 import be.imgn.ecs.tests.components.$Stamina$$Component;
 import be.imgn.ecs.tests.components.$Target$$Component;
+import be.imgn.ecs.tests.components.$Targeting$$Component;
 import be.imgn.ecs.tests.components.$Temperature$$Component;
 import be.imgn.ecs.tests.components.$Velocity$$Component;
 import be.imgn.ecs.tests.components.Position;
 import be.imgn.ecs.tests.components.Simulation;
 import be.imgn.ecs.tests.components.Target;
 import be.imgn.ecs.tests.components.Velocity;
+import be.imgn.ecs.tests.kinds.$Batcher$$Systems;
+import be.imgn.ecs.tests.kinds.$Chores$$Systems;
+import be.imgn.ecs.tests.kinds.$Metronome$$Systems;
+import be.imgn.ecs.tests.kinds.$Rhythm$$Systems;
+import be.imgn.ecs.tests.kinds.$Tamperer$$Systems;
+import be.imgn.ecs.tests.ordering.$Arrow$$Systems;
+import be.imgn.ecs.tests.ordering.$Effects$$Systems;
+import be.imgn.ecs.tests.ordering.$Followers$$Systems;
+import be.imgn.ecs.tests.ordering.$Kindling$$Systems;
+import be.imgn.ecs.tests.ordering.$Lifecycle$$Systems;
+import be.imgn.ecs.tests.ordering.$Spawning$$Systems;
+import be.imgn.ecs.tests.ordering.$Watch$$Systems;
 import be.imgn.inject.Injector;
 import be.imgn.inject.Key;
 import be.imgn.inject.TypeLiteral;
@@ -46,8 +62,11 @@ class InjectTest {
             $Brain$$Component.class,
             $Burning$$Component.class,
             $Charge$$Component.class,
+            $Crate$$Component.class,
             $Dead$$Component.class,
             $Enemy$$Component.class,
+            $Flare$$Component.class,
+            $Follower$$Component.class,
             $Frozen$$Component.class,
             $Health$$Component.class,
             $Hitbox$$Component.class,
@@ -60,6 +79,7 @@ class InjectTest {
             $Sprite$$Component.class,
             $Stamina$$Component.class,
             $Target$$Component.class,
+            $Targeting$$Component.class,
             $Temperature$$Component.class,
             $Velocity$$Component.class);
 
@@ -90,7 +110,21 @@ class InjectTest {
             $TargetCleanup$$Systems.class,
             $Tender$$Systems.class,
             $Warden$$Systems.class,
-            $Welcome$$Systems.class);
+            $Welcome$$Systems.class,
+            $Batcher$$Systems.class,
+            $Chores$$Systems.class,
+            $Metronome$$Systems.class,
+            $Rhythm$$Systems.class,
+            $Tamperer$$Systems.class,
+            $Arrow$$Systems.class,
+            be.imgn.ecs.tests.ordering.$Combat$$Systems.class,
+            $Effects$$Systems.class,
+            $Followers$$Systems.class,
+            $Kindling$$Systems.class,
+            $Lifecycle$$Systems.class,
+            be.imgn.ecs.tests.ordering.$Movement$$Systems.class,
+            $Spawning$$Systems.class,
+            $Watch$$Systems.class);
 
     @Test
     void factoriesExistForTheHosts() {

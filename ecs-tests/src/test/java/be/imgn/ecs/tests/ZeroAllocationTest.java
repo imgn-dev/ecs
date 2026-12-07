@@ -16,6 +16,7 @@ import be.imgn.ecs.tests.Readings.ShieldReading;
 import be.imgn.ecs.tests.Readings.StaminaReading;
 import be.imgn.ecs.tests.components.Brain;
 import be.imgn.ecs.tests.components.Burning;
+import be.imgn.ecs.tests.components.Crate;
 import be.imgn.ecs.tests.components.Dead;
 import be.imgn.ecs.tests.components.Enemy;
 import be.imgn.ecs.tests.components.Frozen;
@@ -30,6 +31,8 @@ import be.imgn.ecs.tests.components.Stamina;
 import be.imgn.ecs.tests.components.Target;
 import be.imgn.ecs.tests.components.Temperature;
 import be.imgn.ecs.tests.components.Velocity;
+import be.imgn.ecs.tests.kinds.Rhythm;
+import be.imgn.ecs.tests.kinds.Steady;
 import be.imgn.inject.Injector;
 import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
@@ -49,6 +52,8 @@ class ZeroAllocationTest {
     private static final int BEACONS = 100;
     private static final int CHASERS = 1_000;
     private static final int TRIMMED_AFTER = 100;
+    private static final int CRATES = 1_000;
+    private static final float STEADY_DELTA = 0.25f;
 
     // Runs a step through the warm-up, then returns the bytes this thread allocates over the measured runs.
     private static long allocatedBytes(Runnable step) {
@@ -189,6 +194,35 @@ class ZeroAllocationTest {
             assertThat(world.entityCount()).isEqualTo(entities + Afflicted.DEAD);
             afflicted.assertWorked(steps[0]);
             scan.assertWorked();
+        }
+    }
+
+    // The steady group: per-entity systems in three phases, a no-entity system, no-entity and per-entity interval
+    // systems that fire on every second tick, constraints, and a flush point with nothing to apply.
+    @Test
+    void phasesIntervalsConstraintsAndFlushPointsAllocateNothing() {
+        try (var injector = Injector.create()) {
+            var engine = injector.getInstance(Engine.class);
+            var world = engine.world();
+            for (var i = 0; i < CRATES; i++) {
+                world.add(world.create(), world.newValue(Crate.class));
+            }
+            var steady = engine.systems(Steady.class);
+
+            var allocated = allocatedBytes(() -> steady.tick(STEADY_DELTA));
+
+            assertThat(allocated).isZero();
+            // Not vacuous: the no-entity system ran on every tick, the interval systems on every second one, and each
+            // crate gained 2 per tick and lost 1 per firing.
+            var rhythm = injector.getInstance(Rhythm.class);
+            var ticks = WARM_UP + MEASURED;
+            assertThat(rhythm.counted()).isEqualTo(ticks);
+            assertThat(rhythm.paced()).isEqualTo(ticks / 2);
+            var total = 0L;
+            for (var tick = 1L; tick <= ticks; tick++) {
+                total += CRATES * (2 * tick - tick / 2);
+            }
+            assertThat(rhythm.total()).isEqualTo(total);
         }
     }
 

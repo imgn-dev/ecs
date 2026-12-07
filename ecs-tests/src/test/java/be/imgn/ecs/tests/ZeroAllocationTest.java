@@ -81,6 +81,7 @@ import be.imgn.inject.Injector;
 import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -642,6 +643,78 @@ class ZeroAllocationTest {
             assertThat(busywork.noticed()).isEqualTo(MOTES);
             assertThat(LongStream.of(before).min().orElse(0)).isPositive();
         }
+    }
+
+    /// Two engines in one process, one injector each with two workers of its own, each ticked with
+    /// Milestone 1's workload and churn on a loop thread of its own at the same time: neither loop
+    /// thread nor any worker allocates.
+    @Test
+    void severalEnginesAllocateNothing() throws InterruptedException {
+        var engines = 2;
+        var workers = 2;
+        var injectors = new ArrayList<Injector>();
+        var failures = new ConcurrentLinkedQueue<Throwable>();
+        var allocated = new long[engines];
+        var counted = new long[engines];
+        var populations = new int[engines];
+        try {
+            var loops = new ArrayList<Thread>();
+            for (var i = 0; i < engines; i++) {
+                var factory = new RecordingFactory();
+                var config = EngineConfig.defaults().workers(factory, workers);
+                var injector =
+                        Injector.builder().bind(EngineConfig.class, config).build();
+                injectors.add(injector);
+                var engine = injector.getInstance(Engine.class);
+                var simulation = engine.systems(Simulation.class);
+                var churn = new Churn(engine.world());
+                var ids = factory.threads().stream().mapToLong(Thread::threadId).toArray();
+                assertThat(ids).hasSize(workers);
+                var index = i;
+                loops.add(Thread.ofPlatform()
+                        .name("room-" + i)
+                        .uncaughtExceptionHandler((thread, failure) -> failures.add(failure))
+                        .unstarted(() -> {
+                            var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+                            var before = new long[ids.length];
+                            var after = new long[ids.length];
+                            for (var run = 0; run < WARM_UP; run++) {
+                                simulation.tick(DELTA);
+                                churn.run();
+                            }
+                            for (var w = 0; w < ids.length; w++) {
+                                before[w] = threads.getThreadAllocatedBytes(ids[w]);
+                            }
+                            var own = threads.getCurrentThreadAllocatedBytes();
+                            for (var run = 0; run < MEASURED; run++) {
+                                simulation.tick(DELTA);
+                                churn.run();
+                            }
+                            for (var w = 0; w < ids.length; w++) {
+                                after[w] = threads.getThreadAllocatedBytes(ids[w]);
+                            }
+                            var total = threads.getCurrentThreadAllocatedBytes() - own;
+                            for (var w = 0; w < ids.length; w++) {
+                                total += after[w] - before[w];
+                            }
+                            allocated[index] = total;
+                            counted[index] = own + LongStream.of(before).min().orElse(0);
+                            populations[index] = engine.world().entityCount();
+                        }));
+            }
+            loops.forEach(Thread::start);
+            for (var loop : loops) {
+                loop.join();
+            }
+        } finally {
+            injectors.forEach(Injector::close);
+        }
+
+        assertThat(failures).isEmpty();
+        assertThat(allocated).containsOnly(0);
+        // Not vacuous: both workloads kept their population, and the measurement read real threads.
+        assertThat(populations).containsOnly(ENTITIES);
+        assertThat(LongStream.of(counted).min().orElse(0)).isPositive();
     }
 
     /// Entities over four tables, `move`'s and `forget`'s, and the churn between ticks: each run destroys 100

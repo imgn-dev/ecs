@@ -199,6 +199,11 @@
 /// game.physics.Movement.move (module game.physics) was compiled against component game.core.Position with layout
 /// 0x3c1f6a2be8d0947f, but game.core.Position on the path has layout 0x9a07b1c2d3e4f506: recompile game.physics
 /// ```
+///
+/// On the module path, a module that exports a package holding components or hosts declares
+/// `requires transitive be.imgn.ecs`: the public classes generated beside them use `ecs`'s and inject's types,
+/// which javac's `exports` lint, an error under `-Werror`, requires the module to re-export. A module that
+/// keeps such packages unexported, or opened only, needs no `transitive`.
 @NullMarked
 package be.imgn.ecs;
 

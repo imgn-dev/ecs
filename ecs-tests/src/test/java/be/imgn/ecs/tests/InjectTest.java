@@ -84,6 +84,10 @@ import be.imgn.ecs.tests.kinds.$Chores$$Systems;
 import be.imgn.ecs.tests.kinds.$Metronome$$Systems;
 import be.imgn.ecs.tests.kinds.$Rhythm$$Systems;
 import be.imgn.ecs.tests.kinds.$Tamperer$$Systems;
+import be.imgn.ecs.tests.modules.$Stepper$$Systems;
+import be.imgn.ecs.tests.modules.$Tracker$$Systems;
+import be.imgn.ecs.tests.modules.components.$Badge$$Component;
+import be.imgn.ecs.tests.modules.components.$Glow$$Component;
 import be.imgn.ecs.tests.observers.$Alpha$$Systems;
 import be.imgn.ecs.tests.observers.$Armory$$Systems;
 import be.imgn.ecs.tests.observers.$Audio$$Systems;
@@ -308,7 +312,9 @@ class InjectTest {
             $Shadow$$Component.class,
             $SpriteTexture$$Component.class,
             $Vel$$Component.class,
-            $Vigor$$Component.class);
+            $Vigor$$Component.class,
+            $Badge$$Component.class,
+            $Glow$$Component.class);
 
     private static final List<Class<?>> CONTRIBUTIONS = List.of(
             $Caretaker$$Systems.class,
@@ -428,7 +434,10 @@ class InjectTest {
             $Witness$$Systems.class,
             $Archivists$$Systems.class,
             $Forecast$$Systems.class,
-            $Textures$$Systems.class);
+            $Textures$$Systems.class,
+            be.imgn.ecs.tests.modules.$Painter$$Systems.class,
+            $Stepper$$Systems.class,
+            $Tracker$$Systems.class);
 
     private static final List<Class<?>> VALUES = List.of(
             $ActiveCamera$$Value.class,

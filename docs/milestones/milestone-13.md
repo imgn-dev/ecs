@@ -232,8 +232,11 @@ public final class Movement {
 
 ```java
 module game.physics {
-    requires be.imgn.ecs;                        // reads be.imgn.inject transitively
+    requires transitive be.imgn.ecs;             // reads be.imgn.inject transitively; transitive because the
+                                                 // exported package's generated public classes use ecs and inject
+                                                 // types (javac's exports lint)
     requires game.core;
+    exports game.physics;
     // provides be.imgn.inject.context.Factory with ...: added by inject-maven-plugin's register-factories goal
 }
 ```

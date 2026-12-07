@@ -37,7 +37,6 @@
   filters (or `TestEngine.Builder.hosts`) is never created, since its contribution takes a `Provider` of it (vision
   §4.1), but inject checks every binding when the injector is created, so the host's dependencies must still be
   bound; conditions remove the host and its contribution from the graph.
-- Per-injector condition properties (see Prerequisites).
 - Hot-reloading modules, or adding and removing modules after engine build.
 - Testing helpers for processors (gaia-processing-testing covers them) and allocation assertions in `ecs-testing`.
 
@@ -178,6 +177,8 @@ public final class TestEngine implements AutoCloseable {
     public static final class Builder {
         public <T> Builder bind(Class<T> type, T instance);              // IAE for EngineConfig.class: use config
         public Builder config(EngineConfig config);                      // default: EngineConfig.defaults()
+        public Builder property(String name, String value);              // read by conditions before system properties
+        public Builder properties(Map<String, String> properties);       // property(name, value) for each entry
         public Builder hosts(Class<?>... hosts);                         // ANDed with config's host filter
         public Builder groups(Set<Class<? extends Annotation>> groups);  // ANDed with config's group filter
         public TestEngine build();
@@ -379,19 +380,11 @@ condition evaluation on generated factories, `Injector.create()`, `Injector.buil
 copying annotations; gaia-processing-testing 0.2.0 `TestCompiler` and `Compilation.generatedFiles()` (class files
 included) for compiling modules in sequence.
 
-**Missing: per-injector condition properties.** In inject 0.2.0, and still on inject's main (0.2.1-SNAPSHOT, checked
-2026-12-07), conditions read only `System.getProperty` (`DefaultContext.systemProperties()`); the constructor taking a
-property map is package-private and `Injector.Builder` offers no property. Two engines in one JVM composed by
-`@ConditionalOnProperty` (a client and a server) cannot differ, and tests that vary properties race when run
-concurrently.
-
-- *Proposed API*: `Injector.Builder.property(String name, String value)` and `properties(Map<String, String>)`,
-  consulted by the `ConditionContext` before system properties; `TestEngine.Builder.property(...)` would delegate
-  to it.
-- *Workaround inside ecs* (this milestone uses it): compose engines that differ within one JVM with `EngineConfig`
-  filters (filtered hosts are not created, but their dependencies must be bound; see Non-goals); condition tests load
-  their fixtures through their own class loaders and hold JUnit's `@ResourceLock(Resources.SYSTEM_PROPERTIES)` while
-  they set and restore properties.
+**Per-injector condition properties**, added to inject after 0.2.0 (on its 0.2.1-SNAPSHOT):
+`Injector.Builder.property(String name, String value)` and `properties(Map<String, String>)`, which conditions read
+before system properties. Two engines in one JVM (a client and a server) can differ by `@ConditionalOnProperty`, and
+tests that vary properties set them on their own injector. `TestEngine.Builder.property` and `properties` delegate to
+it.
 
 ## Test requirements
 
@@ -447,10 +440,11 @@ milestone adds no compile error.
   The `ecs` descriptor exports exactly `be.imgn.ecs` and `be.imgn.ecs.spi` and opens nothing; `ecs-testing`'s
   exports only `be.imgn.ecs.testing`.
 - *Conditions* (fixture in its own loader, so other tests' injectors never contain the conditional hosts): with
-  `game.debug` set and unset, `DebugOverlay`'s systems, observers and handles are present or absent, and `hasSystem`
-  agrees. Alternative providers (Milestone 6): two providers of one value on hosts with opposite conditions
-  (`havingValue = "true"` and `havingValue = "false", matchIfMissing = true`): under each setting exactly one is
-  built and consumers read its value. A conditional and an unconditional provider of one value: both compile; engine
+  `game.debug` set on the fixture's injector and unset, including two such injectors built at once, `DebugOverlay`'s
+  systems, observers and handles are present or absent, and `hasSystem` agrees. Alternative providers (Milestone 6):
+  two providers of one value on hosts with opposite conditions (`havingValue = "true"` and
+  `havingValue = "false", matchIfMissing = true`): under each setting exactly one is built and consumers read its
+  value. A conditional and an unconditional provider of one value: both compile; engine
   build fails naming the value when the condition holds and succeeds when it does not.
 - *Several engines*: two injectors in one JVM, each with 2 workers, ticked concurrently from two loop threads for
   10 000 ticks: worlds independent and equal to single-engine runs; closing one leaves the other running.

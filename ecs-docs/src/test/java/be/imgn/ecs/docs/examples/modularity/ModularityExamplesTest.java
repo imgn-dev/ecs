@@ -74,12 +74,21 @@ class ModularityExamplesTest {
             assertThat(injector.getInstance(Engine.class).hasSystem(DebugOverlay.class, "outline"))
                     .isFalse();
         }
-        System.setProperty("game.debug", "true");
-        try (var injector = Injector.create()) {
+        try (var injector = Injector.builder().property("game.debug", "true").build()) {
             assertThat(injector.getInstance(Engine.class).hasSystem(DebugOverlay.class, "outline"))
                     .isTrue();
-        } finally {
-            System.clearProperty("game.debug");
+        }
+    }
+
+    @Test
+    void aServerAndAClientDifferByACondition() {
+        try (var server = Injector.create();
+                var client = Injector.builder().property("game.debug", "true").build()) {
+            var headless = server.getInstance(Engine.class);
+            var windowed = client.getInstance(Engine.class);
+
+            assertThat(headless.hasSystem(DebugOverlay.class, "outline")).isFalse();
+            assertThat(windowed.hasSystem(DebugOverlay.class, "outline")).isTrue();
         }
     }
 

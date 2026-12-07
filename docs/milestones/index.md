@@ -37,5 +37,5 @@ declaration, which a later milestone may show using its own features (a phase in
 parameters) but never gives another meaning; Milestone 12's evolved `Health` is that component as the game's code
 changed after a save, as its text says.
 
-Prerequisites from gaia and inject: one, per-injector condition properties in inject (Milestone 13, with its
-workaround); gaia candidates that are not prerequisites are noted in Milestone 1 (a primitive `int` map).
+Prerequisites from gaia and inject: per-injector condition properties in inject (Milestone 13), now in inject's
+0.2.1-SNAPSHOT; gaia candidates that are not prerequisites are noted in Milestone 1 (a primitive `int` map).

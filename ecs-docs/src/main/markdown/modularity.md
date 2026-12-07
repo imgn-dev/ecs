@@ -81,6 +81,16 @@ Without the property, `DebugOverlay` is not in the injector, and the engine has 
 Conditions are decided when the injector is created, before the engine is built: they choose what is on the path,
 filters choose what an engine builds of it.
 
+A condition reads the injector's own properties first, then the system property of the same name. Setting the
+property on the injector keeps it local to that injector, so a test never changes global state:
+
+```java
+try (var injector = Injector.builder().property("game.debug", "true").build()) {
+    assertThat(injector.getInstance(Engine.class).hasSystem(DebugOverlay.class, "outline"))
+            .isTrue();
+}
+```
+
 ## Several engines
 
 An injector has one engine, and an engine has its own world. Several engines in one JVM, a server and a client in
@@ -96,3 +106,13 @@ try (var first = Injector.create();
 Engines share nothing: each has its own entities and its own workers when it has some, and two engines may be ticked
 at the same time from two threads. Each injector creates its own host instances too, so a host's fields are never
 shared between engines.
+
+Two engines can also differ by condition, since each injector has its own properties: a headless server and a
+client with the debug overlay, in one process.
+
+```java
+try (var server = Injector.create();
+        var client = Injector.builder().property("game.debug", "true").build()) {
+    var headless = server.getInstance(Engine.class);
+    var windowed = client.getInstance(Engine.class);
+```

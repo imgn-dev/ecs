@@ -64,7 +64,9 @@ instead: which components it lacks, or that it is destroyed.
 
 The builder takes the engine's configuration with `config(EngineConfig)`, and binds a bean in the injector with
 `bind(type, instance)`: a fixed clock, a fake network, a recording service. An `EngineConfig` cannot be bound that way,
-since the builder adds its filters to the configuration it is given.
+since the builder adds its filters to the configuration it is given. `property(name, value)` and `properties(map)` set
+properties on the test's injector, which inject's conditions read before system properties: a test of a conditional host
+sets them there, and tests running at the same time never see each other's.
 
 A test of [parallelism](parallelism.md#workers) passes a configuration with workers, and compares the outcome with
 the same test run without them: under the parallel contract, both must be equal.

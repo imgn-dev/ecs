@@ -54,9 +54,10 @@ against an older component is caught, and how several engines are kept from shar
   values (`EngineConfig.DEFAULTS`, `SystemAccess.DEFAULT`, the snapshot kind codes and enum positions, the generated
   `ChildOf` descriptor's serialized columns), empty arrays and stateless comparators. A second test checks that every
   allow-listed field still exists.
-- **Conditions use inject's system properties**, since inject has no per-injector properties (see Consequences):
-  engines that differ inside one JVM are composed with `EngineConfig` filters, and condition tests hold JUnit's
-  `@ResourceLock(SYSTEM_PROPERTIES)`.
+- **Conditions read the injector's own properties first, then system properties** (inject's
+  `Injector.Builder.property`/`properties`): engines that differ inside one JVM can differ by condition as well as by
+  `EngineConfig` filters, and condition tests set their properties on the injector, so they change no global state.
+  `TestEngine.Builder.property`/`properties` delegate to inject's builder.
 
 ## Reasons
 
@@ -70,6 +71,4 @@ reflection.
 - Engine build costs about 93 ms for 100 hosts of 3 systems (79 ms with filters) and allocates about 1 MB
   ([results](../benchmarks/milestone-11-13.md)); no tick path changes.
 - Hand-written contributions (tests, benchmarks) list their member infos up front and return those very instances.
-- **Open inject request**, for the next inject release: per-injector condition properties,
-  `Injector.Builder.property(String name, String value)` and `properties(Map<String, String>)`, consulted before
-  system properties, with `TestEngine.Builder.property(...)` delegating to it. Until then, the workaround above.
+- ecs depends on inject 0.2.1-SNAPSHOT for per-injector condition properties until inject releases them.

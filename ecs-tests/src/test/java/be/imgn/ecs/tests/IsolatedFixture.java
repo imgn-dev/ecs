@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -128,12 +129,18 @@ final class IsolatedFixture {
     /// restored afterwards. The action reaches the fixture through `ecs`'s interfaces and a
     /// [#scenario(String)] of the fixture.
     static <T> T isolated(List<Path> classes, Function<Injector, T> action) {
+        return isolated(classes, Map.of(), action);
+    }
+
+    /// As [#isolated(List, Function)], with properties set on the injector, which its conditions read before
+    /// system properties.
+    static <T> T isolated(List<Path> classes, Map<String, String> properties, Function<Injector, T> action) {
         var thread = Thread.currentThread();
         var previous = thread.getContextClassLoader();
         var urls = classes.stream().map(IsolatedFixture::url).toArray(URL[]::new);
         try (var loader = new IsolatedLoader(urls, IsolatedFixture.class.getClassLoader())) {
             thread.setContextClassLoader(loader);
-            try (var injector = Injector.create()) {
+            try (var injector = Injector.builder().properties(properties).build()) {
                 return action.apply(injector);
             }
         } catch (IOException e) {

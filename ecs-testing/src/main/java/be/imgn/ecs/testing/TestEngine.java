@@ -150,6 +150,32 @@ public final class TestEngine implements AutoCloseable {
             return this;
         }
 
+        /// Sets a property the injector's conditions read, as [Injector.Builder#property(String, String)] does.
+        ///
+        /// A condition such as `@ConditionalOnProperty` reads this injector's properties first, then the
+        /// system property of the same name, so two test engines in one JVM can differ by condition. A later
+        /// value for a name replaces an earlier one.
+        ///
+        /// @param name the property name
+        /// @param value the property value
+        /// @return this builder
+        /// @throws NullPointerException if `name` or `value` is `null`
+        public Builder property(String name, String value) {
+            injector.property(requireNonNull(name, "name"), requireNonNull(value, "value"));
+            return this;
+        }
+
+        /// Sets several properties the injector's conditions read, as [#property(String, String)] does for each.
+        ///
+        /// @param properties the properties by name
+        /// @return this builder
+        /// @throws NullPointerException if `properties`, one of its names or one of its values is `null`; no
+        ///     property is set then
+        public Builder properties(Map<String, String> properties) {
+            injector.properties(requireNonNull(properties, "properties"));
+            return this;
+        }
+
         /// Sets the engine configuration; [EngineConfig#defaults()] if never called.
         ///
         /// @param config the configuration

@@ -6,19 +6,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import be.imgn.gaia.processing.testing.TestCompiler;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.tools.JavaFileObject;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
 
 /// Hosts an inject condition removes take their systems, observers and handles with them, and a value's
 /// alternative providers sit on hosts with opposite conditions.
 ///
-/// Conditions read system properties only (inject has no per-injector properties yet), so each fixture is loaded
-/// in a class loader of its own and the tests hold the system-properties lock while they set and restore `game.debug`.
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
+/// Each fixture is loaded in a class loader of its own, and `game.debug` is set on the fixture's injector, which its
+/// conditions read before system properties, so no global state changes.
 class ConditionsTest {
 
     private static final String DEBUG = "game.debug";
@@ -336,25 +337,13 @@ class ConditionsTest {
         return IsolatedFixture.write(compilation, directory);
     }
 
-    // Runs the fixture's scenario with game.debug set to a value, or cleared, then restores the property.
+    // Runs the fixture's scenario with game.debug set on its injector to a value, or left unset.
     private static String run(Path classes, @Nullable String debug) {
-        var previous = System.getProperty(DEBUG);
-        try {
-            if (debug == null) {
-                System.clearProperty(DEBUG);
-            } else {
-                System.setProperty(DEBUG, debug);
-            }
-            return IsolatedFixture.isolated(
-                    List.of(classes),
-                    injector -> IsolatedFixture.scenario("fixture.Scenario").apply(injector, "run"));
-        } finally {
-            if (previous == null) {
-                System.clearProperty(DEBUG);
-            } else {
-                System.setProperty(DEBUG, previous);
-            }
-        }
+        var properties = debug == null ? Map.<String, String>of() : Map.of(DEBUG, debug);
+        return IsolatedFixture.isolated(
+                List.of(classes),
+                properties,
+                injector -> IsolatedFixture.scenario("fixture.Scenario").apply(injector, "run"));
     }
 
     @Test
@@ -364,6 +353,27 @@ class ConditionsTest {
         assertThat(run(classes, "true")).isEqualTo("true true 1 1 1");
         assertThat(run(classes, null)).isEqualTo("false false 0 0 0");
         assertThat(run(classes, "false")).isEqualTo("false false 0 0 0");
+    }
+
+    @Test
+    void twoEnginesBuiltAtOnceInOneJvmDifferByTheirInjectorsProperties() throws Exception {
+        var classes = compile(MARK, DRAWN, TALLY, DEBUG_OVERLAY, OVERLAY_SCENARIO);
+        var start = new CountDownLatch(1);
+        try (var threads = Executors.newFixedThreadPool(2)) {
+            var debugging = threads.submit(() -> {
+                start.await();
+                return run(classes, "true");
+            });
+            var plain = threads.submit(() -> {
+                start.await();
+                return run(classes, null);
+            });
+            start.countDown();
+
+            assertThat(debugging.get(30, TimeUnit.SECONDS)).isEqualTo("true true 1 1 1");
+            assertThat(plain.get(30, TimeUnit.SECONDS)).isEqualTo("false false 0 0 0");
+        }
+        assertThat(System.getProperty(DEBUG)).isNull();
     }
 
     @Test

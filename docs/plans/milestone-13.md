@@ -371,9 +371,9 @@ filtered empty returns an empty group, as for a group with no system.
   - **Conditions**: `DebugOverlay` (systems, observers, handles and `hasSystem` with `game.debug` set and unset); two
     providers of one value on hosts with opposite conditions (exactly one built under each setting, consumers reading
     its value); a conditional beside an unconditional provider (both compile; engine build fails naming the value
-    only while the condition holds). Each fixture is in its own loader. The
-    tests set and restore `game.debug` under `@ResourceLock(Resources.SYSTEM_PROPERTIES)`, the workaround the
-    milestone records.
+    only while the condition holds). Each fixture is in its own loader, and
+    `game.debug` is set on its injector (superseded: the first version used system properties under a resource lock,
+    before inject had per-injector properties).
   - **Filters through an engine**: the milestone's server and client configurations, and `hasSystem` on a filtered
     host.
   - **Several engines**: two injectors, each binding `EngineConfig.defaults().workers(factory, 2)`, ticked
@@ -419,10 +419,9 @@ filtered empty returns an empty group, as for a group with no system.
   - the layout hash definition;
   - the hand-written-SPI creation check;
   - the static-state rule and its allow-list;
-  - the inject property workaround.
+  - how conditions read properties (per-injector, then system properties).
 - [DECISIONS.md](../DECISIONS.md) lines, and the milestone's API sketch amended where the code differs.
-- The missing inject feature (per-injector condition properties) is listed as the one open inject request, with its
-  proposed API, for the next inject release.
+- Per-injector condition properties: requested from inject, since added there and adopted (superseded the request).
 
 ## Decisions taken by this plan
 
@@ -443,8 +442,8 @@ filtered empty returns an empty group, as for a group with no system.
 8. **The ArchUnit rule imports `target/classes` by path**: it works whatever module mode the tests run in.
 9. **The module-path test runs in a child JVM** built from the test's own class path entries. It is the only way to
    check the real module graph (and `ecs-testing` on it) without a second Maven build.
-10. **The inject property workaround is used** (filters for engines that differ in one JVM; per-loader fixtures and a
-    resource lock for condition tests): inject's main still lacks per-injector properties (checked 2026-12-07).
+10. **Superseded: the inject property workaround.** Inject now has per-injector condition properties; engines in one
+    JVM may differ by condition, and condition tests set properties on their own injector.
 11. **FNV-1a lives in the processor** as a ten-line helper. It could move to gaia-core if another project needs one;
     that is noted, not done.
 12. **The non-regression sweep runs earlier cells with one fork**, the full protocol only near a threshold: no tick

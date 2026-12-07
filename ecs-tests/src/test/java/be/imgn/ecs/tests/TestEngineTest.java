@@ -12,6 +12,7 @@ import be.imgn.ecs.testing.TestEngine;
 import be.imgn.ecs.tests.components.Frozen;
 import be.imgn.ecs.tests.components.Position;
 import be.imgn.ecs.tests.components.Velocity;
+import be.imgn.ecs.tests.modules.Beacon;
 import be.imgn.ecs.tests.modules.Counts;
 import be.imgn.ecs.tests.modules.Drawing;
 import be.imgn.ecs.tests.modules.Painter;
@@ -21,6 +22,7 @@ import be.imgn.ecs.tests.modules.Tracker;
 import be.imgn.ecs.tests.modules.components.Badge;
 import be.imgn.ecs.tests.modules.components.Glow;
 import java.lang.annotation.Annotation;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -115,6 +117,65 @@ class TestEngineTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("EngineConfig is bound by the test engine: use config(EngineConfig), which hosts and"
                         + " groups filter");
+    }
+
+    @Test
+    void aPropertyOfTheTestEngineDrivesAConditionalHost() {
+        try (var on = builder()
+                        .property("ecs.tests.beacon", "on")
+                        .hosts(Beacon.class)
+                        .build();
+                var off = builder().hosts(Beacon.class).build()) {
+            on.tick(Stepping.class, HALF);
+
+            assertThat(on.engine().hasSystem(Beacon.class, "flash")).isTrue();
+            assertThat(on.injector().getInstance(Counts.class).flashed()).isOne();
+            assertThat(off.engine().hasSystem(Beacon.class, "flash")).isFalse();
+        }
+        // A later value replaces an earlier one.
+        try (var test = builder()
+                .property("ecs.tests.beacon", "on")
+                .property("ecs.tests.beacon", "off")
+                .hosts(Beacon.class)
+                .build()) {
+            assertThat(test.engine().hasSystem(Beacon.class, "flash")).isFalse();
+        }
+    }
+
+    @Test
+    void propertiesSetSeveralAtOnce() {
+        try (var test = builder()
+                .properties(Map.of("ecs.tests.beacon", "on", "unused", "x"))
+                .hosts(Beacon.class)
+                .build()) {
+            assertThat(test.engine().hasSystem(Beacon.class, "flash")).isTrue();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("NullAway")
+    void propertiesRejectNulls() {
+        var builder = TestEngine.builder();
+        var withNullName = new HashMap<String, String>();
+        withNullName.put(null, "on");
+        var withNullValue = new HashMap<String, String>();
+        withNullValue.put("ecs.tests.beacon", null);
+
+        assertThatThrownBy(() -> builder.property(null, "on"))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("name");
+        assertThatThrownBy(() -> builder.property("ecs.tests.beacon", null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("value");
+        assertThatThrownBy(() -> builder.properties(null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("properties");
+        assertThatThrownBy(() -> builder.properties(withNullName))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("property name");
+        assertThatThrownBy(() -> builder.properties(withNullValue))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("property value");
     }
 
     @Test

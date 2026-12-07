@@ -15,6 +15,7 @@ public final class Counts {
     private int painted;
     private int primed;
     private int overlaid;
+    private int flashed;
 
     /// Creates empty counts.
     @Inject
@@ -30,6 +31,7 @@ public final class Counts {
             case "painted" -> painted++;
             case "primed" -> primed++;
             case "overlaid" -> overlaid++;
+            case "flashed" -> flashed++;
             default -> throw new IllegalArgumentException(what);
         }
     }
@@ -88,5 +90,12 @@ public final class Counts {
     /// @return the count
     public int overlaid() {
         return overlaid;
+    }
+
+    /// Returns how many times `Beacon`'s system ran.
+    ///
+    /// @return the count
+    public int flashed() {
+        return flashed;
     }
 }

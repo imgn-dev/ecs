@@ -1,0 +1,9 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+safe structural changes => commands
+`Commands` => commands
+typed `Store<C>` => stores
+provisional handles => provisional-handles
+`@Flush` => flush-points
+frozen structure => the-frozen-structure
+failure semantics => when-a-system-fails

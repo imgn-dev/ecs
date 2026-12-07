@@ -1,0 +1,9 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+systems activated and deactivated at runtime => activation
+`SystemHandle<H>` => system-handles
+`HostHandle<H>` => host-handles
+`bean()` => system-handles
+a system's own `tick` => ticking-one-system
+`@Standalone` => standalone-systems
+`commands.activate` => activation

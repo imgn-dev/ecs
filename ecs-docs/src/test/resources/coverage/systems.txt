@@ -1,0 +1,5 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+per-entity systems => per-entity-systems
+several system types => system-kinds
+no-entity and interval systems => no-entity-and-interval-systems

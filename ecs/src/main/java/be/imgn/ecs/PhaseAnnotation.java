@@ -12,7 +12,8 @@ import java.lang.annotation.Target;
 ///
 /// A phase is one of the three ways to declare a system, beside a [GroupingAnnotation] group and [Standalone]; there
 /// is no `@System` annotation, since the name would shadow `java.lang.System`. The
-/// [package documentation][be.imgn.ecs] lists the three ways.
+/// [package documentation][be.imgn.ecs] lists the three ways, and the guide explains them in
+/// [Declaring systems](https://imgn.dev/ecs/systems.html#declaring-systems).
 ///
 /// ```java
 /// @PhaseAnnotation(group = Update.class, after = PostUpdate.class)

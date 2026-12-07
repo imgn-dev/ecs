@@ -213,3 +213,27 @@ A separate agent reviews the module, the pages and the examples against the mile
 - The Javadoc links are in place.
 - `performance.md` and `components.md` quote the latest numbers.
 - An implementation review by a separate agent, its blockers and majors fixed.
+
+## Skeleton notes for the batches
+
+What step 1 built, binding on the page batches:
+
+- **Example sources:** `ecs-docs/src/test/java/be/imgn/ecs/docs/examples/<package>/`, the page's name without `.md`
+  and hyphens (`index`, `systems`, `structuralchanges`, …), with one `<Page>ExamplesTest`. Every host compiled in
+  `ecs-docs` joins every engine its tests build, so each page declares its own components and observes only them.
+  Comments in example code stand on their own line (Checkstyle's `TrailingComment`).
+- **Module examples:** `src/test/resources/modules/<package>/<module>/`, a `module-info.java` and its sources,
+  compiled on the module path through both processors by `Compilations.module(package, module, edit)`; `java`
+  blocks of the page may come from them. Under `-Xlint:all`, a public host in an exported package declares its
+  constructor, and the module requires `be.imgn.ecs` transitively.
+- **Invalid examples:** `src/test/resources/invalid/<package>/<Name>.java`, one per `java invalid` block, the block
+  followed by a `text` block holding the exact message; `InvalidBlocksTest` compiles each through
+  `Compilations.onClassPath` and fails on an unused file.
+- **Pages being written** hold the paragraph `This page is being written.`; a batch removes it from each page it
+  finishes. `CoverageTest` checks the headings of every page without it; step 3 asserts no page has it.
+- **Coverage maps:** `src/test/resources/coverage/<page>.txt`, one `feature => heading-identifier` line per feature
+  of the milestone index; step 1 proposed every heading, and a batch edits only its own pages' maps, renaming
+  headings as it writes them. Every feature of Milestones 1–13 is mapped exactly once.
+- **Entry points** written in step 1, kept as they are: `index.md#quick-start`, `systems.md#declaring-systems`,
+  `scheduling.md#groups-and-phases`, `handles-and-activation.md#standalone-systems`, `questions.md#where-is-system`.
+- **Fences:** `java`, `java invalid`, `xml`, `text`, `shell`; anything else, and indented code, fails the generator.

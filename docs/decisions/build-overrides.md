@@ -18,7 +18,7 @@ design.
 
 ## Decision
 
-- In `ecs`, `ecs-tests` and `ecs-benchmarks`: append `-Xlint:-processing` with `<compilerArgs
+- In `ecs`, `ecs-tests`, `ecs-benchmarks` and `ecs-docs`: append `-Xlint:-processing` with `<compilerArgs
   combine.children="append">`, and the processors with `<annotationProcessorPaths combine.children="append">`, keeping
   every other parent flag, Error Prone and NullAway.
 - In the same modules: a module-level Checkstyle suppressions file restating the parent's entries and adding
@@ -26,6 +26,9 @@ design.
   sources in the unpublished `ecs-tests` and `ecs-benchmarks` (widened by the owner at the Phase 2 milestones gate).
   It covers the component classes with public fields, which test the field shape
   ([component-shapes](component-shapes.md)).
+- In `ecs-docs` (the owner approved everything on 2026-12-07, Milestone 14): the same suppressions file, with
+  `VisibilityModifier` suppressed for the guide's example sources (`examples/` in the test sources), whose field
+  components have public fields like the ones they document.
 - In `ecs` (approved by the owner at the Milestone 1 plan gate): `VisibilityModifier` suppressed for
   `spi/GeneratedSystem.java` alone, whose `protected` fields `tables` and `tableCount` the generated `run` reads
   (the parent sets `protectedAllowed=false`).

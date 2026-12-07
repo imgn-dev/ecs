@@ -1,0 +1,5 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+cache-friendly storage => how-components-are-stored
+`@Component` descriptors => declaring-components
+tag components => tags

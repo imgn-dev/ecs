@@ -1,0 +1,7 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+entity templates => building-a-template
+`Template` => building-a-template
+`derive` => deriving-a-template
+spawning => spawning
+per-spawn values => per-spawn-values

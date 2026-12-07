@@ -1,0 +1,8 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+aspect definitions => aspects
+querying => queries
+`@Nullable` components => optional-components
+`Query` parameters => query-parameters
+`world.query` => queries-outside-systems
+cursor pools => cursors

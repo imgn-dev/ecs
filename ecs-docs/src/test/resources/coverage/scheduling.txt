@@ -1,0 +1,7 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+groups => groups-and-phases
+phases => groups-and-phases
+scheduling and ordering => the-defined-order
+`@Before`/`@After` => before-and-after
+shipped `@Update`/`@Render` lifecycle => the-shipped-lifecycle

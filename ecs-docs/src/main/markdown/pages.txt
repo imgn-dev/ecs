@@ -1,0 +1,21 @@
+# The pages of the guide, in the order of the navigation. index.md is the home page.
+
+index.md
+components.md
+systems.md
+world.md
+structural-changes.md
+aspects-and-queries.md
+scheduling.md
+handles-and-activation.md
+provided-values.md
+change-detection.md
+observers.md
+relationships.md
+templates.md
+parallelism.md
+serialization.md
+modularity.md
+testing.md
+performance.md
+questions.md

@@ -1,0 +1,5 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+low allocation (harness and exact zero-allocation test) => zero-allocation
+component-model spike (§10.1) => why-accessors-are-faster
+JMH harness and baselines => how-it-is-measured

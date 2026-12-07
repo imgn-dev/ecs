@@ -24,8 +24,9 @@ import java.lang.annotation.Target;
 /// }
 /// ```
 ///
-/// The [package documentation][be.imgn.ecs] has the full example. `ecs` ships two groups, [Update] and [Render],
-/// each with a phase before and after its main phase.
+/// The [package documentation][be.imgn.ecs] has the full example, and the guide explains it in
+/// [Declaring systems](https://imgn.dev/ecs/systems.html#declaring-systems). `ecs` ships two groups, [Update] and
+/// [Render], each with a phase before and after its main phase.
 ///
 /// The systems of a group run one after the other when the group is ticked, in its defined order: every [Before]
 /// and [After] constraint and every phase order holds, and among the systems free to run next, the one whose

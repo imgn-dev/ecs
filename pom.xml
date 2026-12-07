@@ -32,6 +32,7 @@
         <module>ecs</module>
         <module>ecs-testing</module>
         <module>ecs-tests</module>
+        <module>ecs-docs</module>
         <module>ecs-benchmarks</module>
     </modules>
 
@@ -106,8 +107,8 @@
     <build>
         <pluginManagement>
             <plugins>
-                <!-- The release profile hands every reactor module to Central; the end-to-end tests and the
-                     benchmarks are not published. -->
+                <!-- The release profile hands every reactor module to Central; the end-to-end tests, the
+                     benchmarks and the guide are not published. -->
                 <plugin>
                     <groupId>org.sonatype.central</groupId>
                     <artifactId>central-publishing-maven-plugin</artifactId>
@@ -115,6 +116,7 @@
                         <excludeArtifacts>
                             <excludeArtifact>ecs-tests</excludeArtifact>
                             <excludeArtifact>ecs-benchmarks</excludeArtifact>
+                            <excludeArtifact>ecs-docs</excludeArtifact>
                         </excludeArtifacts>
                     </configuration>
                 </plugin>

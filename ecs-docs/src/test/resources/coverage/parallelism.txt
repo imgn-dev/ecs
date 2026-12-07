@@ -1,0 +1,7 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+parallelism inside a system and between systems => between-systems
+worker threads from a `ThreadFactory` => workers
+conflict graph => between-systems
+`@Reads`/`@Writes` => declaring-access
+`@Parallel` => inside-a-system

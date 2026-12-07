@@ -53,6 +53,8 @@
 /// engine.system(Navigation.class, "rebuildPaths").tick(delta);
 /// ```
 ///
+/// The guide explains the three ways in [Declaring systems](https://imgn.dev/ecs/systems.html#declaring-systems).
+///
 /// A system runs once per entity matching its aspect: every component parameter (except `@Nullable` ones), plus the
 /// components of [With], [Without], [WithAny] and [AspectAnnotation] annotations on the method. A system with no
 /// such requirement is a no-entity system: it runs once per tick of its group, and takes only [Delta], [World],

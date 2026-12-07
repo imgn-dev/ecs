@@ -10,7 +10,8 @@ import java.lang.annotation.Target;
 ///
 /// A standalone system is the third way to declare a system, beside a [GroupingAnnotation] group and a
 /// [PhaseAnnotation] phase of a group; there is no `@System` annotation, since the name would shadow
-/// `java.lang.System`. The [package documentation][be.imgn.ecs] shows all three ways.
+/// `java.lang.System`. The [package documentation][be.imgn.ecs] shows all three ways, and the guide explains them in
+/// [Declaring systems](https://imgn.dev/ecs/systems.html#declaring-systems).
 ///
 /// ```java
 /// class Navigation {

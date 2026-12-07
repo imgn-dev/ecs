@@ -1,0 +1,6 @@
+# The features of the milestone index this page covers: feature => heading identifier on the page.
+
+change detection => changed-and-added
+`@Changed` => changed-and-added
+`@Added` => changed-and-added
+stamps => how-changes-are-tracked

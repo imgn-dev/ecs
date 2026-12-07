@@ -18,7 +18,7 @@ amendments"; checks in `docs/reviews/milestone-N-plan-check.md`).
 | 11 | done | done | done | done | done | to do | done | done | done except benchmark results |
 | 12 | done | done | done | done | done | to do | done | done | done except benchmark results |
 | 13 | done | done | done | done (legacy-path cleanup after the benchmarks merge) | running | to do | to do | to do | to do |
-| 14 (guide) | to do | to do | — | — | — | — | to do | to do | to do |
+| 14 (guide) | done | done | skeleton running; pages to do | — | — | — | to do | to do | to do |
 
 - Benchmarks run one milestone at a time on a quiet machine; JMH holds `/tmp/jmh.lock`, so verifies meanwhile use
   `-DargLine=-Djmh.ignoreLock=true`.

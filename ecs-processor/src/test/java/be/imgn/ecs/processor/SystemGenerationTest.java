@@ -76,25 +76,21 @@ class SystemGenerationTest {
                         int start = begin();
                         for (int t = 0, count = tableCount; t < count; t++) {
                             var table = tables[t];
-                            if (table.size() == 0) {
+                            int n = table.size();
+                            if (n == 0) {
                                 continue;
                             }
-                            if (table.changedStamps(id0) == null) {
-                                runPlain(table, delta);
-                            } else {
+                            if (table.changedStamps(id0) != null) {
                                 runStamping(table, delta, start);
+                                continue;
                             }
-                        }
-                    }
-
-                    private void runPlain(Table table, float delta) {
-                        int n = table.size();
-                        c0.$attach(table, table.column(id0));
-                        c1.$attach(table, table.column(id1));
-                        for (int row = 0; row < n; row++) {
-                            c0.$row(row);
-                            c1.$row(row);
-                            host.move(c0, c1, delta);
+                            c0.$attach(table, table.column(id0));
+                            c1.$attach(table, table.column(id1));
+                            for (int row = 0; row < n; row++) {
+                                c0.$row(row);
+                                c1.$row(row);
+                                host.move(c0, c1, delta);
+                            }
                         }
                     }
 

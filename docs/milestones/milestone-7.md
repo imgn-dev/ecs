@@ -222,9 +222,10 @@ public void run(float delta) {
                                                   // (each writable Store parameter would be stamped here)
     for (int t = 0, count = tableCount; t < count; t++) {
         var table = tables[t];
-        if (table.size() == 0) { continue; }
-        if (table.changedStamps(id0) == null) { runPlain(table, delta); }   // Milestone 6's loop
-        else { runStamping(table, delta, start); }
+        int n = table.size();
+        if (n == 0) { continue; }
+        if (table.changedStamps(id0) != null) { runStamping(table, delta, start); continue; }
+        ...                                       // Milestone 6's loop over the table, inline
     }
 }
 
@@ -274,9 +275,10 @@ Where the code differs from the sketch above ([plan](../plans/milestone-7.md), i
   `begin()`, `since()`, engine-only `attach` and `clampStart`; `SystemInfo.withChanges(changed, added)`; a six-array
   `EngineContext.query`; `Queries.begin(query, since, start)`; `Stamps.newer` and `Stamps.within`; `Table`'s
   `changedStamps`, `addedStamps`, `latestStamp`, `raiseLatestStamp`, `tracks`, `tracksAny`.
-- Generated writers dispatch each table to `runPlain` or `runStamping`; filtered systems read their filter stamp
-  arrays once per table as non-null locals (`Objects.requireNonNull`), filter-only components get constructor ids;
-  `$copyInChanged` reads every member before writing any cell.
+- Generated writers run an untracked table with Milestone 6's loop, inline in `run` with accessor components only and
+  in `runPlain` with a field member, and hand a tracked one to `runStamping`; filtered systems read their filter
+  stamp arrays once per table as non-null locals (`Objects.requireNonNull`), filter-only components get constructor
+  ids; `$copyInChanged` reads every member before writing any cell.
 - The clamp is also checked before a filtered `world.query` build and before `world.commands()` applies at the last
   cursor close.
 - A run that removes and re-adds a component stamps a fresh add ([change-detection](../decisions/change-detection.md)).

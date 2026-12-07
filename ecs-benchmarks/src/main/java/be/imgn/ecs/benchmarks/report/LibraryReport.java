@@ -194,11 +194,6 @@ final class LibraryReport {
     // The thresholds set from the fair measurement where a milestone's gate missed after one perf pass (the decision
     // benchmark-criteria), by "Title", "Title WORKLOAD" or "Title WORKLOAD at ENTITIES", the most specific first.
     private static final Map<String, Double> MEASURED = Map.ofEntries(
-            Map.entry("IterationBenchmark false at 1000000", 0.86),
-            Map.entry("IterationBenchmark true at 100000", 0.87),
-            Map.entry("IterationBenchmark true at 1000000", 0.89),
-            Map.entry("FieldKindsBenchmark MIXED at 100000", 0.85),
-            Map.entry("IntervalSystemBenchmark at 1000000", 0.84),
             Map.entry("ActivationBenchmark", 0.84),
             Map.entry("SystemTickBenchmark", 0.85),
             Map.entry("OwnTickBenchmark", 0.83),

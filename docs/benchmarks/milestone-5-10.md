@@ -27,10 +27,24 @@ measurement where a gate missed after the perf pass are in [benchmark-criteria](
 | SystemTickBenchmark standalone at 10k | 11,629 ± 35 | 140,827 ± 201,371 | bimodal | 0.95 |
 
 The field shapes of the same cells run ahead of their baselines (1.3–2.9). AspectFilter and QueryLookup meet their
-gates on the final code. The accessor-shape iteration cells of Milestones 1 and 4 stay 5–11 % below their gates:
-compared with Milestone 4's run (0.95–1.04), they regress with Milestone 7's generated per-table methods and start
-per run; their thresholds are set from these runs. The two 10k cells are bimodal across forks, in the library or in
-the baseline, so neither run measures them fairly; they keep their thresholds and are listed as open.
+gates on the final code. The two 10k cells are bimodal across forks, in the library or in the baseline, so neither run
+measures them fairly; they keep their thresholds and are listed as open.
+
+4. **Follow-up pass on the accessor loop**: the accessor-shape iteration cells above stayed 5–11 % below their gates,
+   because Milestone 7 moved a writer's plain loop into a per-table `runPlain`, which C2 compiles about a tenth slower
+   than inline. The processor now keeps it inline for accessor-only systems (cause, method and measurement in
+   [benchmark-criteria](../decisions/benchmark-criteria.md), "Follow-up pass on the accessor loop"). Paired rounds,
+   one fork per build, alternating, accessor / accessorBaseline:
+
+| Cell | Before | After | Milestone's gate |
+|---|---:|---:|---:|
+| IterationBenchmark at 1M | 0.88 | 1.01 | 0.95 |
+| IterationBenchmark phased at 1M | 0.94 | 1.01 | 0.95 |
+| IterationBenchmark phased at 100k | 0.92 | 1.00 | 0.95 |
+| FieldKindsBenchmark MIXED at 100k | 0.93 | 1.00 | 0.95 |
+| IntervalSystemBenchmark at 1M | 0.93 | 0.98 | 0.95 |
+
+   These cells are gated at the milestones' 0.95 again; the field shape is unchanged (1.35 and 2.9).
 
 ## Deviations from the milestones' performance sections
 

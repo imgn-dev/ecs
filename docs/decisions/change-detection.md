@@ -74,9 +74,12 @@ reference to a component parameter) are not seen, which is unsupported anyway.
   `$snapshot`, `$storeChanged`, `$accessorsChanged` and `$copyInChanged`; `$copyInChanged` reads every member before
   writing any cell, so a throwing getter leaves the row unchanged and unstamped. `Store.owned()` lets a generated
   `write` stamp with its owner's start or the world's counter.
-- **Generated systems:** a writer dispatches each table to `runPlain` or `runStamping` (on whether a written
-  component is tracked there), with one touched flag per tracked written component; the `catch` exists only for
-  written components with accessor members. A filtered system reads its filter stamp arrays once per table as
-  non-null locals, and filter-only components get constructor ids.
+- **Generated systems:** a writer runs a table whose written components are all untracked with Milestone 6's loop and
+  hands any other table to `runStamping`. With accessor components only, that loop stays inline in `run`: in a method
+  of its own C2 compiles it about a tenth slower. With a field member it is `runPlain`, a method of its own, where C2
+  sinks the cursor's per-row field stores out of the loop, about 1.4 times faster than inline. Stamping keeps one
+  touched flag per tracked written component; the `catch` exists only for written components with accessor members. A
+  filtered system reads its filter stamp arrays once per table as non-null locals, and filter-only components get
+  constructor ids.
 - **Filtered cursors** read their stamp columns once per table; a world query's pass is tied to an open count covering
   pooled and dedicated cursors.

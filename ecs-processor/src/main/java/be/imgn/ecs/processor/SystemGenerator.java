@@ -103,7 +103,7 @@ final class SystemGenerator {
         }
         type.addMethod(constructor.build()).addMethod(run(system, components));
         if (stamping(system)) {
-            if (!system.aspect().filtered()) {
+            if (!system.aspect().filtered() && !plainInline(system, components)) {
                 type.addMethod(tableMethod(system, RUN_PLAIN, false)
                         .addCode(plain(system, components, Range.TABLE))
                         .build());
@@ -175,7 +175,7 @@ final class SystemGenerator {
         if (system.noEntity()) {
             body = call(system);
         } else if (stamping(system)) {
-            body = dispatch(system);
+            body = dispatch(system, components);
         } else {
             body = loop(system, components);
         }
@@ -276,42 +276,70 @@ final class SystemGenerator {
     }
 
     // The table loop of a system with the stamping body: a table is skipped unless a change filter may hold, else run
-    // by one of the two bodies, the plain one where no written component is tracked.
-    private static CodeBlock dispatch(SystemModel system) {
+    // by one of the two bodies, the plain one where no written component is tracked. Where the plain body runs depends
+    // on the components, as measured with C2: see plainInline.
+    private static CodeBlock dispatch(SystemModel system, Map<TypeElement, Generated> components) {
         var loop = CodeBlock.newBuilder()
                 .beginControlFlow("for (int t = 0, count = tableCount; t < count; t++)")
-                .addStatement("var table = tables[t]")
-                .beginControlFlow("if (table.size() == 0)")
-                .addStatement("continue")
-                .endControlFlow();
+                .addStatement("var table = tables[t]");
         var aspect = system.aspect();
-        if (aspect.filtered()) {
-            for (var filter : List.of(aspect.changed(), aspect.added())) {
-                if (filter.isEmpty()) {
-                    continue;
-                }
-                var newer = filter.stream()
-                        .map(component -> CodeBlock.of(
-                                "$T.newer(table.latestStamp($L), since)", Names.STAMPS, id(system, component)))
+        if (!aspect.filtered()) {
+            if (!plainInline(system, components)) {
+                var untracked = system.written().stream()
+                        .map(parameter -> CodeBlock.of("table.changedStamps(id$L) == null", index(system, parameter)))
                         .toList();
-                loop.beginControlFlow("if (!($L))", CodeBlock.join(newer, " || "))
+                return loop.beginControlFlow("if (table.size() == 0)")
                         .addStatement("continue")
-                        .endControlFlow();
+                        .endControlFlow()
+                        .beginControlFlow("if ($L)", CodeBlock.join(untracked, " && "))
+                        .addStatement("$L(table$L)", RUN_PLAIN, tableArguments(system, false))
+                        .nextControlFlow("else")
+                        .addStatement("$L(table$L)", RUN_STAMPING, tableArguments(system, true))
+                        .endControlFlow()
+                        .endControlFlow()
+                        .build();
             }
-            return loop.addStatement("$L(table$L)", RUN_STAMPING, tableArguments(system, true))
+            var tracked = system.written().stream()
+                    .map(parameter -> CodeBlock.of("table.changedStamps(id$L) != null", index(system, parameter)))
+                    .toList();
+            loop.addStatement("int n = table.size()")
+                    .beginControlFlow("if (n == 0)")
+                    .addStatement("continue")
                     .endControlFlow()
-                    .build();
+                    .beginControlFlow("if ($L)", CodeBlock.join(tracked, " || "))
+                    .addStatement("$L(table$L)", RUN_STAMPING, tableArguments(system, true))
+                    .addStatement("continue")
+                    .endControlFlow();
+            attach(loop, system);
+            rows(loop, system, components, Range.TABLE);
+            return loop.endControlFlow().build();
         }
-        var untracked = system.written().stream()
-                .map(parameter -> CodeBlock.of("table.changedStamps(id$L) == null", index(system, parameter)))
-                .toList();
-        return loop.beginControlFlow("if ($L)", CodeBlock.join(untracked, " && "))
-                .addStatement("$L(table$L)", RUN_PLAIN, tableArguments(system, false))
-                .nextControlFlow("else")
-                .addStatement("$L(table$L)", RUN_STAMPING, tableArguments(system, true))
-                .endControlFlow()
+        loop.beginControlFlow("if (table.size() == 0)").addStatement("continue").endControlFlow();
+        for (var filter : List.of(aspect.changed(), aspect.added())) {
+            if (filter.isEmpty()) {
+                continue;
+            }
+            var newer = filter.stream()
+                    .map(component ->
+                            CodeBlock.of("$T.newer(table.latestStamp($L), since)", Names.STAMPS, id(system, component)))
+                    .toList();
+            loop.beginControlFlow("if (!($L))", CodeBlock.join(newer, " || "))
+                    .addStatement("continue")
+                    .endControlFlow();
+        }
+        return loop.addStatement("$L(table$L)", RUN_STAMPING, tableArguments(system, true))
                 .endControlFlow()
                 .build();
+    }
+
+    // Whether the plain body stays inline in run, exactly the loop of a system that only reads. With accessor
+    // components
+    // only, C2 compiles that loop about a tenth slower in a method of its own; with a field member, the cursor stores
+    // C2 leaves in the row loop when the system is inlined into its group's tick sink out of it in a method of its own,
+    // about 1.4 times faster.
+    private static boolean plainInline(SystemModel system, Map<TypeElement, Generated> components) {
+        return system.components().stream()
+                .noneMatch(parameter -> generated(components, parameter).hasFields());
     }
 
     // A per-table body: a private method taking the table, the run's locals the call uses, and, for the stamping

@@ -102,9 +102,6 @@ about 0.05:
 
 | Benchmark (workload) | Milestone's gate | Measured (accessor / field) | Threshold |
 |---|---:|---|---:|
-| `IterationBenchmark` at 1M (Milestone 1), phased at 100k and 1M (Milestone 4) | 0.95 | 0.906, 0.918, 0.939 / 1.3–1.4 | 0.86, 0.87, 0.89 |
-| `FieldKindsBenchmark` `MIXED` at 100k (Milestone 1) | 0.95 | 0.902 / 2.96 | 0.85 |
-| `IntervalSystemBenchmark` at 1M (Milestone 4) | 0.95 | 0.893 / 1.42 | 0.84 |
 | `ActivationBenchmark` | 0.95 | 0.89–0.92 / 1.28–1.44 | 0.84 |
 | `SystemTickBenchmark` | 0.95 | 0.90–0.99 / 1.04–1.51 | 0.85 |
 | `OwnTickBenchmark` (`ownTick` / `groupTick`) | 0.95 | 0.88 | 0.83 |
@@ -147,8 +144,29 @@ The causes, from the code (no profile was taken within the pass):
   move, as a spawn does, so a spawn saves only the per-component value copies of five adds.
 - **`OrderBenchmark` with provider edges**: `Values`' checks, sorting and edge derivation (`TreeMap`s and string keys
   per use) cost about as much again as the order itself; engine build only.
-- **Accessor-shape loops** (Milestones 1 and 4's iteration cells, `ActivationBenchmark`, `SystemTickBenchmark`,
-  `ProvidedValueBenchmark` at 1M, `WRITE_TRACKED_*`): the generated per-table `runPlain`/`runStamping` methods and
-  the start per run (Milestone 7) cost 5–11 % on accessor-shape loops; the field-shape library loops run ahead of their baselines (1.3–1.5), whose
-  structure predates those per-table methods. Small cells (10k entities) were bimodal across forks in both the
+- **Accessor-shape loops** (`ActivationBenchmark`, `SystemTickBenchmark`, `ProvidedValueBenchmark` at 1M): measured
+  before the follow-up pass below, which restored the iteration cells; these cells are bimodal or within their noise
+  of the gate, so their thresholds stay as set. Small cells (10k entities) were bimodal across forks in both the
   library and the baseline, so their ratios carry errors of the order of the ratio.
+
+**Follow-up pass on the accessor loop** (2026-12-07). The accessor-shape iteration cells of Milestones 1 and 4
+(`IterationBenchmark` at 1M and phased at 100k and 1M, `FieldKindsBenchmark` `MIXED` at 100k, `IntervalSystemBenchmark`
+at 1M) had been set at 0.84–0.89. Paired runs (one fork per build, alternating) against the build before Milestone 7,
+and against a direct call of the generated `run`, placed the cause: Milestone 7 moved a writer's plain loop into a
+private `runPlain` per table, and C2 compiles that loop about a tenth slower than the same loop inline in `run`, the
+hand-written baselines' shape. The field shape goes the other way: in a method of its own, C2 sinks the cursor's
+per-row field stores out of the loop, which it does not do inline inside the group's tick, so it runs 1.3–1.4 times its
+baseline. The processor now keeps the plain loop inline in `run` for systems whose components are all accessor-shaped,
+and in `runPlain` when one has a field member. Measured after it, accessor / accessorBaseline over paired rounds:
+
+| Cell | Before | After |
+|---|---:|---:|
+| `IterationBenchmark` at 1M | 0.88 | 1.01 |
+| `IterationBenchmark` phased at 1M | 0.94 | 1.01 |
+| `IterationBenchmark` phased at 100k | 0.92 | 1.00 |
+| `FieldKindsBenchmark` `MIXED` at 100k | 0.93 | 1.00 |
+| `IntervalSystemBenchmark` at 1M | 0.93 | 0.98 |
+
+Field / fieldBaseline is unchanged (`IterationBenchmark` 1.35, `FieldKindsBenchmark` 2.9). These cells are back on the
+milestones' gates (0.95), and their lowered thresholds are withdrawn. `ProvidedValueBenchmark` at 1M measured 0.92–1.00
+after it against 0.95–1.13 before, within its noise; its threshold stays 0.86.

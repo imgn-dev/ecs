@@ -259,7 +259,6 @@ class ValueGenerationTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Values$$cull$$System")
-                .contains("private void runPlain(Table table, Camera value0, @Nullable Camera value1) {")
                 .contains("private void runStamping(Table table, Camera value0, @Nullable Camera value1, int start) {");
     }
 

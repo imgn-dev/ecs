@@ -56,7 +56,10 @@ class LibraryReportTest {
         assertThat(LibraryReport.threshold(new Cell(GroupOverheadBenchmark.class.getName(), "", 100)))
                 .isEqualTo(0.90);
         assertThat(LibraryReport.milestoneThreshold(MIXED)).isEqualTo(0.95);
-        assertThat(LibraryReport.threshold(MIXED)).isEqualTo(0.85);
+        assertThat(LibraryReport.threshold(MIXED)).isEqualTo(0.95);
+        var provided = new Cell(ProvidedValueBenchmark.class.getName(), "", 1_000_000);
+        assertThat(LibraryReport.milestoneThreshold(provided)).isEqualTo(0.95);
+        assertThat(LibraryReport.threshold(provided)).isEqualTo(0.86);
     }
 
     @Test

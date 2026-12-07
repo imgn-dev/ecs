@@ -45,6 +45,30 @@ class SystemsExamplesTest {
         assertThat(position()).containsExactly(0f, 0f);
     }
 
+    @Test
+    void aSystemRecordsTheDestructionOfItsEntity() {
+        var spark = world.create();
+        world.add(spark, Age.class);
+
+        for (int i = 0; i < 3; i++) {
+            engine.systems(Physics.class).tick(0.5f);
+        }
+
+        assertThat(world.isAlive(spark)).isFalse();
+        assertThat(world.isAlive(ship)).isTrue();
+    }
+
+    @Test
+    void aNoEntitySystemRunsOncePerTickAndAnIntervalSystemOncePerInterval() {
+        for (int i = 0; i < 4; i++) {
+            engine.systems(Physics.class).tick(0.5f);
+        }
+
+        var clock = engine.system(Clock.class, "count").bean();
+        assertThat(clock.frames()).isEqualTo(4);
+        assertThat(clock.saved()).isEqualTo(2f);
+    }
+
     private static void tick(Engine engine) {
         // move, then clamp
         engine.systems(Physics.class).tick(0.5f);

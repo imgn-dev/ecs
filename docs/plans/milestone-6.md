@@ -22,6 +22,22 @@ off `ecs-design`, each a worktree under `.claude/worktrees/`, squashed and merge
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-6-plan-check.md) found no blocker; these points override the steps below:
+
+- `HostStep` checks that a value annotation read from a class file has its `$V$$Value` beside it, as Milestone 4
+  does for phases, reported on the parameter or method, with a compile-error test on a separately compiled annotation.
+- Two providers of one value in the same host are a compile error whatever the host's conditions.
+- `ValueStep` rejects any `T` whose erasure differs from the type itself, enclosing types included
+  (`Outer<T>.Inner`).
+- A processor test asserts `values()` of a host with several providers and consumers, one method both providing and
+  consuming.
+- The end-to-end test of an engine with no value annotation builds it and ticks it.
+- `OrderBenchmark`'s `providerEdges` variant times `Values`' edge derivation (uses mapped to systems) with the order.
+- `Values` sorts uses by (host, method) before checking, so every message names its systems in a stable order.
+- Array type names use the plan's form (binary component name plus `[]`); step 5 amends the milestone sketch.
+
 ## Contract between generated code and the runtime
 
 Steps 1 and 2 run in parallel, so they share these signatures exactly. Everything else is the owning step's choice.

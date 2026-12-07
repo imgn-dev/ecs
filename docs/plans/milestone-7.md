@@ -25,6 +25,33 @@ off `ecs-design`, each a worktree under `.claude/worktrees/`, squashed and merge
 
 `./mvnw clean verify` passes on each branch before it merges, and on `ecs-design` after each merge.
 
+### Plan check amendments
+
+The [plan check](../reviews/milestone-7-plan-check.md) found no blocker; these points override the steps below:
+
+- Every add stamps where it is applied, from whether the entity held the component just before that add: the
+  `CommandBuffer.apply` runs, `createInto`, the one-at-a-time `addFrom` path, `moveEntity` with `copyAdded`, and
+  `addValue`/`addDefault`. `Table.append` initialises the stamp cells of the new row, so a reused row never reads
+  stale stamps. A run that removes and re-adds a component stamps it as a fresh add (`added` and `changed`); step 5
+  records this in change-detection.md.
+- A pass is tied to a per-query open count covering pooled and dedicated cursors; a unit test runs a pass through a
+  dedicated `newCursor()`.
+- Non-regression at after/before ≥ 0.95 is gated only on Milestone 1's `IterationBenchmark`, as the milestone says;
+  `GroupOverhead`, `Commands` and `CursorScan` ratios are reported, and their existing gates against hand-written
+  baselines still hold (the baselines stay as they are; the owner's threshold rule applies to a miss). Only the loop
+  thread advances the counter, so it uses the weakest ordering that is correct (a plain or release-ordered store),
+  not a fully fenced `getAndAdd`.
+- A filter component that is not a parameter (`@Changed(Health.class) void refresh(HealthBar bar)`) gets a
+  constructor id in the generated system, resolved in the contribution's `create` like the parameter ids.
+- `runStamping` keeps one touched flag per tracked written component, so an unchanged component's latest stamp does
+  not move.
+- The generated catch stamps only components that are tracked, have accessor members, and are present (the
+  `@Nullable` presence local).
+- An engine-internal seam (package-private) seeds the counter and the last clamp for the clamp and int-wrap unit
+  tests.
+- An `ecs-tests` case runs the comparing `Store.write` cases (`-0.0f`, another NaN payload, a `double`, an equal but
+  distinct reference) through a generated `$C$$Store`.
+
 ## Contract between generated code and the runtime
 
 Steps 1 and 2 run in parallel, so they share these signatures exactly. Everything else is the owning step's choice.

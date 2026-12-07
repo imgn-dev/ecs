@@ -51,6 +51,29 @@ public final class Commands {
         return buffer.create();
     }
 
+    /// Records the spawn of an entity of a template, and returns its provisional handle, resolved at the flush in
+    /// buffer order as [#create()]'s is.
+    ///
+    /// At the flush the entity is created straight in the template's table. The spawn and the adds and removes
+    /// recorded after it on its provisional handle are applied together, as a creation and its run are: the entity
+    /// is inserted into the table the run ends in, with the template's values, then the run's added values in
+    /// record order, so a per-spawn overwrite costs no row move. The result is that of applying them one by one:
+    /// in the round, `@OnCreate`, then the `@OnAdd` observers of each component, which see the overwritten values.
+    /// If a relationship target of the template died since it was built, the relationship's [OnTargetDestroyed]
+    /// policy applies to the spawned entity: `REMOVE` leaves the relationship out, `DESTROY_SOURCE` destroys
+    /// the entity (and the later operations on it are skipped), `NONE` stores the relationship unlinked.
+    ///
+    /// @param template a template of this world
+    /// @return the provisional handle of the entity
+    /// @throws IllegalStateException if the buffer's system is not running, checked first, or if the buffer already
+    /// holds 2^31 − 1 creations since its last flush
+    /// @throws NullPointerException if `template` is `null`
+    /// @throws IllegalArgumentException if another world built the template
+    /// @since 0.1.0
+    public long spawn(Template template) {
+        return buffer.spawn(template);
+    }
+
     /// Records the destruction of an entity, skipped at the flush if the entity is no longer alive by then.
     ///
     /// @param entity the entity's real handle, or a provisional handle of the current flush

@@ -68,6 +68,12 @@ final class Tables {
         return target;
     }
 
+    /// Returns the table of a component set, created, registered and matched if missing; reads and fills no
+    /// transition cache.
+    Table forComponents(BitSet components) {
+        return find((BitSet) components.clone());
+    }
+
     /// Registers a listener and tells it about every existing table; it is told about every later one on creation.
     void listen(TableListener listener) {
         listeners.add(listener);

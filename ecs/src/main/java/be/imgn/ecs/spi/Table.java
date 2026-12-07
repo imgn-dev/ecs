@@ -572,6 +572,26 @@ public final class Table {
         }
     }
 
+    /// Copies every column's cell from a row of a table of the same components into a row of this one; engine-only.
+    /// A spawn copies its template's row this way. The layouts are not compared: the caller guarantees both tables
+    /// hold the same components. The entity cell and the stamp cells are the caller's.
+    ///
+    /// @param row the row in this table
+    /// @param from the other table, of the same world and the same components
+    /// @param fromRow the row in the other table
+    /// @throws NullPointerException if `from` is `null`
+    /// @throws IndexOutOfBoundsException if a row is not a row of its table
+    /// @since 0.1.0
+    public void copyRow(int row, Table from, int fromRow) {
+        checkIndex(row, size);
+        checkIndex(fromRow, from.size);
+        var arrays = columns.arrays();
+        var fromArrays = from.columns.arrays();
+        for (var column = 0; column < arrays.length; column++) {
+            copyValue(columnKinds[column], fromArrays[column], fromRow, arrays[column], row);
+        }
+    }
+
     /// Copies a cell of another table into a cell of this one; engine-only. The flush copies a buffered value this
     /// way, cell by cell, through the columns it looked up once for a run of operations.
     ///

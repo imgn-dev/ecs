@@ -111,6 +111,22 @@
 /// for (long c = children.firstSource(parent); c != 0L; c = children.nextSource(c)) { ... }
 /// world.destroy(parent);                         // destroys the child too
 /// ```
+///
+/// ## Templates
+///
+/// A [Template] is an immutable set of component values, built once at setup and spawned many times: each spawn
+/// creates the entity straight in its table, with one cell copy per column from the template's row. Per-spawn values
+/// are added after the spawn, which overwrites them in place, without a row move when recorded in the same buffer:
+///
+/// ```java
+/// var goblin = world.template()
+///         .with(world.newValue(Position.class))
+///         .with(health)
+///         .tag(Enemy.class)
+///         .build();
+/// long entity = commands.spawn(goblin);          // during a tick; world.spawn(goblin) between ticks
+/// positions.add(commands, entity, position);     // the per-spawn value, overwritten in place
+/// ```
 @NullMarked
 package be.imgn.ecs;
 

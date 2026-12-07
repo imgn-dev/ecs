@@ -10,6 +10,7 @@ import be.imgn.ecs.OnTargetDestroyed;
 import be.imgn.ecs.Query;
 import be.imgn.ecs.RelationStore;
 import be.imgn.ecs.Store;
+import be.imgn.ecs.Template;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.ComponentDescriptor;
 import be.imgn.ecs.spi.GeneratedSystem;
@@ -138,13 +139,7 @@ public final class WorldImpl implements World {
     public void add(long entity, Object component) {
         checkNotFrozen();
         requireNonNull(component, "component");
-        var type = switch (registry.resolve(component.getClass())) {
-            case ComponentType resolved -> resolved;
-            case NotAComponent _ -> throw notAComponent(component.getClass());
-            case AmbiguousComponent ambiguous ->
-                throw new IllegalArgumentException(component.getClass().getName() + " is several components at once: "
-                        + String.join(", ", ambiguous.components()));
-        };
+        var type = valueType(component);
         checkAlive(entity);
         startCall();
         addValue(entity, type.id(), component);
@@ -299,6 +294,123 @@ public final class WorldImpl implements World {
             commands[0] = buffer;
         }
         return buffer.commands();
+    }
+
+    @Override
+    public Template.Builder template() {
+        checkTemplateCall("World.template()");
+        return new TemplateBuilder(this);
+    }
+
+    @Override
+    public long spawn(Template template) {
+        checkNotFrozen();
+        requireNonNull(template, "template");
+        var state = templateState(template);
+        var relations = state.relations();
+        for (var k = 0; k < relations.length; k++) {
+            if (!records.isAlive(state.relationTarget(k))) {
+                throw new IllegalArgumentException("The target " + state.relationTarget(k) + " of the template's "
+                        + componentName(relations[k]) + " is not alive");
+            }
+        }
+        startCall();
+        var entity = spawnEntity(state);
+        endCall();
+        return entity;
+    }
+
+    /// Returns the state of a template of this world.
+    ///
+    /// @throws IllegalArgumentException if another world built it
+    TemplateState templateState(Template template) {
+        var state = ApiAccess.templates().state(template);
+        if (state.world() != this) {
+            throw new IllegalArgumentException("The template was built by another world");
+        }
+        return state;
+    }
+
+    /// Checks that a template can be built or derived now: not from an observer, not during a tick.
+    void checkTemplateCall(String call) {
+        checkNotObserving(call, "build templates between ticks");
+        checkState(!ticking, call + " cannot be called during a tick; build templates between ticks");
+    }
+
+    /// Checks that a template can be built now, which may create and match a table: not from an observer, not
+    /// during a tick, not while a cursor is open.
+    void checkTemplateBuild() {
+        checkTemplateCall("Template.Builder.build()");
+        checkState(
+                openCursors == 0,
+                "Template.Builder.build() cannot be called while a cursor is open: it may create a table");
+    }
+
+    /// Spawns an entity of a template whose relationship targets are alive: one row inserted into the template's
+    /// table, a copy of its row, then the stamps, links and events of a creation followed by one add per component.
+    long spawnEntity(TemplateState state) {
+        var table = state.target();
+        var entity = createEntity(table);
+        var row = rowOf(entity);
+        table.copyRow(row, state.row(), 0);
+        spawned(entity, table, row, state);
+        return entity;
+    }
+
+    /// Spawns an entity of a template at a flush, applying the policy of each relationship whose target is dead: a
+    /// `REMOVE` relationship is left out, the row inserted straight into the table without it; a `NONE` one is
+    /// stored unlinked; a `DESTROY_SOURCE` one destroys the spawned entity once its events are recorded, through
+    /// the hooked destroy path. Returns the entity's handle, dead in that last case.
+    long spawnAt(TemplateState state) {
+        if (state.targetsAlive()) {
+            return spawnEntity(state);
+        }
+        var relations = state.relations();
+        var table = state.target();
+        var destroy = false;
+        for (var k = 0; k < relations.length; k++) {
+            if (!records.isAlive(state.relationTarget(k))) {
+                var policy = policy(relations[k]);
+                if (policy == OnTargetDestroyed.REMOVE) {
+                    table = tables.withoutComponent(table, relations[k]);
+                } else if (policy == OnTargetDestroyed.DESTROY_SOURCE) {
+                    destroy = true;
+                }
+            }
+        }
+        var entity = createEntity(table);
+        var row = rowOf(entity);
+        if (table == state.target()) {
+            table.copyRow(row, state.row(), 0);
+        } else {
+            state.row().moveRow(0, table, row);
+        }
+        spawned(entity, table, row, state);
+        if (destroy) {
+            destroyEntity(entity);
+        }
+        return entity;
+    }
+
+    /// Stamps, links and records the add events of a spawned row, for each template component its table holds: a
+    /// fresh add each, stamped with the current counter. A dead target is never linked.
+    void spawned(long entity, Table table, int row, TemplateState state) {
+        var tracks = table.tracksAny();
+        var observers = this.observers;
+        for (var component : state.components()) {
+            if (!table.contains(component)) {
+                continue;
+            }
+            if (tracks) {
+                stampAdd(table, row, component, true);
+            }
+            if (relationTargets[component] >= 0) {
+                link(component, entity, target(table, row, component));
+            }
+            if (observers != null && observers.addObserved(component)) {
+                observers.added(component, entity);
+            }
+        }
     }
 
     @Override
@@ -891,9 +1003,9 @@ public final class WorldImpl implements World {
         return relations;
     }
 
-    // The checks of an immediate add, on the row the value was copied into: no provisional reference, and a
-    // relationship's target alive.
-    private void checkReferences(Table table, int row, int componentId) {
+    /// The checks of an immediate add or of a template value, on the row the value was copied into: no provisional
+    /// reference, and a relationship's target alive.
+    void checkReferences(Table table, int row, int componentId) {
         var columns = referenceColumns[componentId];
         if (columns == null) {
             return;
@@ -914,6 +1026,19 @@ public final class WorldImpl implements World {
                         "The target " + target + " of a " + componentName(componentId) + " value is not alive");
             }
         }
+    }
+
+    /// Resolves the component of a value from its class.
+    ///
+    /// @throws IllegalArgumentException if the class is not a component, or is several components at once
+    ComponentType valueType(Object value) {
+        return switch (registry.resolve(value.getClass())) {
+            case ComponentType resolved -> resolved;
+            case NotAComponent _ -> throw notAComponent(value.getClass());
+            case AmbiguousComponent ambiguous ->
+                throw new IllegalArgumentException(value.getClass().getName() + " is several components at once: "
+                        + String.join(", ", ambiguous.components()));
+        };
     }
 
     /// Throws if a component is a relationship, which is added with a value only.
@@ -968,6 +1093,13 @@ public final class WorldImpl implements World {
             records.moveTo(EntityRecords.index(moved), row);
         }
         records.place(index, target.id(), targetRow);
+    }
+
+    /// Resolves a component type given as its own class.
+    ///
+    /// @throws IllegalArgumentException if the class is not a component type itself
+    ComponentType exactType(Class<?> component) {
+        return componentType(component);
     }
 
     private ComponentType componentType(Class<?> component) {

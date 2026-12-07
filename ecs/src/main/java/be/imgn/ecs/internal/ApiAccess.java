@@ -6,6 +6,7 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.ecs.Commands;
 import be.imgn.ecs.Cursor;
 import be.imgn.ecs.Query;
+import be.imgn.ecs.Template;
 import be.imgn.ecs.spi.Columns;
 import be.imgn.ecs.spi.Table;
 import java.lang.invoke.MethodHandles;
@@ -13,14 +14,15 @@ import org.jspecify.annotations.Nullable;
 
 /// The engine's access to members of API types that are not part of the API.
 ///
-/// [Commands], [Query] and [Cursor] are final and have no public constructor, since a public one would expose this
-/// package's types; each one's static initializer installs its bridge here instead. Reading a bridge initializes its
-/// class first, so the bridge is always installed.
+/// [Commands], [Query], [Cursor] and [Template] are final and have no public constructor, since a public one would
+/// expose this package's types; each one's static initializer installs its bridge here instead. Reading a bridge
+/// initializes its class first, so the bridge is always installed.
 public final class ApiAccess {
 
     private static @Nullable CommandsAccess commands;
     private static @Nullable QueryAccess queries;
     private static @Nullable CursorAccess cursors;
+    private static @Nullable TemplateAccess templates;
 
     private ApiAccess() {}
 
@@ -76,6 +78,22 @@ public final class ApiAccess {
         return requireNonNull(cursors, "Cursor did not install its bridge");
     }
 
+    /// Installs the bridge to [Template]; called once, by its static initializer.
+    ///
+    /// @param access the bridge
+    public static void templates(TemplateAccess access) {
+        checkState(templates == null, "The Template bridge is already installed");
+        templates = requireNonNull(access, "access");
+    }
+
+    /// Returns the bridge to [Template], initializing that class first if needed.
+    static TemplateAccess templates() {
+        if (templates == null) {
+            initialize(Template.class);
+        }
+        return requireNonNull(templates, "Template did not install its bridge");
+    }
+
     private static void initialize(Class<?> type) {
         try {
             MethodHandles.lookup().ensureInitialized(type);
@@ -98,6 +116,22 @@ public final class ApiAccess {
         /// @param commands the view
         /// @return its buffer
         CommandBuffer buffer(Commands commands);
+    }
+
+    /// The members of [Template] the engine uses.
+    public interface TemplateAccess {
+
+        /// Creates the API view of a template.
+        ///
+        /// @param state the template's state
+        /// @return its view
+        Template newTemplate(TemplateState state);
+
+        /// Returns the state behind an API view.
+        ///
+        /// @param template the view
+        /// @return its state
+        TemplateState state(Template template);
     }
 
     /// The members of [Query] the engine uses.

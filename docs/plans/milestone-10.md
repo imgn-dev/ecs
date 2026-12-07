@@ -248,3 +248,25 @@ components. `ZeroAllocationTest` extended with the milestone's workload, exactly
 - Every allocation test reads exactly 0 bytes.
 - Every benchmark meets its threshold, and the non-regression ratios hold.
 - An implementation review by a separate agent, its blockers and majors fixed.
+
+## Runtime notes
+
+Decisions taken while implementing step 1, beyond the plan:
+
+- **State checks:** `world.template()`, `derive()` and `build()` check the observer guard first, then the tick, as
+  `world.store` does; `build()` then checks the open cursors. `world.spawn` uses `world.create()`'s checks in their
+  order (observer, tick, cursor), then `null`, another world's template, and each relationship target. `with` and
+  `tag` check no state: they touch only the builder's private tables.
+- **`Commands.spawn`:** the recording check, then `null`, then another world's template, then `create()`'s range and
+  id limits, so a refused spawn records nothing.
+- **Stamps of a spawn run:** every component the entity ends with is stamped as a fresh add (`added` and `changed` at
+  the counter). Applied one by one, an overwrite of a template component would stamp `changed` again with the same
+  counter, since a flush advances it once, so the result is the same.
+- **One by one:** a spawn whose template has a dead relationship target, or whose run holds an observed removal or a
+  relationship add with a dead target, is spawned alone by the policies (`WorldImpl.spawnAt`), then its run applies
+  one operation at a time, skipped once the entity is dead.
+- **`build()`** checks once that the row table and the target hold the same components, so `Table.copyRow` compares
+  no layouts. There is no `Table.transitionCount()`; tests count the cached transitions through `addTarget` and
+  `removeTarget`.
+- **Test hooks:** `CommandBuffer.spawnState(int)` reads the side array; `WorldImpl.valueType`, `exactType` and
+  `checkReferences` are package-private for the builder.

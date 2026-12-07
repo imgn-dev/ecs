@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.ecs.Activatable;
 import be.imgn.ecs.Commands;
 import be.imgn.ecs.OnTargetDestroyed;
+import be.imgn.ecs.Template;
 import be.imgn.ecs.spi.Table;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
@@ -19,14 +20,15 @@ import org.jspecify.annotations.Nullable;
 public final class CommandBuffer {
 
     // An operation's code: the operation in the low OP_BITS bits, the component of an add or a remove above them,
-    // so component ids stay below 2^28. Only a creation, an add or a remove opens a run, and only adds and removes,
-    // from ADD up, join one; an activation operation is a run of its own.
+    // so component ids stay below 2^28. Only a creation, a spawn, an add or a remove opens a run, and only adds and
+    // removes, from ADD up, join one; an activation operation is a run of its own.
     private static final int CREATE = 0;
-    private static final int DESTROY = 1;
-    private static final int ACTIVATE = 2;
-    private static final int DEACTIVATE = 3;
-    private static final int ADD = 4;
-    private static final int REMOVE = 5;
+    private static final int SPAWN = 1;
+    private static final int DESTROY = 2;
+    private static final int ACTIVATE = 3;
+    private static final int DEACTIVATE = 4;
+    private static final int ADD = 5;
+    private static final int REMOVE = 6;
     private static final int OP_BITS = 3;
     private static final int OP_MASK = (1 << OP_BITS) - 1;
     private static final int INITIAL_CAPACITY = 16;
@@ -46,13 +48,16 @@ public final class CommandBuffer {
 
     private int[] codes = new int[INITIAL_CAPACITY];
     private long[] operands = new long[INITIAL_CAPACITY];
-    // The row of an add's value in the buffer's table of its component, or the index of an activation operation's
-    // target in switches.
+    // The row of an add's value in the buffer's table of its component, the index of an activation operation's
+    // target in switches, or of a spawn's template in spawns.
     private int[] slots = new int[INITIAL_CAPACITY];
     private int count;
     // The targets of the activation operations, cleared with the buffer so it keeps no system past its flush.
     private @Nullable Switch[] switches = new Switch[INITIAL_CAPACITY];
     private int switchCount;
+    // The templates of the spawns, cleared with the buffer.
+    private @Nullable TemplateState[] spawns = new TemplateState[INITIAL_CAPACITY];
+    private int spawnCount;
     // Indexed by component id, created on the first add of the component.
     private final @Nullable Table[] tables;
 
@@ -123,6 +128,33 @@ public final class CommandBuffer {
     /// sequence left because a discard found no fresh id
     public long create() {
         checkRecording();
+        var handle = nextHandle();
+        append(CREATE, handle, -1);
+        return handle;
+    }
+
+    /// Records the spawn of an entity of a template.
+    ///
+    /// @param template the template
+    /// @return its provisional handle
+    /// @throws IllegalStateException if the buffer does not record, checked first, or as [#create()] does
+    /// @throws NullPointerException if `template` is `null`
+    /// @throws IllegalArgumentException if another world built the template
+    public long spawn(Template template) {
+        checkRecording();
+        requireNonNull(template, "template");
+        var state = world.templateState(template);
+        var handle = nextHandle();
+        if (spawnCount == spawns.length) {
+            spawns = Arrays.copyOf(spawns, spawnCount * 2);
+        }
+        spawns[spawnCount] = state;
+        append(SPAWN, handle, spawnCount++);
+        return handle;
+    }
+
+    // Issues the provisional handle of a creation or a spawn.
+    private long nextHandle() {
         var offset = nextSequence - rangeStart;
         if (nextSequence == SEQUENCES) {
             throw new IllegalStateException(
@@ -134,9 +166,7 @@ public final class CommandBuffer {
         if (offset == resolved.length) {
             resolved = Arrays.copyOf(resolved, (int) Math.min(2L * resolved.length, MAX_CREATES));
         }
-        var handle = Long.MIN_VALUE | (long) id << Integer.SIZE | nextSequence++;
-        append(CREATE, handle, -1);
-        return handle;
+        return Long.MIN_VALUE | (long) id << Integer.SIZE | nextSequence++;
     }
 
     /// Records the destruction of an entity.
@@ -233,6 +263,8 @@ public final class CommandBuffer {
             }
             if (op == CREATE) {
                 createInto(i + 1, end);
+            } else if (op == SPAWN) {
+                spawnInto(i, i + 1, end);
             } else {
                 // Nothing in a run changes how its one operand resolves, so a run throws before it changes anything
                 // or not at all.
@@ -280,6 +312,77 @@ public final class CommandBuffer {
         }
         stampAdded(null, table, row, from, to);
         recordAdded(null, table, entity, from, to);
+    }
+
+    // Spawns the entity of the spawn at `at` in the table the adds and removes of [from, to) take the template's table
+    // to, copies the template's row there, then the run's values; or, when the template has a dead relationship
+    // target, or the run holds an observed removal or a relationship add whose target is dead, spawns it by the
+    // template's policies and applies the run one by one. A spawn with no run is a plain spawn. Every component the
+    // entity ends with is a fresh add: whether the template or the run gave it, its stamps are the counter's.
+    private void spawnInto(int at, int from, int to) {
+        var state = requireNonNull(spawns[slots[at]]);
+        if (from == to) {
+            resolved[applied++] = world.spawnAt(state);
+            return;
+        }
+        var own = operands[at];
+        var references = remap(from, to, own);
+        if ((references & DEAD) != 0 || !state.targetsAlive() || observedRemoval(from, to)) {
+            var entity = world.spawnAt(state);
+            resolved[applied++] = entity;
+            if ((references & OWN) != 0) {
+                remapOwn(from, to, own, entity);
+            }
+            if (world.isAliveEntity(entity)) {
+                oneByOne(entity, from, to);
+            }
+            return;
+        }
+        var template = state.target();
+        var table = target(template, from, to);
+        var entity = world.createEntity(table);
+        resolved[applied++] = entity;
+        if ((references & OWN) != 0) {
+            remapOwn(from, to, own, entity);
+        }
+        var row = world.rowOf(entity);
+        if (table == template) {
+            table.copyRow(row, state.row(), 0);
+        } else {
+            state.row().moveRow(0, table, row);
+        }
+        copyAdded(table, row, from);
+        world.spawned(entity, table, row, state);
+        addedBeyond(state.row(), entity, table, row, from, to);
+    }
+
+    // The run's adds of components the template lacks, each once: stamped, linked and recorded as fresh adds.
+    // spawned() handled the template's, a relationship the run overwrote included, linked under the target the row
+    // now holds.
+    private void addedBeyond(Table templateRow, long entity, Table table, int row, int from, int to) {
+        for (var i = from; i < to; i++) {
+            var component = codes[i] >>> OP_BITS;
+            if ((codes[i] & OP_MASK) == ADD
+                    && table.contains(component)
+                    && !templateRow.contains(component)
+                    && firstAdd(component, from, i)) {
+                world.stampAdd(table, row, component, true);
+                if (world.relationTarget(component) >= 0) {
+                    world.relink(component, entity, false, 0L, world.target(table, row, component));
+                }
+                world.added(component, entity);
+            }
+        }
+    }
+
+    // Whether the add at `at` is the run's first add of its component.
+    private boolean firstAdd(int component, int from, int at) {
+        for (var k = from; k < at; k++) {
+            if (codes[k] >>> OP_BITS == component && (codes[k] & OP_MASK) == ADD) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // Applies the adds and removes of [from, to) to a live entity, its entity references resolved first.
@@ -635,6 +738,8 @@ public final class CommandBuffer {
     private void clearRecords() {
         Arrays.fill(switches, 0, switchCount, null);
         switchCount = 0;
+        Arrays.fill(spawns, 0, spawnCount, null);
+        spawnCount = 0;
         for (var table : tables) {
             if (table != null && table.size() != 0) {
                 table.clear();
@@ -661,6 +766,13 @@ public final class CommandBuffer {
     /// for tests.
     long resolvedHandle(int offset) {
         return resolved[offset];
+    }
+
+    /// Returns the template of the spawn recorded at an index of the side array, or `null` once the buffer cleared
+    /// it; for tests.
+    @Nullable
+    TemplateState spawnState(int index) {
+        return spawns[index];
     }
 
     /// Opens the range at a sequence, on an empty buffer; for tests of id renewal, which would otherwise take 2^31

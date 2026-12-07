@@ -7,10 +7,10 @@ package be.imgn.ecs;
 /// [Commands#create()] (bit 63 set) is not an entity yet: every call taking a handle rejects it.
 ///
 /// Calls between ticks take effect immediately. During a tick the world's structure is frozen: the structural calls
-/// (`create`, `destroy`, both `add`s, `remove`, `store` and `trim`) throw [IllegalStateException], as do `query`
-/// and `commands`, and systems record their structural changes on [Commands] instead. Between ticks, an open
-/// [Cursor] freezes the structure too: `create`, `destroy`, both `add`s, `remove` and `trim` throw, and changes are
-/// recorded in [#commands()], applied when the last open cursor returns.
+/// (`create`, `spawn`, `destroy`, both `add`s, `remove`, `store` and `trim`) throw [IllegalStateException], as do
+/// `query`, `commands` and `template`, and systems record their structural changes on [Commands] instead. Between
+/// ticks, an open [Cursor] freezes the structure too: `create`, `spawn`, `destroy`, both `add`s, `remove` and `trim`
+/// throw, and changes are recorded in [#commands()], applied when the last open cursor returns.
 ///
 /// @since 0.1.0
 public interface World {
@@ -148,6 +148,32 @@ public interface World {
     /// @throws IllegalStateException if an observer is running, or if a tick is running
     /// @since 0.1.0
     <C> RelationStore<C> relationStore(Class<C> relationship);
+
+    /// Returns a new builder of a [Template], to build at setup: in a host's `@Inject` constructor before engine
+    /// build, or between ticks.
+    ///
+    /// @return a new builder
+    /// @throws IllegalStateException if an observer is running, or if a tick is running
+    /// @since 0.1.0
+    Template.Builder template();
+
+    /// Spawns an entity of a template: the entity is created straight in the template's table, its row a copy of
+    /// the template's values, with no transition lookup and no allocation.
+    ///
+    /// The spawn is a round of its own: `@OnCreate`, then the `@OnAdd` observers of each component, run with the
+    /// template's values before the call returns; every tracked component is stamped as added. A per-spawn value
+    /// added to the entity afterwards overwrites in place, stamps a change and fires no event. Each relationship of
+    /// the template links the entity under its target, which is checked first.
+    ///
+    /// @param template a template of this world
+    /// @return the new entity's handle
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened between
+    /// ticks is open
+    /// @throws NullPointerException if `template` is `null`
+    /// @throws IllegalArgumentException if another world built the template, or if the target of one of its
+    /// relationships is no longer alive; nothing changes then
+    /// @since 0.1.0
+    long spawn(Template template);
 
     /// Shrinks the capacity of every table to its number of entities, for instance after unloading a level.
     ///

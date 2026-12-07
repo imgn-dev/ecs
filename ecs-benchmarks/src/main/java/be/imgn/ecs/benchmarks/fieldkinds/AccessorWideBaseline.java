@@ -14,7 +14,7 @@ final class AccessorWideBaseline extends GeneratedSystem {
     private final WideBaseline c1 = new WideBaseline();
 
     AccessorWideBaseline(SystemInfo info, AccessorHost host, int one, int wide) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.one = one;
         this.wide = wide;

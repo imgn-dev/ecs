@@ -17,8 +17,9 @@ import javax.lang.model.util.ElementFilter;
 import org.jspecify.annotations.Nullable;
 
 /// Reads where systems run: a system method carries one group annotation (an annotation marked
-/// `@GroupingAnnotation`), for its group's main phase, or one phase annotation (an annotation marked
-/// `@PhaseAnnotation`), for that phase of the phase's group. Reads methods of source and of class files alike.
+/// `@GroupingAnnotation`), for its group's main phase, one phase annotation (an annotation marked `@PhaseAnnotation`),
+/// for that phase of the phase's group, or `@Standalone`, for no group: it runs only when ticked through its handle.
+/// Reads methods of source and of class files alike.
 final class Placements {
 
     private final ProcessingContext context;
@@ -49,9 +50,14 @@ final class Placements {
         return List.copyOf(annotations.values());
     }
 
-    /// Returns whether a method is a system: it carries a group or a phase annotation.
+    /// Returns whether a method is a system: it carries a group or a phase annotation, or `@Standalone`.
     boolean isSystem(Element method) {
-        return !annotations(method).isEmpty();
+        return isStandalone(method) || !annotations(method).isEmpty();
+    }
+
+    /// Returns whether a method is annotated `@Standalone`.
+    static boolean isStandalone(Element method) {
+        return MoreElements.isAnnotatedWith(method, Names.STANDALONE);
     }
 
     /// Returns where a group or phase annotation places a system, or `null` for a phase annotation whose group is
@@ -104,12 +110,18 @@ final class Placements {
     }
 
     /// Returns the systems a class declares, in declaration order: its methods with exactly one group or phase
-    /// annotation that places them.
+    /// annotation that places them, and its `@Standalone` methods with none, whose placement is `null`. A system's
+    /// position in the list is its declaration index.
     List<SystemRef> systemsOf(TypeElement type) {
         var systems = new ArrayList<SystemRef>();
         for (var method : ElementFilter.methodsIn(type.getEnclosedElements())) {
             var annotations = annotations(method);
-            if (annotations.size() != 1) {
+            boolean standalone = isStandalone(method);
+            if (annotations.isEmpty() && standalone) {
+                systems.add(new SystemRef(method, null));
+                continue;
+            }
+            if (annotations.size() != 1 || standalone) {
                 continue;
             }
             var placement = placement(annotations.getFirst());
@@ -135,8 +147,8 @@ final class Placements {
     /// A system of a class.
     ///
     /// @param method its method
-    /// @param placement where it runs
-    record SystemRef(ExecutableElement method, Placement placement) {
+    /// @param placement where it runs, or `null` for a standalone system
+    record SystemRef(ExecutableElement method, @Nullable Placement placement) {
 
         /// Returns the system's name, its method's.
         String name() {

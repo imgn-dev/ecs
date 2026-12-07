@@ -14,7 +14,7 @@ final class AccessorBaseline extends GeneratedSystem {
     private final TargetBaseline c0 = new TargetBaseline();
 
     AccessorBaseline(SystemInfo info, AccessorHost host, World world, int target) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.world = world;
         this.target = target;

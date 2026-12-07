@@ -15,7 +15,7 @@ final class AccessorBaseline extends GeneratedSystem {
     private final VelocityBaseline c1 = new VelocityBaseline();
 
     AccessorBaseline(SystemInfo info, AccessorHost host, int position, int velocity) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.position = position;
         this.velocity = velocity;

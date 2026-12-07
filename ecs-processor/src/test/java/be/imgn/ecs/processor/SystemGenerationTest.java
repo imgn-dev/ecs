@@ -64,7 +64,7 @@ class SystemGenerationTest {
                     private final $Velocity$$Impl c1 = new $Velocity$$Impl();
 
                     $Movement$$move$$System(SystemInfo info, Movement host, int id0, int id1) {
-                        super(info);
+                        super(info, host);
                         this.host = host;
                         this.id0 = id0;
                         this.id1 = id1;
@@ -276,7 +276,7 @@ class SystemGenerationTest {
 
                     $Movement$$respawn$$System(SystemInfo info, Movement host, int id0, Commands commands, \
                 $Position$$Store s0, $Health$$Store s1, $Enemy$$Store s2) {
-                        super(info);
+                        super(info, host);
                         this.host = host;
                         this.id0 = id0;
                         this.commands = commands;

@@ -11,7 +11,7 @@ final class AccessorMixedBaseline extends GeneratedSystem {
     private final MixedBaseline c0 = new MixedBaseline();
 
     AccessorMixedBaseline(SystemInfo info, AccessorHost host, int mixed) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.mixed = mixed;
     }

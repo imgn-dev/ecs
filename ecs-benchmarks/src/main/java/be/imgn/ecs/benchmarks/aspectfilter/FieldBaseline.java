@@ -12,7 +12,7 @@ final class FieldBaseline extends GeneratedSystem {
     private final HealthBaseline c0 = new HealthBaseline();
 
     FieldBaseline(SystemInfo info, FieldHost host, int health) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.health = health;
     }

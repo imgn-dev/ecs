@@ -14,7 +14,7 @@ final class CountBaseline extends GeneratedSystem {
     private @Nullable Lookup matching;
 
     CountBaseline(SystemInfo info, LookupHost host, int position) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.position = position;
     }

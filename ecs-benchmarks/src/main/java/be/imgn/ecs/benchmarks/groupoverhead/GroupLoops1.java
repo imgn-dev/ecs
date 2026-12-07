@@ -40,7 +40,7 @@ final class GroupLoops1 {
         private final VelocityBaseline c1 = new VelocityBaseline();
 
         Move0(SystemInfo info, GroupHost1 host, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -73,7 +73,7 @@ final class GroupLoops1 {
         private final VelocityBaseline c1 = new VelocityBaseline();
 
         Move1(SystemInfo info, GroupHost1 host, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -106,7 +106,7 @@ final class GroupLoops1 {
         private final VelocityBaseline c1 = new VelocityBaseline();
 
         Move2(SystemInfo info, GroupHost1 host, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -139,7 +139,7 @@ final class GroupLoops1 {
         private final VelocityBaseline c1 = new VelocityBaseline();
 
         Move3(SystemInfo info, GroupHost1 host, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -172,7 +172,7 @@ final class GroupLoops1 {
         private final VelocityBaseline c1 = new VelocityBaseline();
 
         Move4(SystemInfo info, GroupHost1 host, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -205,7 +205,7 @@ final class GroupLoops1 {
         private final VelocityBaseline c1 = new VelocityBaseline();
 
         Move5(SystemInfo info, GroupHost1 host, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -238,7 +238,7 @@ final class GroupLoops1 {
         private final VelocityBaseline c1 = new VelocityBaseline();
 
         Move6(SystemInfo info, GroupHost1 host, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -271,7 +271,7 @@ final class GroupLoops1 {
         private final VelocityBaseline c1 = new VelocityBaseline();
 
         Move7(SystemInfo info, GroupHost1 host, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;

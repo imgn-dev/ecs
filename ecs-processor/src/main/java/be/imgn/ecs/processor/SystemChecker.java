@@ -152,8 +152,14 @@ final class SystemChecker {
     /// Checks a system method, and returns its model, or empty after reporting its problems.
     Optional<SystemModel> check(ExecutableElement method) {
         boolean valid = checkMethod(method);
-        var placement = placement(method);
-        valid &= placement != null;
+        boolean standalone = Placements.isStandalone(method);
+        Placement placement = null;
+        if (standalone) {
+            valid &= checkStandalone(method);
+        } else {
+            placement = placement(method);
+            valid &= placement != null;
+        }
         var interval = interval(method);
         valid &= interval >= 0;
         var parameters = new Parameters();
@@ -170,8 +176,8 @@ final class SystemChecker {
         if (sources == null) {
             valid = false;
         }
-        var constraints = placement == null ? null : this.constraints.check(method, placement);
-        if (!valid || sources == null || placement == null || constraints == null) {
+        var constraints = constraints(method, standalone, placement);
+        if (!valid || sources == null || constraints == null) {
             return Optional.empty();
         }
         var aspect = systemAspect(method, models, sources);
@@ -180,13 +186,61 @@ final class SystemChecker {
         }
         return Optional.of(new SystemModel(
                 method,
-                placement.group(),
-                placement.phase(),
+                placement == null ? null : placement.group(),
+                placement == null ? null : placement.phase(),
                 models,
                 MoreElements.isAnnotatedWith(method, Names.FLUSH),
                 aspect,
                 interval,
                 constraints));
+    }
+
+    // The ordering constraints of a system: none for a standalone system, which has none to check; null after
+    // reporting a problem, or when the system has no placement to check them against.
+    private @Nullable List<ConstraintModel> constraints(
+            ExecutableElement method, boolean standalone, @Nullable Placement placement) {
+        if (standalone) {
+            return List.of();
+        }
+        return placement == null ? null : constraints.check(method, placement);
+    }
+
+    // A standalone system is in no group: a group or phase annotation, an ordering constraint or @Flush on it, each
+    // reported on that annotation. Returns whether there is none.
+    private boolean checkStandalone(ExecutableElement method) {
+        var name = method.getSimpleName();
+        var valid = true;
+        for (var annotation : placements.annotations(method)) {
+            var simpleName = annotation.getAnnotationType().asElement().getSimpleName();
+            diagnostics
+                    .on(method)
+                    .annotation(annotation)
+                    .error("@Standalone and @" + simpleName + " both annotate " + name + ", and a standalone system"
+                            + " is in no group: keep one of them");
+            valid = false;
+        }
+        for (var annotation : List.of(Names.BEFORE, Names.AFTER)) {
+            for (var reader : context.annotations(method, annotation)) {
+                var simpleName =
+                        "@" + reader.mirror().getAnnotationType().asElement().getSimpleName();
+                diagnostics
+                        .on(method)
+                        .annotation(reader.mirror())
+                        .error(simpleName + " orders systems of a group, and " + name + " is @Standalone, which runs"
+                                + " only when ticked through its handle: remove " + simpleName);
+                valid = false;
+            }
+        }
+        var flush = context.annotation(method, Names.FLUSH).orElse(null);
+        if (flush != null) {
+            diagnostics
+                    .on(method)
+                    .annotation(flush.mirror())
+                    .error("@Flush places a flush point in a group's tick, and " + name + " is @Standalone, whose"
+                            + " commands are applied at the end of its own tick: remove @Flush");
+            valid = false;
+        }
+        return valid;
     }
 
     // Where a system runs, or null after reporting a method with several group or phase annotations, or one whose

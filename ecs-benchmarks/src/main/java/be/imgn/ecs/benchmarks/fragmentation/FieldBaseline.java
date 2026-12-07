@@ -15,7 +15,7 @@ final class FieldBaseline extends GeneratedSystem {
     private final VelocityFieldsBaseline c1 = new VelocityFieldsBaseline();
 
     FieldBaseline(SystemInfo info, FieldHost host, int position, int velocity) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.position = position;
         this.velocity = velocity;

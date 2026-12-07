@@ -14,7 +14,7 @@ final class FieldBaseline extends GeneratedSystem {
     private final TargetFieldsBaseline c0 = new TargetFieldsBaseline();
 
     FieldBaseline(SystemInfo info, FieldHost host, World world, int target) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.world = world;
         this.target = target;

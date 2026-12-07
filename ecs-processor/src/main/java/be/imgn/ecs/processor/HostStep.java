@@ -25,8 +25,9 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
 import org.jspecify.annotations.Nullable;
 
-/// Checks the classes declaring methods annotated with a group or a phase annotation, the hosts, and generates a
-/// system class per system method and a contribution per host. Reports `@Flush`, `@Interval`, `@Before` and `@After`
+/// Checks the classes declaring methods annotated with a group or a phase annotation or `@Standalone`, the hosts, and
+/// generates a system class per system method and a contribution per host. Reports `@Flush`, `@Interval`, `@Before` and
+/// `@After`
 /// on a method that is not a system, and aspect annotations outside systems and their `Query` parameters. Once the
 /// rounds are over, reports the ordering cycles of the hosts it generated systems for.
 ///
@@ -53,7 +54,8 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
                 Names.BEFORE,
                 Names.AFTER,
                 Names.BEFORE_LIST,
-                Names.AFTER_LIST);
+                Names.AFTER_LIST,
+                Names.STANDALONE);
     }
 
     @Override
@@ -66,11 +68,14 @@ record HostStep(ProcessingContext context, Components components, Map<String, Se
         checkMisplaced(elements);
         checkAspectAnnotations(elements);
         var hosts = new LinkedHashSet<TypeElement>();
+        var annotated = new ArrayList<Element>();
         for (var meta : List.of(Names.GROUPING_ANNOTATION, Names.PHASE_ANNOTATION)) {
-            for (var element : elements.withAnnotationsAnnotatedWith(meta)) {
-                if (element.getKind() == ElementKind.METHOD) {
-                    hosts.add(MoreElements.enclosingType(element).orElseThrow());
-                }
+            annotated.addAll(elements.withAnnotationsAnnotatedWith(meta));
+        }
+        annotated.addAll(elements.annotatedWith(Names.STANDALONE));
+        for (var element : annotated) {
+            if (element.getKind() == ElementKind.METHOD) {
+                hosts.add(MoreElements.enclosingType(element).orElseThrow());
             }
         }
         var deferred = new LinkedHashSet<Element>();

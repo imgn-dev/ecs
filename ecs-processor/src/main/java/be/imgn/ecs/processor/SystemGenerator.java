@@ -52,7 +52,7 @@ final class SystemGenerator {
         var constructor = Method.newConstructorBuilder()
                 .addParameter(Names.SYSTEM_INFO, "info")
                 .addParameter(hostType, "host")
-                .addStatement("super(info)")
+                .addStatement("super(info, host)")
                 .addStatement("this.host = host");
         if (system.takesWorld()) {
             type.addField(Names.WORLD_TYPE, "world", Modifier.PRIVATE, Modifier.FINAL);

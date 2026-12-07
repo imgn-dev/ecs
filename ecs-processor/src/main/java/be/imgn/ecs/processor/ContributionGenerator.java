@@ -98,14 +98,21 @@ final class ContributionGenerator {
     }
 
     // The constructor, then a copy for each of the aspect, the phase, the interval and the constraints that differ
-    // from the defaults: the component parameters, the group's main phase, no interval and no constraint.
+    // from the defaults: the component parameters, the group's main phase, no interval and no constraint. A
+    // standalone system has a null group and no flush flag, phase or constraint.
     private static CodeBlock info(Elements elements, TypeElement host, SystemModel system, int index) {
         var info = new ArrayList<CodeBlock>();
         info.add(CodeBlock.of("$S", binaryName(elements, host)));
         info.add(CodeBlock.of("$S", system.method().getSimpleName().toString()));
         info.add(CodeBlock.of("$L", index));
-        info.add(CodeBlock.of("$S", binaryName(elements, system.group())));
-        info.add(CodeBlock.of("$L", system.flush()));
+        var group = system.group();
+        var phase = system.phase();
+        if (group == null) {
+            info.add(CodeBlock.of("null"));
+        } else {
+            info.add(CodeBlock.of("$S", binaryName(elements, group)));
+            info.add(CodeBlock.of("$L", system.flush()));
+        }
         for (var parameter : system.components()) {
             info.add(CodeBlock.of("$S", binaryName(elements, parameter.component())));
         }
@@ -119,8 +126,8 @@ final class ContributionGenerator {
                     names(elements, aspect.none()),
                     names(elements, aspect.any()));
         }
-        if (!system.phase().equals(system.group())) {
-            created = CodeBlock.of("$L.withPhase($S)", created, binaryName(elements, system.phase()));
+        if (phase != null && !phase.equals(group)) {
+            created = CodeBlock.of("$L.withPhase($S)", created, binaryName(elements, phase));
         }
         if (system.interval() > 0) {
             created = CodeBlock.of("$L.withInterval($L)", created, SystemGenerator.floatLiteral(system.interval()));

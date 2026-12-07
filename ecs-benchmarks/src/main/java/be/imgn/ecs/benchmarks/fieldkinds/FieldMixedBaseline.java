@@ -12,7 +12,7 @@ final class FieldMixedBaseline extends GeneratedSystem {
     private final MixedFieldsBaseline c0 = new MixedFieldsBaseline();
 
     FieldMixedBaseline(SystemInfo info, FieldHost host, int mixed) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.mixed = mixed;
     }

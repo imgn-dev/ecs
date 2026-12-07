@@ -26,6 +26,7 @@ final class Names {
     static final String AFTER = "be.imgn.ecs.After";
     static final String BEFORE_LIST = "be.imgn.ecs.Before.List";
     static final String AFTER_LIST = "be.imgn.ecs.After.List";
+    static final String STANDALONE = "be.imgn.ecs.Standalone";
     static final String INTERCEPTING_ANNOTATION = "be.imgn.inject.InterceptingAnnotation";
     static final String NULLABLE = "org.jspecify.annotations.Nullable";
 

@@ -12,7 +12,7 @@ final class AccessorBaseline extends GeneratedSystem {
     private final HealthPointsBaseline c0 = new HealthPointsBaseline();
 
     AccessorBaseline(SystemInfo info, AccessorHost host, int health) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.health = health;
     }

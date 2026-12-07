@@ -15,7 +15,7 @@ final class FieldWideBaseline extends GeneratedSystem {
     private final WideFieldsBaseline c1 = new WideFieldsBaseline();
 
     FieldWideBaseline(SystemInfo info, FieldHost host, int one, int wide) {
-        super(info);
+        super(info, host);
         this.host = host;
         this.one = one;
         this.wide = wide;

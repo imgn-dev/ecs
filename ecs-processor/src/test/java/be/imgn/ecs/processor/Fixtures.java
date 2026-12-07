@@ -39,6 +39,7 @@ final class Fixtures {
             "be.imgn.ecs.PhaseAnnotation",
             "be.imgn.ecs.Query",
             "be.imgn.ecs.Read",
+            "be.imgn.ecs.Standalone",
             "be.imgn.ecs.Store",
             "be.imgn.ecs.With",
             "be.imgn.ecs.WithAny",

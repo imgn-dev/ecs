@@ -100,6 +100,9 @@ final class ConstraintChecker {
         } else if (host.equals(MoreElements.enclosingType(method).orElseThrow())
                 && target.contentEquals(method.getSimpleName())) {
             problem = "The system " + target + " names itself in " + name + ": name another system";
+        } else if (system.placement() == null) {
+            problem = name + " names " + simpleName + "." + target + ", which is @Standalone: a standalone system runs"
+                    + " only when ticked through its handle and is never ordered, so remove " + name;
         } else if (!system.placement().group().equals(placement.group())) {
             problem = name + " names " + simpleName + "." + target + ", which runs in @"
                     + system.placement().group().getSimpleName() + ", and " + method.getSimpleName() + " runs in @"
@@ -130,8 +133,9 @@ final class ConstraintChecker {
         if (systems.stream().map(SystemRef::placement).anyMatch(placement::equals)) {
             return new ConstraintModel(before, host, "");
         }
-        boolean otherPhase =
-                systems.stream().anyMatch(system -> system.placement().group().equals(placement.group()));
+        boolean otherPhase = systems.stream()
+                .map(SystemRef::placement)
+                .anyMatch(other -> other != null && other.group().equals(placement.group()));
         return report(
                 method,
                 reader,

@@ -264,7 +264,7 @@ class AspectGenerationTest {
 
                             $Hazards$$collide$$System(SystemInfo info, Hazards host, int id0, $Position$$Store s0, \
                         $Health$$Store s1, Query q0, Query q1) {
-                                super(info);
+                                super(info, host);
                                 this.host = host;
                                 this.id0 = id0;
                                 this.s0 = s0;

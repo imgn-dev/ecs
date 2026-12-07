@@ -6,9 +6,11 @@ public abstract class GeneratedSystem {
     protected Table[] tables = new Table[8];
     protected int tableCount;
     final SystemInfo info;
+    final Object host;
 
-    protected GeneratedSystem(SystemInfo info) {
+    protected GeneratedSystem(SystemInfo info, Object host) {
         this.info = info;
+        this.host = host;
     }
 
     public final void addTable(Table table) {

@@ -72,15 +72,20 @@ final class Ordering {
             var refs = placements.systemsOf(type);
             for (int index = 0; index < refs.size(); index++) {
                 var system = refs.get(index);
+                var placement = system.placement();
+                // A standalone system has no group and no edges.
+                if (placement == null) {
+                    continue;
+                }
                 var constraints = constraints(context, type, system, pending);
-                addPhase(context, system.placement().phase());
+                addPhase(context, placement.phase());
                 systems.add(new SystemNode(
                         name,
                         type.getQualifiedName().toString(),
                         index,
                         system.name(),
-                        binaryName(context, system.placement().group()),
-                        binaryName(context, system.placement().phase()),
+                        binaryName(context, placement.group()),
+                        binaryName(context, placement.phase()),
                         context.isFromSource(type),
                         constraints));
             }

@@ -47,7 +47,7 @@ final class EmptyCommandsLoops3 {
         private final Store<Position> positions;
 
         Move0(SystemInfo info, EmptyCommandsHost3 host, EngineContext context, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -84,7 +84,7 @@ final class EmptyCommandsLoops3 {
         private final Store<Position> positions;
 
         Move1(SystemInfo info, EmptyCommandsHost3 host, EngineContext context, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -121,7 +121,7 @@ final class EmptyCommandsLoops3 {
         private final Store<Position> positions;
 
         Move2(SystemInfo info, EmptyCommandsHost3 host, EngineContext context, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -158,7 +158,7 @@ final class EmptyCommandsLoops3 {
         private final Store<Position> positions;
 
         Move3(SystemInfo info, EmptyCommandsHost3 host, EngineContext context, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -195,7 +195,7 @@ final class EmptyCommandsLoops3 {
         private final Store<Position> positions;
 
         Move4(SystemInfo info, EmptyCommandsHost3 host, EngineContext context, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -232,7 +232,7 @@ final class EmptyCommandsLoops3 {
         private final Store<Position> positions;
 
         Move5(SystemInfo info, EmptyCommandsHost3 host, EngineContext context, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -269,7 +269,7 @@ final class EmptyCommandsLoops3 {
         private final Store<Position> positions;
 
         Move6(SystemInfo info, EmptyCommandsHost3 host, EngineContext context, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;
@@ -306,7 +306,7 @@ final class EmptyCommandsLoops3 {
         private final Store<Position> positions;
 
         Move7(SystemInfo info, EmptyCommandsHost3 host, EngineContext context, int position, int velocity) {
-            super(info);
+            super(info, host);
             this.host = host;
             this.position = position;
             this.velocity = velocity;

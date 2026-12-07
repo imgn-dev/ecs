@@ -64,6 +64,8 @@ final class Names {
     static final ClassName GENERATED_OBSERVER = ClassName.of("be.imgn.ecs.spi", "GeneratedObserver");
     static final ClassName EVENT_BATCH = ClassName.of("be.imgn.ecs.spi", "EventBatch");
     static final ClassName SYSTEM_CONTRIBUTION = ClassName.of("be.imgn.ecs.spi", "SystemContribution");
+    static final ClassName MEMBER_INFO = ClassName.of("be.imgn.ecs.spi", "MemberInfo");
+    static final ClassName LAYOUT_USE = ClassName.of("be.imgn.ecs.spi", "LayoutUse");
     static final ClassName SYSTEM_INFO = ClassName.of("be.imgn.ecs.spi", "SystemInfo");
     static final ClassName SYSTEM_ACCESS = ClassName.of("be.imgn.ecs.spi", "SystemAccess");
     static final ClassName OBSERVER_INFO = ClassName.of("be.imgn.ecs.spi", "ObserverInfo");

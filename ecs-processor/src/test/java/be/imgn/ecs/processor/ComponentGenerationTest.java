@@ -244,6 +244,7 @@ class ComponentGenerationTest {
                     public static final String LAYOUT = "F armor INT int\\n"
                             + "F name REFERENCE java.lang.String\\n"
                             + "A x FLOAT float";
+                    public static final long LAYOUT_HASH = 0xaffa96dbee2be921L;
                     private static final List<SerializedField> SERIALIZED = List.of(
                             new SerializedField("armor", FieldKind.INT, 0, null),
                             new SerializedField("name", FieldKind.STRING, 1, null),
@@ -283,6 +284,11 @@ class ComponentGenerationTest {
                     }
 
                     @Override
+                    public long layoutHash() {
+                        return LAYOUT_HASH;
+                    }
+
+                    @Override
                     public boolean serialized() {
                         return true;
                     }
@@ -293,8 +299,8 @@ class ComponentGenerationTest {
                     }
 
                     @Override
-                    public void writeColumns(DataOutput out, Table table, int first, int from, int to) \
-                throws IOException {
+                    public void writeColumns(DataOutput out, Table table, int first, int from, int to) throws \
+                IOException {
                         int[] c0 = table.ints(first);
                         for (int row = from; row < to; row++) {
                             out.writeInt(c0[row]);
@@ -310,8 +316,8 @@ class ComponentGenerationTest {
                     }
 
                     @Override
-                    public void readColumns(SnapshotInput in, Table table, int first, int from, int to) \
-                throws IOException {
+                    public void readColumns(SnapshotInput in, Table table, int first, int from, int to) throws \
+                IOException {
                         DataInput data = in.data();
                         int[] c0 = table.ints(first);
                         for (int row = from; row < to; row++) {

@@ -205,8 +205,9 @@ class StandaloneTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Mistakes$$Systems")
-                .contains("new $Mistakes$$a$$System(new SystemInfo(\"example.Mistakes\", \"a\", 0, null)"
-                        + ".withAccess(new SystemAccess(List.of(), List.of(), false, true, false)), host, world),");
+                .contains("info0 = new SystemInfo(\"example.Mistakes\", \"a\", 0, null)"
+                        + ".withAccess(new SystemAccess(List.of(), List.of(), false, true, false));")
+                .contains("systems.add(new $Mistakes$$a$$System(info0, host(), world));");
     }
 
     @Test
@@ -229,7 +230,7 @@ class StandaloneTest {
                 .contains("new SystemInfo(\"example.Mistakes\", \"second\", 1, null, \"example.Position\","
                         + " \"example.Velocity\").withInterval(0.5f)")
                 .contains("new SystemInfo(\"example.Mistakes\", \"third\", 2, \"example.Update\", false,"
-                        + " \"example.Position\").withConstraints(");
+                        + " \"example.Position\").withGroupType(Update.class).withConstraints(");
     }
 
     @Test

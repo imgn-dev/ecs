@@ -17,7 +17,8 @@ final class Components {
     void generated(ComponentModel model) {
         outcomes.put(
                 model.element().getQualifiedName().toString(),
-                new Generated(model.impl(), model.hasFields(), model.hasAccessors(), model.isTag()));
+                new Generated(
+                        model.impl(), model.hasFields(), model.hasAccessors(), model.isTag(), model.layoutHash()));
     }
 
     /// Records a component that has errors.
@@ -40,7 +41,9 @@ final class Components {
     /// @param hasFields whether it has fields
     /// @param hasAccessors whether it has accessor pairs
     /// @param tag whether it is a tag, with no stored member
-    record Generated(ClassName impl, boolean hasFields, boolean hasAccessors, boolean tag) implements Outcome {}
+    /// @param layoutHash its layout hash, which its users record
+    record Generated(ClassName impl, boolean hasFields, boolean hasAccessors, boolean tag, long layoutHash)
+            implements Outcome {}
 
     /// A component that has errors, already reported.
     record Failed() implements Outcome {}

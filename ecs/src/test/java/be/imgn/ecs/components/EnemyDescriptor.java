@@ -12,6 +12,11 @@ public final class EnemyDescriptor extends ComponentDescriptor {
     }
 
     @Override
+    public long layoutHash() {
+        return 0x5eed000000000001L;
+    }
+
+    @Override
     public Object newValue() {
         return new EnemyImpl();
     }

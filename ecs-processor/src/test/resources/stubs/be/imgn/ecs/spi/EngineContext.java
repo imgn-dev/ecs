@@ -20,4 +20,6 @@ public interface EngineContext {
     Query query(MemberInfo member, String[] all, String[] none, String[] any, String[] changed, String[] added);
 
     ValueDescriptor value(String binaryName);
+
+    boolean builds(MemberInfo member);
 }

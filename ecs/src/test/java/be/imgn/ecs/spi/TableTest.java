@@ -383,6 +383,11 @@ class TableTest {
         }
 
         @Override
+        public long layoutHash() {
+            return 0x5eed000000000008L;
+        }
+
+        @Override
         public Object newValue() {
             throw new UnsupportedOperationException("No values");
         }

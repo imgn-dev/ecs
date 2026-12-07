@@ -64,6 +64,10 @@ public final class SystemInfo extends MemberInfo {
         this.added = added;
     }
 
+    public SystemInfo withGroupType(Class<? extends java.lang.annotation.Annotation> groupType) {
+        return this;
+    }
+
     public SystemInfo withAspect(String[] all, String[] none, String[] any) {
         return new SystemInfo(this, List.of(all), List.of(none), List.of(any));
     }

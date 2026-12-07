@@ -21,6 +21,11 @@ public final class LinkDescriptor<L extends Link> extends ComponentDescriptor {
         this.factory = factory;
     }
 
+    @Override
+    public long layoutHash() {
+        return 0x5eed000000000004L;
+    }
+
     public static LinkDescriptor<Leash> leash() {
         return new LinkDescriptor<>(Leash.class, OnTargetDestroyed.REMOVE, Leash::new);
     }

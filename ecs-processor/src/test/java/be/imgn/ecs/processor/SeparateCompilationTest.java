@@ -88,8 +88,10 @@ class SeparateCompilationTest {
         assertThat(compilation).succeeded().hadNoWarnings();
         assertThat(compilation)
                 .generatedSourceFile("app.$Host$$Systems")
-                .contains("\"example.Position\").withAspect(new String[] {\"example.Position\","
-                        + " \"example.Enemy\"}, new String[] {\"example.Frozen\", \"example.Dead\"}, new String[] {})")
+                .contains("\"example.Position\").withGroupType(Simulation.class)"
+                        + ".withAspect(new String[] {\"example.Position\","
+                        + " \"example.Enemy\"}, new String[] {\"example.Frozen\", \"example.Dead\"},"
+                        + " new String[] {})")
                 .contains("context.query(info0, new String[] {\"example.Position\", \"example.Enemy\"},"
                         + " new String[] {\"example.Frozen\", \"example.Dead\"}, new String[] {})");
     }
@@ -222,7 +224,7 @@ class SeparateCompilationTest {
                 .contains("import example.$Position$$Store;")
                 .contains(
                         "new $Position$$Store(context.stores(), context.storeComponentId(info0, \"example.Position\"),"
-                                + " true, commands0)");
+                                + " true, commands)");
         assertThat(compilation.generatedSourceFile("example.$Position$$Store")).isEmpty();
     }
 

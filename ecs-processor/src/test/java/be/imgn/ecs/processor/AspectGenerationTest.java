@@ -57,12 +57,15 @@ class AspectGenerationTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("new $Hazards$$hurt$$System(new SystemInfo(\"example.Hazards\", \"hurt\", 0,"
-                        + " \"example.Simulation\", false, \"example.Health\").withAspect(new String[]"
+                .contains("info0 = new SystemInfo(\"example.Hazards\", \"hurt\", 0,"
+                        + " \"example.Simulation\", false, \"example.Health\")"
+                        + ".withGroupType(Simulation.class)"
+                        + ".withAspect(new String[]"
                         + " {\"example.Health\", \"example.Enemy\"}, new String[] {\"example.Frozen\"}, new String[]"
                         + " {\"example.Burning\", \"example.Poisoned\"})"
                         + ".withAccess(new SystemAccess(List.of(\"example.Enemy\", \"example.Burning\","
-                        + " \"example.Poisoned\"), List.of(\"example.Health\"), false, true, false)), host, id0),");
+                        + " \"example.Poisoned\"), List.of(\"example.Health\"), false, true, false));")
+                .contains("systems.add(new $Hazards$$hurt$$System(info0, host(), id0));");
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$hurt$$System")
                 .contains("""
@@ -87,7 +90,8 @@ class AspectGenerationTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("\"example.Health\", \"example.Position\").withAspect(new String[]"
+                .contains("\"example.Health\", \"example.Position\").withGroupType(Simulation.class)"
+                        + ".withAspect(new String[]"
                         + " {\"example.Health\", \"example.Position\", \"example.Enemy\"}, new String[]"
                         + " {\"example.Frozen\", \"example.Dead\"}, new String[] {})");
     }
@@ -150,7 +154,8 @@ class AspectGenerationTest {
                         """);
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("var info0 = new SystemInfo(\"example.Hazards\", \"bury\", 0, \"example.Simulation\", false)"
+                .contains("info0 = new SystemInfo(\"example.Hazards\", \"bury\", 0, \"example.Simulation\", false)"
+                        + ".withGroupType(Simulation.class)"
                         + ".withAspect(new String[] {\"example.Dead\"}, new String[] {}, new String[] {})"
                         + ".withAccess(new SystemAccess(List.of(\"example.Dead\"), List.of(), false, true, false));");
     }
@@ -220,7 +225,9 @@ class AspectGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
                 .contains("new SystemInfo(\"example.Hazards\", \"drift\", 0, \"example.Simulation\", false,"
-                        + " \"example.Position\", \"example.Velocity\", \"example.Health\").withAspect(new String[]"
+                        + " \"example.Position\", \"example.Velocity\", \"example.Health\")"
+                        + ".withGroupType(Simulation.class)"
+                        + ".withAspect(new String[]"
                         + " {\"example.Position\"}, new String[] {}, new String[] {})");
     }
 
@@ -234,7 +241,8 @@ class AspectGenerationTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("\"example.Velocity\").withAspect(new String[] {}, new String[] {},"
+                .contains("\"example.Velocity\").withGroupType(Simulation.class)"
+                        + ".withAspect(new String[] {}, new String[] {},"
                         + " new String[] {\"example.Velocity\", \"example.Burning\"})");
     }
 
@@ -310,16 +318,16 @@ class AspectGenerationTest {
                         """);
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("var info0 = new SystemInfo(\"example.Hazards\", \"collide\", 0, \"example.Simulation\","
-                        + " false, \"example.Position\")"
+                .contains("info0 = new SystemInfo(\"example.Hazards\", \"collide\", 0, \"example.Simulation\","
+                        + " false, \"example.Position\").withGroupType(Simulation.class)"
                         + ".withAccess(new SystemAccess(List.of(\"example.Position\", \"example.Enemy\","
                         + " \"example.Burning\","
                         + " \"example.Poisoned\"), List.of(\"example.Health\"), false, true, false));")
-                .contains("var commands0 = context.commands(info0);")
+                .contains("var commands = context.commands(info0);")
                 .contains("context.query(info0, new String[] {\"example.Position\", \"example.Health\","
                         + " \"example.Enemy\"}, new String[] {\"example.Frozen\", \"example.Dead\"}, new String[] {}),"
                         + " context.query(info0, new String[] {}, new String[] {}, new String[] {\"example.Burning\","
-                        + " \"example.Poisoned\"})),");
+                        + " \"example.Poisoned\"})));");
     }
 
     @Test
@@ -331,9 +339,9 @@ class AspectGenerationTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("var info0 = new SystemInfo(")
-                .contains("new $Hazards$$count$$System(info0, host, id0, context.query(info0, new String[]"
-                        + " {\"example.Enemy\"}, new String[] {}, new String[] {})),")
+                .contains("info0 = new SystemInfo(")
+                .contains("new $Hazards$$count$$System(info0, host(), id0, context.query(info0, new String[]"
+                        + " {\"example.Enemy\"}, new String[] {}, new String[] {})));")
                 .doesNotContain("context.commands");
     }
 
@@ -424,7 +432,8 @@ class AspectGenerationTest {
         assertThat(compilation).succeeded().hadNoWarnings();
         assertThat(compilation)
                 .generatedSourceFile("example.$Hazards$$Systems")
-                .contains("\"example.Position\").withAspect(new String[] {\"example.Position\"}, new String[]"
+                .contains("\"example.Position\").withGroupType(Simulation.class)"
+                        + ".withAspect(new String[] {\"example.Position\"}, new String[]"
                         + " {\"example.Later\"}, new String[] {})");
     }
 

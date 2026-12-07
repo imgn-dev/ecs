@@ -12,4 +12,16 @@ public abstract class SystemContribution {
     public GeneratedObserver[] observers(EngineContext context) {
         return new GeneratedObserver[0];
     }
+
+    public Class<?> hostType() {
+        throw new UnsupportedOperationException();
+    }
+
+    public List<MemberInfo> members() {
+        return List.of();
+    }
+
+    public List<LayoutUse> layouts() {
+        return List.of();
+    }
 }

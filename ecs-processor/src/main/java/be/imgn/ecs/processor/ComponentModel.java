@@ -55,6 +55,11 @@ record ComponentModel(
         return members.stream().anyMatch(AccessorMember.class::isInstance);
     }
 
+    /// Returns its layout hash, over its `LAYOUT` string and whether it is a relationship.
+    long layoutHash() {
+        return LayoutHash.of(relation != null, layout);
+    }
+
     /// Returns whether the component is a tag: it stores no member, so it has no columns.
     boolean isTag() {
         return members.isEmpty();

@@ -14,6 +14,11 @@ public final class RefDescriptor extends ComponentDescriptor {
     }
 
     @Override
+    public long layoutHash() {
+        return 0x5eed000000000005L;
+    }
+
+    @Override
     public Object newValue() {
         return new Ref();
     }

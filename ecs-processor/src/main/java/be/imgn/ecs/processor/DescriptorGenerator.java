@@ -13,8 +13,8 @@ import java.util.List;
 import javax.lang.model.element.Modifier;
 
 /// Generates `$C$$Component`, the descriptor of a component that inject contributes to the runtime's set of
-/// descriptors: its layout, its default values, the copies of a value into and out of a row, and its world-owned
-/// store.
+/// descriptors: its layout and layout hash, its default values, the copies of a value into and out of a row, and its
+/// world-owned store.
 final class DescriptorGenerator {
 
     private DescriptorGenerator() {}
@@ -73,11 +73,25 @@ final class DescriptorGenerator {
                         .addParameter(PrimitiveTypeName.INT, "componentId")
                         .addStatement("return new $T(support, componentId, false, null)", model.store())
                         .build());
+        addLayoutHash(type, model);
         if (model.serialized()) {
             Serialization.addTo(type, model);
         }
         return JavaFile.newBuilder(model.descriptor().packageName(), type.build())
                 .build();
+    }
+
+    // The layout hash, which engine build compares with the one each system and observer recorded.
+    private static void addLayoutHash(Type.Builder type, ComponentModel model) {
+        type.addField(Field.newBuilder(long.class, "LAYOUT_HASH", Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+                        .initializer("$L", LayoutHash.literal(model.layoutHash()))
+                        .build())
+                .addMethod(Method.newBuilder("layoutHash")
+                        .addAnnotation(Override.class)
+                        .addModifiers(Modifier.PUBLIC)
+                        .returns(long.class)
+                        .addStatement("return LAYOUT_HASH")
+                        .build());
     }
 
     // The arguments of the constructor of a component with entity references: its column kinds, which columns hold

@@ -303,6 +303,11 @@ final class SnapshotFixtures {
             this.fields = List.copyOf(fields);
         }
 
+        @Override
+        public long layoutHash() {
+            return 0x5eed000000000006L;
+        }
+
         private static ColumnKind[] kinds(List<Col> columns) {
             return columns.stream().map(Col::kind).toArray(ColumnKind[]::new);
         }

@@ -108,9 +108,10 @@ class OrderingGenerationTest {
                 """);
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$Systems")
-                .contains("new $Movement$$countFrames$$System(new SystemInfo(\"example.Movement\", \"countFrames\", 0,"
-                        + " \"example.Update\", false)"
-                        + ".withAccess(new SystemAccess(List.of(), List.of(), false, true, false)), host),");
+                .contains("info0 = new SystemInfo(\"example.Movement\", \"countFrames\", 0,"
+                        + " \"example.Update\", false).withGroupType(Update.class)"
+                        + ".withAccess(new SystemAccess(List.of(), List.of(), false, true, false));")
+                .contains("systems.add(new $Movement$$countFrames$$System(info0, host()));");
     }
 
     @Test
@@ -160,7 +161,7 @@ class OrderingGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$Systems")
                 .contains("new SystemInfo(\"example.Movement\", \"autosave\", 0, \"example.Update\", false)"
-                        + ".withInterval(0.5f)");
+                        + ".withGroupType(Update.class).withInterval(0.5f)");
     }
 
     @Test
@@ -195,7 +196,8 @@ class OrderingGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$Systems")
                 .contains("new SystemInfo(\"example.Movement\", \"collide\", 0, \"example.Update\", false,"
-                        + " \"example.Position\").withAspect(new String[] {\"example.Position\", \"example.Enemy\"},"
+                        + " \"example.Position\").withGroupType(Update.class)"
+                        + ".withAspect(new String[] {\"example.Position\", \"example.Enemy\"},"
                         + " new String[] {}, new String[] {}).withPhase(\"example.PostUpdate\").withInterval(2.0f)"
                         + ".withConstraints(");
     }
@@ -218,12 +220,13 @@ class OrderingGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$Systems")
                 .contains("new SystemInfo(\"example.Movement\", \"collide\", 0, \"example.Update\", false,"
-                        + " \"example.Position\").withAspect(new String[] {\"example.Position\", \"example.Enemy\"},"
+                        + " \"example.Position\").withGroupType(Update.class)"
+                        + ".withAspect(new String[] {\"example.Position\", \"example.Enemy\"},"
                         + " new String[] {}, new String[] {}).withInterval(2.0f).withConstraints(new"
                         + " OrderingConstraint(true, \"example.Effects$Nested\", \"spark\"), new"
                         + " OrderingConstraint(false, \"example.Effects\", \"\"), new OrderingConstraint(false,"
                         + " \"example.Movement\", \"prepare\"))")
                 .contains("new SystemInfo(\"example.Movement\", \"prepare\", 1, \"example.Update\", false)"
-                        + ".withPhase(\"example.PreUpdate\")");
+                        + ".withGroupType(Update.class).withPhase(\"example.PreUpdate\")");
     }
 }

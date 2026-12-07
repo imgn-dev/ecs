@@ -67,6 +67,7 @@ final class Fixtures {
             "be.imgn.ecs.spi.EventBatch",
             "be.imgn.ecs.spi.GeneratedObserver",
             "be.imgn.ecs.spi.GeneratedSystem",
+            "be.imgn.ecs.spi.LayoutUse",
             "be.imgn.ecs.spi.MemberInfo",
             "be.imgn.ecs.spi.ObserverEvent",
             "be.imgn.ecs.spi.ObserverInfo",

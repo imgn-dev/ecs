@@ -103,9 +103,11 @@ class ParallelGenerationTest {
                         true,
                         true,
                         false))
-                .contains(access("\"example.Position\"", "", false, true, false) + ", host, id0)")
-                .contains("\"c\", 2, \"example.Update\", false)" + access("", "", false, true, false))
-                .contains("\"d\", 3, \"example.Update\", false)" + access("", "", true, true, false));
+                .contains(access("\"example.Position\"", "", false, true, false) + ";")
+                .contains("\"c\", 2, \"example.Update\", false).withGroupType(Update.class)"
+                        + access("", "", false, true, false))
+                .contains("\"d\", 3, \"example.Update\", false).withGroupType(Update.class)"
+                        + access("", "", true, true, false));
     }
 
     @Test
@@ -125,12 +127,12 @@ class ParallelGenerationTest {
                     void d(Position position) {}
                 """);
         assertThat(generated(compilation, "example.$Jobs$$Systems"))
-                .contains("\"a\", 0, \"example.Serial\", false, \"example.Position\")"
+                .contains("\"a\", 0, \"example.Serial\", false, \"example.Position\").withGroupType(Serial.class)"
                         + access("", "\"example.Position\"", false, false, false))
                 .contains(".withPhase(\"example.PreSerial\")" + access("", "\"example.Position\"", false, false, false))
                 .contains("\"c\", 2, null, \"example.Position\")"
                         + access("", "\"example.Position\"", false, true, false))
-                .contains("\"d\", 3, \"example.Update\", false, \"example.Position\")"
+                .contains("\"d\", 3, \"example.Update\", false, \"example.Position\").withGroupType(Update.class)"
                         + access("", "\"example.Position\"", false, true, true));
     }
 

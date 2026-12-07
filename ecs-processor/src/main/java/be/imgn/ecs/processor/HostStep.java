@@ -239,14 +239,17 @@ record HostStep(
         var taken = resolveComponents(members, resolved);
         var stores = resolveStores(members);
         var filters = resolveFilters(members);
-        if (taken == Resolution.FAILED || stores == Resolution.FAILED || filters == Resolution.FAILED) {
+        var hashes = new LinkedHashMap<TypeElement, Long>();
+        var layouts = resolveLayouts(members, hashes);
+        var resolutions = List.of(taken, stores, filters, layouts);
+        if (resolutions.contains(Resolution.FAILED)) {
             return List.of();
         }
-        if (taken == Resolution.WAITING || stores == Resolution.WAITING || filters == Resolution.WAITING) {
+        if (resolutions.contains(Resolution.WAITING)) {
             return methods;
         }
         members.forEach(member -> noteStoreWrites(member, resolved));
-        generate(host, members, resolved);
+        generate(host, members, resolved, hashes);
         ordering.addHost(context, host);
         recordProviders(host, members);
         return List.of();
@@ -493,7 +496,12 @@ record HostStep(
         }
         boolean hasFields = layout.lines().anyMatch(line -> line.startsWith("F "));
         boolean hasAccessors = layout.lines().anyMatch(line -> line.startsWith("A "));
-        return new Generated(ClassName.of(component).generatedName("Impl"), hasFields, hasAccessors, layout.isEmpty());
+        return new Generated(
+                ClassName.of(component).generatedName("Impl"),
+                hasFields,
+                hasAccessors,
+                layout.isEmpty(),
+                classFileHash(component, layout));
     }
 
     // Whether a component is known to be a tag: one of this compilation processed so far, or one of another
@@ -506,11 +514,16 @@ record HostStep(
         return layout != null && layout.isEmpty();
     }
 
-    // The layout of a component of another compilation, from its descriptor, or null without one.
-    private @Nullable String layout(TypeElement component) {
-        var descriptor = context.elements()
+    // The descriptor of a component of another compilation, or null without one.
+    private @Nullable TypeElement descriptor(TypeElement component) {
+        return context.elements()
                 .getTypeElement(
                         ClassName.of(component).generatedName("Component").canonicalName());
+    }
+
+    // The layout of a component of another compilation, from its descriptor, or null without one.
+    private @Nullable String layout(TypeElement component) {
+        var descriptor = descriptor(component);
         return descriptor == null
                 ? null
                 : ElementFilter.fieldsIn(descriptor.getEnclosedElements()).stream()
@@ -520,6 +533,55 @@ record HostStep(
                         .map(String.class::cast)
                         .findFirst()
                         .orElse(null);
+    }
+
+    // The layout hash of a component of another compilation: its descriptor's LAYOUT_HASH, or, for a descriptor
+    // generated before layout hashes existed, the hash of its LAYOUT.
+    private long classFileHash(TypeElement component, String layout) {
+        var descriptor = descriptor(component);
+        if (descriptor != null) {
+            for (var field : ElementFilter.fieldsIn(descriptor.getEnclosedElements())) {
+                if (field.getSimpleName().contentEquals("LAYOUT_HASH")
+                        && field.getConstantValue() instanceof Long hash) {
+                    return hash;
+                }
+            }
+        }
+        var relation = component.getAnnotationMirrors().stream()
+                .anyMatch(
+                        mirror -> MoreElements.asType(mirror.getAnnotationType().asElement())
+                                .getQualifiedName()
+                                .contentEquals(Names.RELATION));
+        return LayoutHash.of(relation, layout);
+    }
+
+    // The layout hash of every component the members use, by component: from the component step for a component of
+    // this compilation, waiting for one not processed yet, and from its descriptor for one of another compilation. A
+    // component of another compilation without descriptor is left out: a component parameter reports it, and engine
+    // build reports any other use.
+    private Resolution resolveLayouts(List<MemberModel> members, Map<TypeElement, Long> hashes) {
+        var resolution = Resolution.READY;
+        for (var component : members.stream()
+                .flatMap(member -> member.usedComponents().stream())
+                .distinct()
+                .toList()) {
+            if (!context.isFromSource(component)) {
+                var layout = layout(component);
+                if (layout != null) {
+                    hashes.put(component, classFileHash(component, layout));
+                }
+                continue;
+            }
+            var outcome = components.outcome(component);
+            if (outcome instanceof Generated generated) {
+                hashes.put(component, generated.layoutHash());
+            } else if (outcome instanceof Failed) {
+                resolution = Resolution.FAILED;
+            } else if (resolution == Resolution.READY) {
+                resolution = Resolution.WAITING;
+            }
+        }
+        return resolution;
     }
 
     // A component of another compilation has a store only if a processor that generates stores compiled it: one
@@ -563,7 +625,11 @@ record HostStep(
         }
     }
 
-    private void generate(TypeElement host, List<MemberModel> members, Map<TypeElement, Generated> resolved) {
+    private void generate(
+            TypeElement host,
+            List<MemberModel> members,
+            Map<TypeElement, Generated> resolved,
+            Map<TypeElement, Long> hashes) {
         for (var member : members) {
             var source = switch (member) {
                 case SystemModel system -> SystemGenerator.generate(context.elements(), host, system, resolved);
@@ -571,7 +637,7 @@ record HostStep(
             };
             context.sources().write(source, host);
         }
-        context.sources().write(ContributionGenerator.generate(context.elements(), host, members), host);
+        context.sources().write(ContributionGenerator.generate(context, host, members, hashes), host);
     }
 
     /// Whether the components a host's systems take are all generated, one of this compilation is not processed

@@ -193,11 +193,12 @@ class ValueGenerationTest {
                 .generatedSourceFile("example.$Values$$Systems")
                 .contains("    @Override\n    public List<ValueUse> values() {\n        return List.of(\n            "
                         + String.join(",\n            ", uses) + ");\n    }\n")
-                .contains("var value0 = (($RenderAlpha$$Value) context.value(\"example.RenderAlpha\")).slot();")
-                .contains("var value1 = (($ActiveCamera$$Value) context.value(\"example.ActiveCamera\")).slot();")
-                .contains("new $Values$$select$$System(new SystemInfo(\"example.Values\", \"select\", 1, null)"
-                        + ".withAccess(new SystemAccess(List.of(), List.of(), false, true, false)), host,"
-                        + " value0, value1)");
+                .contains("descriptor = ($RenderAlpha$$Value) context.value(\"example.RenderAlpha\");")
+                .contains("descriptor = ($ActiveCamera$$Value) context.value(\"example.ActiveCamera\");")
+                .contains("info1 = new SystemInfo(\"example.Values\", \"select\", 1, null)"
+                        + ".withAccess(new SystemAccess(List.of(), List.of(), false, true, false));")
+                .contains("systems.add(new $Values$$select$$System(info1, host(), value0(context).slot(),"
+                        + " value1(context).slot()));");
     }
 
     private static String use(String method, String value, String type, String flags) {
@@ -307,7 +308,7 @@ class ValueGenerationTest {
         assertThat(compilation).succeeded().hadNoWarnings();
         assertThat(compilation)
                 .generatedSourceFile("example.$Clock$$Systems")
-                .contains("var value0 = (($Elapsed$$Value) context.value(\"example.Elapsed\")).slot();");
+                .contains("descriptor = ($Elapsed$$Value) context.value(\"example.Elapsed\");");
     }
 
     private static Compilation compileWithLaterShot(boolean generates) {

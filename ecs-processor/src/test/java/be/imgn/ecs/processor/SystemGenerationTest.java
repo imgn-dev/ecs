@@ -213,7 +213,7 @@ class SystemGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$Systems")
                 .contains("var world = context.world();")
-                .contains("host, world, id0)");
+                .contains("host(), world, id0)");
     }
 
     @Test
@@ -260,39 +260,80 @@ class SystemGenerationTest {
 
                 import be.imgn.ecs.spi.EngineContext;
                 import be.imgn.ecs.spi.GeneratedSystem;
+                import be.imgn.ecs.spi.LayoutUse;
+                import be.imgn.ecs.spi.MemberInfo;
                 import be.imgn.ecs.spi.SystemAccess;
                 import be.imgn.ecs.spi.SystemContribution;
                 import be.imgn.ecs.spi.SystemInfo;
                 import be.imgn.inject.Inject;
                 import be.imgn.inject.IntoSet;
                 import be.imgn.inject.Provider;
+                import java.util.ArrayList;
                 import java.util.List;
                 import javax.annotation.processing.Generated;
+                import org.jspecify.annotations.Nullable;
 
                 @IntoSet(SystemContribution.class)
                 @Generated("be.imgn.ecs.processor.EcsProcessor")
                 public final class $Movement$$Systems extends SystemContribution {
                     private final Provider<Movement> provider;
+                    private final List<MemberInfo> members;
+                    private final SystemInfo info0;
+                    private final SystemInfo info1;
+                    private @Nullable Movement instance;
 
                     @Inject
                     public $Movement$$Systems(Provider<Movement> provider) {
                         this.provider = provider;
+                        info0 = new SystemInfo("example.Movement", "move", 0, "example.Simulation", false, \
+                "example.Position", "example.Velocity").withGroupType(Simulation.class).withAccess(new \
+                SystemAccess(List.of(), List.of("example.Position", "example.Velocity"), false, true, false));
+                        info1 = new SystemInfo("example.Movement", "draw", 1, "example.Render", false, \
+                "example.Position").withGroupType(Render.class).withAccess(new SystemAccess(List.of(), \
+                List.of("example.Position"), false, true, false));
+                        members = List.of(info0, info1);
+                    }
+
+                    @Override
+                    public Class<?> hostType() {
+                        return Movement.class;
+                    }
+
+                    @Override
+                    public List<MemberInfo> members() {
+                        return members;
+                    }
+
+                    @Override
+                    public List<LayoutUse> layouts() {
+                        return List.of(
+                            new LayoutUse("move", "example.Position", 0x6dff08f3842783dfL),
+                            new LayoutUse("move", "example.Velocity", 0xa39a0e2c1b704f77L),
+                            new LayoutUse("draw", "example.Position", 0x6dff08f3842783dfL));
+                    }
+
+                    private Movement host() {
+                        var host = instance;
+                        if (host == null) {
+                            host = provider.get();
+                            instance = host;
+                        }
+                        return host;
                     }
 
                     @Override
                     public GeneratedSystem[] create(EngineContext context) {
-                        var host = provider.get();
-                        int id0 = context.componentId("example.Position");
-                        int id1 = context.componentId("example.Velocity");
-                        return new GeneratedSystem[] {
-                            new $Movement$$move$$System(new SystemInfo("example.Movement", "move", 0, \
-                "example.Simulation", false, "example.Position", "example.Velocity")\
-                .withAccess(new SystemAccess(List.of(), List.of("example.Position", "example.Velocity"), false, true, \
-                false)), host, id0, id1),
-                            new $Movement$$draw$$System(new SystemInfo("example.Movement", "draw", 1, \
-                "example.Render", false, "example.Position").withAccess(new SystemAccess(List.of(), \
-                List.of("example.Position"), false, true, false)), host, id0),
-                        };
+                        var systems = new ArrayList<GeneratedSystem>(2);
+                        if (context.builds(info0)) {
+                            int id0 = context.componentId("example.Position");
+                            int id1 = context.componentId("example.Velocity");
+                            systems.add(new $Movement$$move$$System(info0, host(), id0, id1));
+                        }
+                        if (context.builds(info1)) {
+                            int id0 = context.componentId("example.Position");
+                            systems.add(new $Movement$$draw$$System(info1, host(), id0));
+                        }
+                        return systems.toArray(new GeneratedSystem[0]);
                     }
                 }
                 """);
@@ -372,21 +413,22 @@ class SystemGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$Systems")
                 .contains("""
-                        var host = provider.get();
-                        int id0 = context.componentId("example.Health");
-                        var info0 = new SystemInfo("example.Movement", "respawn", 0, "example.Simulation", false, \
-                "example.Health").withAccess(new SystemAccess(List.of(), \
+                        info0 = new SystemInfo("example.Movement", "respawn", 0, "example.Simulation", false, \
+                "example.Health").withGroupType(Simulation.class).withAccess(new SystemAccess(List.of(), \
                 List.of("example.Position", "example.Health", "example.Enemy"), false, true, false));
-                        var commands0 = context.commands(info0);
-                        return new GeneratedSystem[] {
-                            new $Movement$$respawn$$System(info0, host, id0, commands0, \
+                """)
+                .contains("""
+                        if (context.builds(info0)) {
+                            int id0 = context.componentId("example.Health");
+                            var commands = context.commands(info0);
+                            systems.add(new $Movement$$respawn$$System(info0, host(), id0, commands, \
                 new $Position$$Store(context.stores(), context.storeComponentId(info0, "example.Position"), false, \
-                commands0), \
+                commands), \
                 new $Health$$Store(context.stores(), context.storeComponentId(info0, "example.Health"), false, \
-                commands0), \
+                commands), \
                 new $Enemy$$Store(context.stores(), context.storeComponentId(info0, "example.Enemy"), false, \
-                commands0)),
-                        };
+                commands)));
+                        }
                 """);
     }
 
@@ -416,18 +458,17 @@ class SystemGenerationTest {
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$Systems")
                 .contains("""
-                        var info0 = new SystemInfo("example.Movement", "chase", 0, "example.Simulation", false, \
-                "example.Velocity").withAccess(new SystemAccess(List.of("example.Position"), \
-                List.of("example.Velocity"), false, true, false));
-                        var commands0 = context.commands(info0);
-                        return new GeneratedSystem[] {
-                            new $Movement$$chase$$System(info0, host, id0, \
+                        if (context.builds(info0)) {
+                            int id0 = context.componentId("example.Velocity");
+                            var commands = context.commands(info0);
+                            systems.add(new $Movement$$chase$$System(info0, host(), id0, \
                 new $Position$$Store(context.stores(), context.storeComponentId(info0, "example.Position"), true, \
-                commands0)),
-                            new $Movement$$move$$System(new SystemInfo("example.Movement", "move", 1, \
-                "example.Simulation", false, "example.Velocity").withAccess(new SystemAccess(List.of(), \
-                List.of("example.Velocity"), false, true, false)), host, id0),
-                        };
+                commands)));
+                        }
+                        if (context.builds(info1)) {
+                            int id0 = context.componentId("example.Velocity");
+                            systems.add(new $Movement$$move$$System(info1, host(), id0));
+                        }
                 """);
     }
 
@@ -452,13 +493,16 @@ class SystemGenerationTest {
 
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$Systems")
-                .contains("var info0 = new SystemInfo(\"example.Movement\", \"arrive\", 0, \"example.Simulation\","
-                        + " true, \"example.Position\").withAccess(new SystemAccess(List.of(),"
+                .contains("info0 = new SystemInfo(\"example.Movement\", \"arrive\", 0, \"example.Simulation\","
+                        + " true, \"example.Position\").withGroupType(Simulation.class)"
+                        + ".withAccess(new SystemAccess(List.of(),"
                         + " List.of(\"example.Position\"), false, true, false));")
-                .contains("new $Movement$$arrive$$System(info0, host, id0, commands0),")
-                .contains("new $Movement$$plain$$System(new SystemInfo(\"example.Movement\", \"plain\", 1,"
-                        + " \"example.Simulation\", true, \"example.Position\").withAccess(new SystemAccess(List.of(),"
-                        + " List.of(\"example.Position\"), false, true, false)), host, id0),");
+                .contains("systems.add(new $Movement$$arrive$$System(info0, host(), id0, commands));")
+                .contains("info1 = new SystemInfo(\"example.Movement\", \"plain\", 1,"
+                        + " \"example.Simulation\", true, \"example.Position\").withGroupType(Simulation.class)"
+                        + ".withAccess(new SystemAccess(List.of(),"
+                        + " List.of(\"example.Position\"), false, true, false));")
+                .contains("systems.add(new $Movement$$plain$$System(info1, host(), id0));");
         assertThat(compilation)
                 .generatedSourceFile("example.$Movement$$arrive$$System")
                 .contains("host.arrive(c0, commands);");

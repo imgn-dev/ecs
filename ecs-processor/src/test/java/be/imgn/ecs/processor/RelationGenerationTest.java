@@ -457,9 +457,9 @@ class RelationGenerationTest {
 
         assertThat(generated(compilation, "example.$Hunting$$Systems"))
                 .contains("new $Targets$$Store(context.stores(), context.storeComponentId(info0, \"example.Targets\"),"
-                        + " false, commands0)")
+                        + " false, commands)")
                 .contains("new $LastAttacker$$Store(context.stores(),"
-                        + " context.storeComponentId(info0, \"example.LastAttacker\"), true, commands0)");
+                        + " context.storeComponentId(info0, \"example.LastAttacker\"), true, commands)");
         assertThat(generated(compilation, "example.$Hunting$$hunt$$System"))
                 .contains("private final $Targets$$Store s0;")
                 .contains("host.hunt(");

@@ -624,6 +624,11 @@ class RelationsTest {
         }
 
         @Override
+        public long layoutHash() {
+            return 0x5eed000000000007L;
+        }
+
+        @Override
         public Object newValue() {
             return new Link();
         }

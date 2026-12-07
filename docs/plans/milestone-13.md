@@ -496,3 +496,31 @@ Written by step 1 (`m13-runtime`); binding for step 2.
 - **Static state**: `StaticStateTest` (ArchUnit core, `com.tngtech.archunit:archunit` at the parent's
   `${archunit.version}`, test scope) checks `ecs/target/classes`, generated classes included. A generated class adding
   a static field of another type than the rule's must be added to its allow-list with a reason.
+
+## Processor notes
+
+Written by step 2 (`m13-processor`).
+
+- **Generated as the contract shows**, with these choices:
+  - `LAYOUT_HASH` is the 64-bit FNV-1a of `relation\n` or `component\n` then `LAYOUT`, written as a hex literal; a
+    class-file descriptor without `LAYOUT_HASH` is hashed from its `LAYOUT` and the component's `@Relation`, with no
+    new compile error. A component of another compilation without any descriptor gets no `LayoutUse`: a component
+    parameter already reports it, and engine build reports any other use.
+  - The contribution keeps every member's info in a field built in its constructor, `members` in declaration order
+    (systems and observers numbered together), `hostType()`, `layouts()` in member then first-use order (component
+    parameters, `@Nullable` ones included; the method's aspect and change filters; stores and relation stores;
+    queries' aspects and filters; an observer's observed component), and the host's conditioning annotations copied
+    with their values.
+  - `create` and `observers` build each member inside `if (context.builds(infoN))`: its world, ids, buffer
+    (`commands`), stores, queries and value slots are looked up there. The host comes from a lazy `host()`, so
+    `provider.get()` runs at most once, for the first built member. A value's descriptor is resolved once per
+    contribution by a `valueN(context)` method that keeps it in a field.
+  - A host waits for every component of this compilation its members use, not only its component parameters, so
+    that each has its hash.
+- **Not done yet, by the order of work** (after `m5-10-bench` merges): the four SPI methods stay non-abstract, the
+  engine's legacy path stays, and `ecs-benchmarks` is untouched. Hand-written descriptors in `ecs`'s tests now return
+  a `layoutHash()`. The hand-written contributions in `ecs`'s tests (`systems.Contribution`, used 27 times, and
+  `ObserversTest.Hosted`, `ValuesTest.Valued`, `SpiTest`'s anonymous one) still take the legacy path: many put
+  several hosts' systems, named by fake binary names such as `a.Host`, into one contribution, so moving them to
+  `hostType()` and `members()` means restructuring those tests one host per contribution. That belongs with making the
+  methods abstract and deleting the legacy path.

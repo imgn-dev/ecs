@@ -45,6 +45,10 @@ public abstract class ComponentDescriptor {
 
     public abstract Store<?> newStore(StoreSupport support, int componentId);
 
+    public long layoutHash() {
+        throw new UnsupportedOperationException();
+    }
+
     public boolean serialized() {
         return false;
     }

@@ -389,6 +389,11 @@ class WorldImplTest {
         }
 
         @Override
+        public long layoutHash() {
+            return 0x5eed000000000009L;
+        }
+
+        @Override
         public Object newValue() {
             var value = new Counted();
             created.add(value);

@@ -14,6 +14,11 @@ public final class InventoryDescriptor extends ComponentDescriptor {
     }
 
     @Override
+    public long layoutHash() {
+        return 0x5eed000000000003L;
+    }
+
+    @Override
     public Object newValue() {
         return new InventoryImpl();
     }

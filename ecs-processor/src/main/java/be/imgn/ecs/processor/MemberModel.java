@@ -7,7 +7,9 @@ import be.imgn.ecs.processor.SystemParameter.QueryParameter;
 import be.imgn.ecs.processor.SystemParameter.StoreParameter;
 import be.imgn.ecs.processor.SystemParameter.ValueParameter;
 import be.imgn.ecs.processor.SystemParameter.WorldParameter;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
@@ -67,6 +69,31 @@ sealed interface MemberModel permits SystemModel, ObserverModel {
     default boolean windowed() {
         return aspect().filtered()
                 || queries().stream().anyMatch(query -> query.aspect().filtered());
+    }
+
+    /// Returns every component the member uses, in first-use order and without duplicates: its component
+    /// parameters, `@Nullable` ones included, its aspect and change filters, its stores, its queries' aspects
+    /// and change filters, and the component an observer observes. Engine build checks the layout of each
+    /// against the one the member was compiled against.
+    default List<TypeElement> usedComponents() {
+        var used = new LinkedHashSet<TypeElement>();
+        components().forEach(parameter -> used.add(parameter.component()));
+        addAspect(used, aspect());
+        stores().forEach(store -> used.add(store.component()));
+        queries().forEach(query -> addAspect(used, query.aspect()));
+        var observed = this instanceof ObserverModel observer ? observer.observed() : null;
+        if (observed != null) {
+            used.add(observed);
+        }
+        return List.copyOf(used);
+    }
+
+    private static void addAspect(Set<TypeElement> used, AspectModel aspect) {
+        used.addAll(aspect.all());
+        used.addAll(aspect.none());
+        used.addAll(aspect.any());
+        used.addAll(aspect.changed());
+        used.addAll(aspect.added());
     }
 
     /// Returns the store parameters, in declared order.

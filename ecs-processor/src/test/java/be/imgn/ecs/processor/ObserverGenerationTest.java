@@ -335,20 +335,25 @@ class ObserverGenerationTest {
                                 return host;
                             }
                         """)
-                .contains("var info0 = new ObserverInfo(\"example.Rules\", \"added\", 0, ObserverEvent.ADD,"
+                .contains("info0 = new ObserverInfo(\"example.Rules\", \"added\", 0, ObserverEvent.ADD,"
                         + " \"example.Health\", \"example.Health\");")
-                .contains("var info1 = new ObserverInfo(\"example.Rules\", \"removed\", 1, ObserverEvent.REMOVE,"
+                .contains("info1 = new ObserverInfo(\"example.Rules\", \"removed\", 1, ObserverEvent.REMOVE,"
                         + " \"example.Health\", \"example.Health\", \"example.Position\").withAspect(new String[]"
                         + " {\"example.Health\"}, new String[] {\"example.Frozen\"}, new String[] {})"
                         + ".withCaptured(new String[] {\"example.Health\", \"example.Position\"});")
-                .contains("var info2 = new ObserverInfo(\"example.Rules\", \"created\", 2, ObserverEvent.CREATE,"
-                        + " null);\n        var commands2 = context.commands(info2);")
-                .contains("var info3 = new ObserverInfo(\"example.Rules\", \"destroyed\", 3, ObserverEvent.DESTROY,"
+                .contains(
+                        "info2 = new ObserverInfo(\"example.Rules\", \"created\", 2, ObserverEvent.CREATE," + " null);")
+                .contains("info3 = new ObserverInfo(\"example.Rules\", \"destroyed\", 3, ObserverEvent.DESTROY,"
                         + " null).withAspect(new String[] {\"example.Velocity\"}, new String[] {}, new String[] {})"
                         + ".withChanges(new String[] {}, new String[] {\"example.Velocity\"})"
                         + ".withCaptured(new String[] {\"example.Velocity\"});")
-                .contains("new $Rules$$created$$Observer(info2, host, commands2),")
-                .contains("new $Rules$$destroyed$$Observer(info3, host, id2),");
+                .contains("""
+                                if (context.builds(info2)) {
+                                    var commands = context.commands(info2);
+                                    observers.add(new $Rules$$created$$Observer(info2, host(), commands));
+                                }
+                        """)
+                .contains("observers.add(new $Rules$$destroyed$$Observer(info3, host(), id0));");
     }
 
     @Test
@@ -365,17 +370,12 @@ class ObserverGenerationTest {
                         """), "example.$Rules$$Systems");
 
         assertThat(source)
-                .containsIgnoringWhitespaces("""
-                            public GeneratedSystem[] create(EngineContext context) {
-                                var host = host();
-                        """)
+                .containsOnlyOnce("provider.get()")
+                .contains("systems.add(new $Rules$$move$$System(info1, host(), id0));")
                 .contains("new SystemInfo(\"example.Rules\", \"move\", 1, ")
                 .contains("new ObserverInfo(\"example.Rules\", \"added\", 0, ")
                 .contains("new ObserverInfo(\"example.Rules\", \"removed\", 2, ")
-                .containsIgnoringWhitespaces("""
-                            public GeneratedObserver[] observers(EngineContext context) {
-                                var host = host();
-                        """);
+                .contains("observers.add(new $Rules$$added$$Observer(info0, host(), id0));");
     }
 
     @Test
@@ -399,7 +399,8 @@ class ObserverGenerationTest {
                         + " \"float\", false, false),")
                 .contains("new ValueUse(\"example.Rules\", \"added\", \"example.ActiveCamera\", ColumnKind.REFERENCE,"
                         + " \"example.Camera\", false, true)")
-                .contains("new $Rules$$added$$Observer(info1, host, id0, value0, value1),");
+                .contains("observers.add(new $Rules$$added$$Observer(info1, host(), id0, value0(context).slot(),"
+                        + " value1(context).slot()));");
     }
 
     @Test

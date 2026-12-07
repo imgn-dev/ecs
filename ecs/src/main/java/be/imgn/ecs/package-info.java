@@ -62,6 +62,38 @@
 /// declaring class's binary name and the declaration order. [SystemHandle] and [HostHandle] activate and deactivate
 /// systems, and tick one on its own. [Query] parameters and [World#query(Aspect)] iterate
 /// other sets of entities.
+///
+/// ## Observers
+///
+/// An observer is a method of a host annotated [OnAdd], [OnRemove], [OnCreate] or [OnDestroy]: it runs for the
+/// entities that gained or lost a component, or were created or destroyed. It takes the parameters of a system except
+/// [Delta], and its component parameters and aspect annotations filter the entities. An observer is not a system: it
+/// has no group, no handle and no [Interval], and is always active; a method name is unique among a host's systems
+/// and observers alike.
+///
+/// ```java
+/// class HealthRules {
+///     @OnAdd
+///     @With(Enemy.class)
+///     void scale(Health health) { ... }              // enemies gaining Health; the value is written back
+///
+///     @OnRemove
+///     void lost(@Read Health health, @EntityId long entity, World world) { ... }   // the value as it was
+/// }
+/// ```
+///
+/// Changes are applied in rounds: one buffer of a flush, or one structural [World] or [Store] call between ticks.
+/// After each round, its observers run once per event, never once per entity: removals first, then destructions,
+/// creations and additions, and the observers of one event in their host's binary name, then declaration order.
+/// Between ticks, they run before the call returns; during a tick, at the flush. A removal observer sees the values
+/// as they were before the change, captured by the engine; the others see the current values. An addition of a
+/// component the entity holds already, and a value write, are no event.
+///
+/// An observer records structural changes through its own [Commands], applied as further rounds of the same flush or
+/// call, pass after pass until none records anything (at most 1,000 passes). While an observer runs, structural
+/// [World] and [Store] calls, [World#commands()], [World#query(Aspect)], [World#store(Class)], [World#trim()], ticks
+/// and a handle's `activate` and `deactivate` throw [IllegalStateException]. An observer that throws stops the flush
+/// or the call: what was applied stays applied, the rest is discarded, and the throwable propagates.
 @NullMarked
 package be.imgn.ecs;
 

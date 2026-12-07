@@ -59,19 +59,30 @@ final class StoreSupportImpl extends StoreSupport {
     @Override
     public void addValue(long entity, int componentId, Object value) {
         world.checkAlive(entity);
+        world.startCall();
         world.addValue(entity, componentId, value);
+        world.endCall();
     }
 
     @Override
     public void addDefault(long entity, int componentId) {
         world.checkAlive(entity);
+        world.startCall();
         world.addValue(entity, componentId, world.defaults(componentId));
+        world.endCall();
     }
 
     @Override
     public void remove(long entity, int componentId) {
         world.checkAlive(entity);
+        world.startCall();
         world.removeComponent(entity, componentId);
+        world.endCall();
+    }
+
+    @Override
+    public boolean observing() {
+        return world.observing();
     }
 
     @Override

@@ -36,8 +36,8 @@ public sealed interface SystemHandle<H> extends Activatable permits be.imgn.ecs.
     ///
     /// @param delta the time step handed to the system's [Delta] parameter
     /// @throws IllegalArgumentException if `delta` is negative, NaN or infinite
-    /// @throws IllegalStateException if a tick of this engine is running, as when a system ticks a handle, or if a
-    /// [Cursor] opened between ticks is open
+    /// @throws IllegalStateException if a tick of this engine is running, as when a system ticks a handle, if an
+    /// observer is running, or if a [Cursor] opened between ticks is open
     /// @since 0.1.0
     void tick(float delta);
 }

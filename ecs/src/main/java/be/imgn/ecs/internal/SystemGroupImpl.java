@@ -111,13 +111,16 @@ final class SystemGroupImpl implements SystemGroup {
     }
 
     /// Checks a tick, of a group or of one system, in the order both document: the delta, then a running tick, then
-    /// an open cursor.
+    /// a running observer, then an open cursor.
     static void checkTick(WorldImpl world, float delta) {
         // One comparison pair rejects negatives, infinities and NaN, which fails every comparison.
         if (!(delta >= 0f && delta <= Float.MAX_VALUE)) {
             throw new IllegalArgumentException("delta must be finite and not negative: " + delta);
         }
         checkState(!world.ticking(), "A tick of this engine is running");
+        checkState(
+                !world.observing(),
+                "A tick cannot be started from an observer; toggle systems through the observer's Commands");
         checkState(world.openCursors() == 0, "A cursor opened between ticks is open: close it before ticking");
     }
 

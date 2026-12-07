@@ -2,7 +2,8 @@ package be.imgn.ecs.spi;
 
 import java.util.List;
 
-/// The systems of one host class, generated as `$Host$$Systems` and contributed to `Set<SystemContribution>`.
+/// The systems and observers of one host class, generated as `$Host$$Systems` and contributed to
+/// `Set<SystemContribution>`.
 ///
 /// @since 0.1.0
 public abstract class SystemContribution {
@@ -30,5 +31,17 @@ public abstract class SystemContribution {
     /// @since 0.1.0
     public List<ValueUse> values() {
         return List.of();
+    }
+
+    /// Creates the host's observers, in declaration order, sharing the host instance of its systems.
+    ///
+    /// The engine calls it once, when it is built, right after [#create(EngineContext)]. A host with observers only
+    /// has a contribution whose `create` returns no system.
+    ///
+    /// @param context the engine's component ids and world
+    /// @return the host's observers; none by default
+    /// @since 0.1.0
+    public GeneratedObserver[] observers(EngineContext context) {
+        return new GeneratedObserver[0];
     }
 }

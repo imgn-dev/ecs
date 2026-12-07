@@ -12,13 +12,13 @@ public sealed interface Activatable permits SystemHandle, HostHandle {
 
     /// Activates the systems: the next ticks run them again.
     ///
-    /// @throws IllegalStateException if a tick of the engine is running
+    /// @throws IllegalStateException if an observer or a tick of the engine is running
     /// @since 0.1.0
     void activate();
 
     /// Deactivates the systems: the next ticks skip them, and an [Interval] system's accumulator does not grow.
     ///
-    /// @throws IllegalStateException if a tick of the engine is running
+    /// @throws IllegalStateException if an observer or a tick of the engine is running
     /// @since 0.1.0
     void deactivate();
 

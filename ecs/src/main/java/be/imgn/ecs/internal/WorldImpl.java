@@ -56,6 +56,11 @@ public final class WorldImpl implements World {
     private GeneratedSystem[] systems = NO_SYSTEMS;
     private final List<QueryState> changeQueries = new ArrayList<>();
     private int lastClamp;
+    // The engine's observers, set at engine build: until then, changes fire nothing.
+    private @Nullable Observers observers;
+    // The number of observers running, nested only through the hook of the tests: structural changes are refused
+    // while it is positive.
+    private int observerDepth;
 
     /// Creates a world over a set of components.
     ///
@@ -70,7 +75,7 @@ public final class WorldImpl implements World {
         stores = new Store<?>[registry.size()];
         scratch = new Table[registry.size()];
         support = new StoreSupportImpl(this);
-        flusher = new Flusher(support);
+        flusher = new Flusher(this, support);
         tracked = new boolean[registry.size()];
         tables.listen(this::trackIn);
     }
@@ -78,14 +83,19 @@ public final class WorldImpl implements World {
     @Override
     public long create() {
         checkNotFrozen();
-        return createEntity();
+        startCall();
+        var entity = createEntity();
+        endCall();
+        return entity;
     }
 
     @Override
     public void destroy(long entity) {
         checkNotFrozen();
         checkAlive(entity);
+        startCall();
         destroyEntity(entity);
+        endCall();
     }
 
     @Override
@@ -100,7 +110,9 @@ public final class WorldImpl implements World {
                         + String.join(", ", ambiguous.components()));
         };
         checkAlive(entity);
+        startCall();
         addValue(entity, type.id(), component);
+        endCall();
     }
 
     @Override
@@ -109,7 +121,9 @@ public final class WorldImpl implements World {
         requireNonNull(component, "component");
         var type = componentType(component);
         checkAlive(entity);
+        startCall();
         addValue(entity, type.id(), type.defaultInstance());
+        endCall();
     }
 
     @Override
@@ -118,7 +132,9 @@ public final class WorldImpl implements World {
         requireNonNull(component, "component");
         var type = componentType(component);
         checkAlive(entity);
+        startCall();
         removeComponent(entity, type.id());
+        endCall();
     }
 
     @Override
@@ -146,6 +162,7 @@ public final class WorldImpl implements World {
 
     @Override
     public <C> Store<C> store(Class<C> component) {
+        checkNotObserving("World.store", "take the store as a Store parameter");
         checkState(!ticking, "World.store cannot be called during a tick; take the store as a system parameter");
         requireNonNull(component, "component");
         return worldStore(component);
@@ -153,6 +170,7 @@ public final class WorldImpl implements World {
 
     @Override
     public Query query(Aspect aspect) {
+        checkNotObserving("World.query", "take the query as a Query parameter");
         checkState(!ticking, "World.query cannot be called during a tick; take the query as a system parameter");
         requireNonNull(aspect, "aspect");
         var changed = groups(aspect.changedGroups(), true);
@@ -217,6 +235,7 @@ public final class WorldImpl implements World {
 
     @Override
     public Commands commands() {
+        checkNotObserving("World.commands()", "record through the observer's Commands");
         checkState(!ticking, "World.commands() cannot be called during a tick; take Commands as a system parameter");
         var buffer = commands[0];
         if (buffer == null) {
@@ -230,6 +249,7 @@ public final class WorldImpl implements World {
 
     @Override
     public void trim() {
+        checkNotObserving("World.trim()", "trim between ticks, outside observers");
         checkNotFrozen();
         for (var id = 0; id < tables.count(); id++) {
             tables.get(id).trim();
@@ -275,6 +295,10 @@ public final class WorldImpl implements World {
         }
         tracked[componentId] = true;
         var counter = counter();
+        var observers = this.observers;
+        if (observers != null) {
+            observers.track(componentId, counter);
+        }
         for (var id = 0; id < tables.count(); id++) {
             var table = tables.get(id);
             if (table.contains(componentId)) {
@@ -300,8 +324,9 @@ public final class WorldImpl implements World {
 
     /// Runs the clamp if the counter advanced 2^30 times since the last one: every stamp and latest stamp older than
     /// F = counter - 2^29 becomes F, and every last start of a system or a world query older than F - 1 becomes
-    /// F - 1, never-run systems excepted. Called where no system runs: at the start of a tick, once its checks
-    /// passed, and at the start of a world query's pass. Allocates nothing.
+    /// F - 1, never-run systems excepted, and likewise every observer's. Called where no system or observer
+    /// runs: at the start of a tick, once its checks passed, at the start of a world query's pass, and at the start
+    /// of a structural call between ticks once the engine has observers. Allocates nothing.
     void clampIfDue() {
         var counter = counter();
         if (Integer.compareUnsigned(counter - lastClamp, CLAMP_PERIOD) < 0) {
@@ -313,6 +338,10 @@ public final class WorldImpl implements World {
         }
         for (var system : systems) {
             system.clampStart(floor - 1);
+        }
+        var observers = this.observers;
+        if (observers != null) {
+            observers.clampStarts(floor - 1);
         }
         for (var i = 0; i < changeQueries.size(); i++) {
             changeQueries.get(i).clampStart(floor - 1);
@@ -340,6 +369,86 @@ public final class WorldImpl implements World {
             changed[row] = stamp;
         }
         table.raiseLatestStamp(componentId, stamp);
+    }
+
+    /// Hands the world its engine's observers; at engine build, after which changes fire their events.
+    void observers(Observers observers) {
+        this.observers = observers;
+        listen(observers);
+    }
+
+    /// Returns the engine's observers, or `null` before engine build or if it has none.
+    @Nullable
+    Observers observers() {
+        return observers;
+    }
+
+    /// Records the addition of a component to an entity that did not hold it, if its additions are observed.
+    void added(int componentId, long entity) {
+        var observers = this.observers;
+        if (observers != null && observers.addObserved(componentId)) {
+            observers.added(componentId, entity);
+        }
+    }
+
+    /// Counts an observer starting to run: structural changes are refused until it returns.
+    void enterObserver() {
+        observerDepth++;
+    }
+
+    /// Counts an observer returning.
+    void exitObserver() {
+        observerDepth--;
+    }
+
+    /// Resets the observer count, when a flush or a call fails.
+    void resetObservers() {
+        observerDepth = 0;
+    }
+
+    /// Tells whether an observer is running.
+    boolean observing() {
+        return observerDepth != 0;
+    }
+
+    /// Sets the observer count; for the test of the tick checks' order, whose observer-before-cursor case the API
+    /// cannot reach.
+    void observerDepth(int depth) {
+        observerDepth = depth;
+    }
+
+    /// Starts a structural call between ticks, a round of its own: the clamp check, and the events a failed call
+    /// left, which are dropped.
+    void startCall() {
+        var observers = this.observers;
+        if (observers != null) {
+            clampIfDue();
+            if (observers.pending()) {
+                observers.fail();
+            }
+        }
+    }
+
+    /// Ends a structural call between ticks: its round's observers run, then the passes of their buffers. If one
+    /// throws, the pending events and the observers' buffers are discarded and the throwable propagates; what was
+    /// applied stays applied.
+    void endCall() {
+        var observers = this.observers;
+        if (observers == null || !observers.pending()) {
+            return;
+        }
+        var completed = false;
+        try {
+            observers.round();
+            observers.passes();
+            completed = true;
+        } finally {
+            if (completed) {
+                observers.reset();
+            } else {
+                observers.fail();
+            }
+        }
     }
 
     /// Returns the number of components, the length of component masks.
@@ -481,6 +590,10 @@ public final class WorldImpl implements World {
     long createEntity(Table table) {
         var entity = records.allocate();
         records.place(EntityRecords.index(entity), table.id(), table.append(entity));
+        var observers = this.observers;
+        if (observers != null) {
+            observers.created(entity);
+        }
         return entity;
     }
 
@@ -495,6 +608,10 @@ public final class WorldImpl implements World {
         var index = EntityRecords.index(entity);
         var table = tables.get(records.table(index));
         var row = records.row(index);
+        var observers = this.observers;
+        if (observers != null) {
+            observers.destroying(entity, table, row);
+        }
         var moved = table.swapRemove(row);
         if (moved != 0L) {
             records.moveTo(EntityRecords.index(moved), row);
@@ -527,6 +644,7 @@ public final class WorldImpl implements World {
         }
         finishMove(index, source, target, targetRow);
         stampAdd(target, targetRow, componentId, true);
+        added(componentId, entity);
     }
 
     /// Adds a component to a live entity from a row of a buffer's table, or overwrites it in place if present.
@@ -543,6 +661,7 @@ public final class WorldImpl implements World {
         target.copyComponent(componentId, targetRow, buffer, slot);
         finishMove(index, source, target, targetRow);
         stampAdd(target, targetRow, componentId, true);
+        added(componentId, entity);
     }
 
     /// Removes a component from a live entity; nothing happens if it does not have it.
@@ -550,6 +669,10 @@ public final class WorldImpl implements World {
         var index = EntityRecords.index(entity);
         var source = tables.get(records.table(index));
         if (source.contains(componentId)) {
+            var observers = this.observers;
+            if (observers != null && observers.removeObserved(componentId)) {
+                observers.removing(componentId, entity, source, records.row(index));
+            }
             move(index, source, tables.withoutComponent(source, componentId));
         }
     }
@@ -612,7 +735,14 @@ public final class WorldImpl implements World {
         return type;
     }
 
+    private void checkNotObserving(String call, String instead) {
+        if (observerDepth != 0) {
+            throw new IllegalStateException(call + " cannot be called from an observer; " + instead);
+        }
+    }
+
     private void checkNotFrozen() {
+        checkNotObserving("Structural World calls", "record them through the observer's Commands");
         checkState(!ticking, "Structural changes are frozen during a tick; record them through Commands");
         checkState(
                 openCursors == 0,

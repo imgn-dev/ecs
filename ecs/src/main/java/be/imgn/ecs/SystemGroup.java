@@ -25,9 +25,9 @@ public interface SystemGroup {
     ///
     /// @param delta the time step handed to the systems' [Delta] parameters
     /// @throws IllegalArgumentException if `delta` is negative, NaN or infinite
-    /// @throws IllegalStateException if a tick of this engine is running, as when a system ticks a group, if a
-    /// [Cursor] opened between ticks is open, or if applying a buffer meets a provisional handle whose own
-    /// buffer is not applied yet
+    /// @throws IllegalStateException if a tick of this engine is running, as when a system ticks a group, if an
+    /// observer is running, if a [Cursor] opened between ticks is open, or if applying a buffer meets a provisional
+    /// handle whose own buffer is not applied yet
     /// @since 0.1.0
     void tick(float delta);
 

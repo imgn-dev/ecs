@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
@@ -140,6 +141,17 @@ public final class Values {
     /// @return the edges, as indices into `systems`, by value then consumer
     /// @throws IllegalStateException if a use names a system absent from `systems`
     public List<Schedule.ValueEdge> edges(List<SystemInfo> systems) {
+        return edges(systems, Set.of());
+    }
+
+    /// Returns the provider-before-consumer edges of [#edges(List)], skipping the consumers that are observers, which
+    /// run outside every group's order.
+    ///
+    /// @param systems the engine's systems, which [Schedule] indexes
+    /// @param observers the observers, as `host#method`
+    /// @return the edges, as indices into `systems`, by value then consumer
+    /// @throws IllegalStateException if a use names neither a system of `systems` nor an observer
+    public List<Schedule.ValueEdge> edges(List<SystemInfo> systems, Set<String> observers) {
         var indices = new HashMap<String, Integer>();
         for (var i = 0; i < systems.size(); i++) {
             indices.put(systems.get(i).host() + "#" + systems.get(i).method(), i);
@@ -152,6 +164,9 @@ public final class Values {
                 continue;
             }
             for (var consumer : entry.getValue()) {
+                if (observers.contains(name(consumer))) {
+                    continue;
+                }
                 var index = index(indices, consumer);
                 if (Objects.equals(group, systems.get(index).group())) {
                     edges.add(new Schedule.ValueEdge(provider, index, entry.getKey()));

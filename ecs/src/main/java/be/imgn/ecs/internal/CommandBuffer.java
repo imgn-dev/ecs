@@ -199,7 +199,8 @@ public final class CommandBuffer {
     /// A run of adds and removes on one operand, and a creation with the run that follows it on the new entity, are
     /// applied together: the entity moves once, or is created, straight into the table the run ends in, then the
     /// added values are copied there in record order. The result is that of applying them one by one, without the
-    /// row moves through the tables in between.
+    /// row moves through the tables in between. A run holding a removal an observer observes is applied one by one,
+    /// so the observer captures the values as they are at that removal.
     ///
     /// @throws IllegalStateException if a provisional operand does not resolve: see [#resolve(long)]
     void apply() {
@@ -238,37 +239,44 @@ public final class CommandBuffer {
         }
     }
 
-    // Creates an entity in the table the adds and removes of [from, to) take it to, then copies their values.
+    // Creates an entity in the table the adds and removes of [from, to) take it to, then copies their values; or, when
+    // the run holds an observed removal, creates it empty and applies them one by one, so each removal captures the
+    // values as they are at that operation.
     private void createInto(int from, int to) {
+        if (observedRemoval(from, to)) {
+            var entity = world.createEntity(world.tables().root());
+            resolved[applied++] = entity;
+            oneByOne(entity, from, to);
+            return;
+        }
         var table = target(world.tables().root(), from, to);
         var entity = world.createEntity(table);
         resolved[applied++] = entity;
         var row = world.rowOf(entity);
         copyAdded(table, row, from);
         stampAdded(null, table, row, from, to);
+        recordAdded(null, table, entity, from, to);
     }
 
     // Applies the adds and removes of [from, to) to a live entity.
     private void change(long entity, int from, int to) {
         var source = world.tableOf(entity);
+        if (observedRemoval(from, to)) {
+            oneByOne(entity, from, to);
+            return;
+        }
         var target = target(source, from, to);
         if (target == source) {
             // Overwrites only, or a run that leaves the table and comes back: one by one, so the entity's row ends
             // where those moves put it.
-            for (var i = from; i < to; i++) {
-                var component = codes[i] >>> OP_BITS;
-                if ((codes[i] & OP_MASK) == ADD) {
-                    world.addFrom(entity, component, table(component), slots[i]);
-                } else {
-                    world.removeComponent(entity, component);
-                }
-            }
+            oneByOne(entity, from, to);
             return;
         }
         world.moveEntity(entity, source, target);
         var row = world.rowOf(entity);
         copyAdded(target, row, from);
         stampAdded(source, target, row, from, to);
+        recordAdded(source, target, entity, from, to);
     }
 
     // Stamps the adds of [from, to) that the target holds, each as applied one by one would: a fresh add when the
@@ -282,6 +290,51 @@ public final class CommandBuffer {
             var component = codes[i] >>> OP_BITS;
             if ((codes[i] & OP_MASK) == ADD && target.contains(component)) {
                 world.stampAdd(target, row, component, absentBefore(source, component, from, i));
+            }
+        }
+    }
+
+    // Applies the adds and removes of [from, to) to a live entity one by one, each through the world's own path.
+    private void oneByOne(long entity, int from, int to) {
+        for (var i = from; i < to; i++) {
+            var component = codes[i] >>> OP_BITS;
+            if ((codes[i] & OP_MASK) == ADD) {
+                world.addFrom(entity, component, table(component), slots[i]);
+            } else {
+                world.removeComponent(entity, component);
+            }
+        }
+    }
+
+    // Whether a removal in [from, to) is observed: such a run is applied one by one. With no removal observer, one
+    // test.
+    private boolean observedRemoval(int from, int to) {
+        var observers = world.observers();
+        if (observers == null || !observers.anyRemoveObserved()) {
+            return false;
+        }
+        for (var i = from; i < to; i++) {
+            if ((codes[i] & OP_MASK) == REMOVE && observers.removeObserved(codes[i] >>> OP_BITS)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Records the addition events of a run applied as one move: an add the target holds, of a component the entity
+    // lacked just before it, as Milestone 7's stamping decides. With no addition observer, one test.
+    private void recordAdded(@Nullable Table source, Table target, long entity, int from, int to) {
+        var observers = world.observers();
+        if (observers == null || !observers.anyAddObserved()) {
+            return;
+        }
+        for (var i = from; i < to; i++) {
+            var component = codes[i] >>> OP_BITS;
+            if ((codes[i] & OP_MASK) == ADD
+                    && observers.addObserved(component)
+                    && target.contains(component)
+                    && absentBefore(source, component, from, i)) {
+                observers.added(component, entity);
             }
         }
     }
@@ -393,6 +446,13 @@ public final class CommandBuffer {
         close();
     }
 
+    /// Empties the buffer after an observer pass applied it, keeping its range, resolution array and apply position:
+    /// the handles it created stay valid in later passes of the same flush, which ends by resetting it.
+    void drain() {
+        count = 0;
+        clearRecords();
+    }
+
     // Returns false if a fresh id was needed and none is left.
     private boolean close() {
         applied = 0;
@@ -400,13 +460,7 @@ public final class CommandBuffer {
             return true;
         }
         count = 0;
-        Arrays.fill(switches, 0, switchCount, null);
-        switchCount = 0;
-        for (var table : tables) {
-            if (table != null && table.size() != 0) {
-                table.clear();
-            }
-        }
+        clearRecords();
         rangeStart = nextSequence;
         if (SEQUENCES - nextSequence < MIN_SEQUENCES_LEFT) {
             if (!ids.available()) {
@@ -419,6 +473,16 @@ public final class CommandBuffer {
             rangeStart = 0;
         }
         return true;
+    }
+
+    private void clearRecords() {
+        Arrays.fill(switches, 0, switchCount, null);
+        switchCount = 0;
+        for (var table : tables) {
+            if (table != null && table.size() != 0) {
+                table.clear();
+            }
+        }
     }
 
     /// Returns the buffer's id.

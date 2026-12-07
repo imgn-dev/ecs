@@ -108,12 +108,18 @@ public abstract class Store<C> {
         }
     }
 
-    /// Checks that a structural change may be applied now: never during a tick, nor while a cursor opened between
-    /// ticks is open.
+    /// Checks that a structural change may be applied now: never from an observer, never during a tick, nor while a
+    /// cursor opened between ticks is open.
     ///
-    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     protected final void checkStructural() {
+        if (support.observing()) {
+            throw new IllegalStateException(
+                    "Structural Store calls cannot be made from an observer; record them through the observer's"
+                            + " Commands");
+        }
         if (support.frozen()) {
             throw new IllegalStateException(
                     support.ticking()
@@ -199,8 +205,8 @@ public abstract class Store<C> {
     /// @param value the value whose stored members are copied
     /// @throws NullPointerException if `value` is `null`
     /// @throws IllegalArgumentException if the handle is provisional or not alive
-    /// @throws IllegalStateException if the store is read-only, if a tick is running, or if a cursor opened between
-    /// ticks is open
+    /// @throws IllegalStateException if the store is read-only, if an observer is running, if a tick is running, or
+    /// if a cursor opened between ticks is open
     /// @since 0.1.0
     public abstract void add(long entity, C value);
 
@@ -209,8 +215,8 @@ public abstract class Store<C> {
     ///
     /// @param entity the entity's handle
     /// @throws IllegalArgumentException if the handle is provisional or not alive
-    /// @throws IllegalStateException if the store is read-only, if a tick is running, or if a cursor opened between
-    /// ticks is open
+    /// @throws IllegalStateException if the store is read-only, if an observer is running, if a tick is running, or
+    /// if a cursor opened between ticks is open
     /// @since 0.1.0
     public abstract void add(long entity);
 
@@ -228,8 +234,8 @@ public abstract class Store<C> {
     ///
     /// @param entity the entity's handle
     /// @throws IllegalArgumentException if the handle is provisional or not alive
-    /// @throws IllegalStateException if the store is read-only, if a tick is running, or if a cursor opened between
-    /// ticks is open
+    /// @throws IllegalStateException if the store is read-only, if an observer is running, if a tick is running, or
+    /// if a cursor opened between ticks is open
     /// @since 0.1.0
     public abstract void remove(long entity);
 }

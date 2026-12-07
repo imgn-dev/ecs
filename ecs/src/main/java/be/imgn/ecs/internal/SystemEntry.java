@@ -77,8 +77,12 @@ final class SystemEntry {
         return host.cast(bean);
     }
 
-    /// Checks that no tick runs, before a handle activates or deactivates systems at once.
+    /// Checks that no observer and no tick runs, before a handle activates or deactivates systems at once.
     static void checkToggle(WorldImpl world) {
+        checkState(
+                !world.observing(),
+                "Systems cannot be activated or deactivated from an observer: record it through the observer's"
+                        + " Commands");
         checkState(
                 !world.ticking(),
                 "Systems cannot be activated or deactivated during a tick: record it through Commands");

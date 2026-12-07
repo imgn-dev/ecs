@@ -18,7 +18,8 @@ public interface World {
     /// Creates an entity without components.
     ///
     /// @return the new entity's handle
-    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     long create();
 
@@ -26,7 +27,8 @@ public interface World {
     ///
     /// @param entity the entity's handle
     /// @throws IllegalArgumentException if the handle is provisional, or if the entity is not alive
-    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     void destroy(long entity);
 
@@ -45,7 +47,8 @@ public interface World {
     /// @throws NullPointerException if `component` is `null`
     /// @throws IllegalArgumentException if the value's class is not a component, or is two components at once, if
     /// the handle is provisional, or if the entity is not alive
-    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     void add(long entity, Object component);
 
@@ -60,7 +63,8 @@ public interface World {
     /// @throws NullPointerException if `component` is `null`
     /// @throws IllegalArgumentException if `component` is not a component type, if the handle is provisional, or if
     /// the entity is not alive
-    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     void add(long entity, Class<?> component);
 
@@ -71,7 +75,8 @@ public interface World {
     /// @throws NullPointerException if `component` is `null`
     /// @throws IllegalArgumentException if `component` is not a component type, if the handle is provisional, or if
     /// the entity is not alive
-    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     void remove(long entity, Class<?> component);
 
@@ -125,7 +130,7 @@ public interface World {
     /// @return the component's store
     /// @throws NullPointerException if `component` is `null`
     /// @throws IllegalArgumentException if `component` is not a component type
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if an observer is running, or if a tick is running
     /// @since 0.1.0
     <C> Store<C> store(Class<C> component);
 
@@ -134,7 +139,8 @@ public interface World {
     /// Tables are kept, even empty ones, so the systems' matches and the cached transitions stay. The arrays grow
     /// again by doubling when needed; the call allocates the shrunk arrays, so keep it off the hot path.
     ///
-    /// @throws IllegalStateException if a tick is running, or if a cursor opened between ticks is open
+    /// @throws IllegalStateException if an observer is running, if a tick is running, or if a cursor opened between
+    /// ticks is open
     /// @since 0.1.0
     void trim();
 
@@ -157,7 +163,7 @@ public interface World {
     /// has no requirement (no required component, no alternatives and no change filter: it would match every
     /// entity), if it can never match (a component both required and excluded, every alternative excluded, or a
     /// filtered component excluded), or if a tag is in a `changed` group
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if an observer is running, or if a tick is running
     /// @since 0.1.0
     Query query(Aspect aspect);
 
@@ -169,7 +175,7 @@ public interface World {
     /// [IllegalStateException]. Every call returns the same instance.
     ///
     /// @return the world's buffer
-    /// @throws IllegalStateException if a tick is running
+    /// @throws IllegalStateException if an observer is running, or if a tick is running
     /// @since 0.1.0
     Commands commands();
 }

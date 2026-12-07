@@ -26,10 +26,7 @@ public abstract class GeneratedSystem {
 
     private final SystemInfo info;
     private final @Nullable Object host;
-    private @Nullable StoreSupport stores;
-    private boolean started;
-    private int lastStart;
-    private int since;
+    private final StartClock clock = new StartClock();
 
     /// Creates a system without its host, as code generated before handles did.
     ///
@@ -87,7 +84,7 @@ public abstract class GeneratedSystem {
     /// @throws NullPointerException if `stores` is `null`
     /// @since 0.1.0
     public final void attach(StoreSupport stores) {
-        this.stores = requireNonNull(stores, "stores");
+        clock.attach(stores);
     }
 
     /// Starts a run that writes components or filters by change: the previous start becomes [#since()], the counter
@@ -100,15 +97,7 @@ public abstract class GeneratedSystem {
     /// @throws IllegalStateException if the engine did not attach the system
     /// @since 0.1.0
     protected final int begin() {
-        var stores = this.stores;
-        if (stores == null) {
-            throw new IllegalStateException("The system is not attached to a world: " + info);
-        }
-        var start = stores.advance();
-        since = started ? lastStart : start - Integer.MAX_VALUE;
-        lastStart = start;
-        started = true;
-        return start;
+        return clock.begin(info);
     }
 
     /// Returns the start of the system's previous run, or the first-run threshold; valid after [#begin()].
@@ -116,7 +105,7 @@ public abstract class GeneratedSystem {
     /// @return the beginning of this run's window, excluded
     /// @since 0.1.0
     protected final int since() {
-        return since;
+        return clock.since();
     }
 
     /// Raises the last start to a floor if it is older, for the world's clamp; engine-only. A system that never ran
@@ -125,9 +114,7 @@ public abstract class GeneratedSystem {
     /// @param floor the oldest start kept
     /// @since 0.1.0
     public final void clampStart(int floor) {
-        if (started && Stamps.newer(floor, lastStart)) {
-            lastStart = floor;
-        }
+        clock.clampStart(floor);
     }
 
     /// Runs the system once over every entity of its matching tables.

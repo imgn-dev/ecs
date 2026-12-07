@@ -136,6 +136,13 @@ public abstract class StoreSupport {
     /// @since 0.1.0
     public abstract void remove(long entity, int componentId);
 
+    /// Tells whether an observer of the world is running, during which structural changes are refused: an observer
+    /// records them through its own `Commands`.
+    ///
+    /// @return `true` while an observer runs
+    /// @since 0.1.0
+    public abstract boolean observing();
+
     /// Tells whether a tick of the world's engine is running.
     ///
     /// @return `true` during a tick

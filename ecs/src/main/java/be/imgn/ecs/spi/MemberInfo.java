@@ -3,10 +3,11 @@ package be.imgn.ecs.spi;
 import static be.imgn.gaia.core.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
-/// The common metadata of a host's members: their host, name and declaration index. Immutable.
+/// The common metadata of a host's members, its systems and its observers: their host, name and declaration index.
+/// Immutable.
 ///
 /// @since 0.1.0
-public abstract sealed class MemberInfo permits SystemInfo {
+public abstract sealed class MemberInfo permits SystemInfo, ObserverInfo {
 
     private final String host;
     private final String method;

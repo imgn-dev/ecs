@@ -13,8 +13,10 @@ import be.imgn.ecs.SystemGroup;
 import be.imgn.ecs.SystemHandle;
 import be.imgn.ecs.World;
 import be.imgn.ecs.spi.EngineContext;
+import be.imgn.ecs.spi.GeneratedObserver;
 import be.imgn.ecs.spi.GeneratedSystem;
 import be.imgn.ecs.spi.MemberInfo;
+import be.imgn.ecs.spi.ObserverInfo;
 import be.imgn.ecs.spi.PhaseDescriptor;
 import be.imgn.ecs.spi.StoreSupport;
 import be.imgn.ecs.spi.SystemContribution;
@@ -27,7 +29,9 @@ import be.imgn.inject.Inject;
 import be.imgn.inject.Singleton;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,6 +44,10 @@ import org.jspecify.annotations.Nullable;
 @Singleton
 @ExposeAs(Engine.class)
 public final class EngineImpl implements Engine {
+
+    private static final Comparator<GeneratedObserver> OBSERVER_ORDER = Comparator.<GeneratedObserver, String>comparing(
+                    observer -> observer.info().host())
+            .thenComparingInt(observer -> observer.info().declarationIndex());
 
     private final WorldImpl world;
     private final GeneratedSystem[] systems;
@@ -76,29 +84,25 @@ public final class EngineImpl implements Engine {
         var provided = new Values(values, uses);
         context = new Context(world, provided);
         var created = new ArrayList<GeneratedSystem>();
+        var observed = new ArrayList<GeneratedObserver>();
         for (var contribution : contributions) {
             created.addAll(List.of(contribution.create(context)));
+            observed.addAll(List.of(contribution.observers(context)));
         }
         context.built();
         systems = created.toArray(GeneratedSystem[]::new);
-        // Tracking starts once every host exists, so tables a host populated at construction get stamp columns too.
-        for (var system : systems) {
-            system.attach(world.support());
-            var info = system.info();
-            track(info, info.changed());
-            track(info, info.added());
-        }
-        for (var component : context.tracked()) {
-            world.track(component);
-        }
+        observed.sort(OBSERVER_ORDER);
+        var observers = observed.toArray(GeneratedObserver[]::new);
+        attach(observers);
         world.systems(systems);
+        var observerNames = observe(observers);
         masks = new AspectMasks[systems.length];
         var infos = new ArrayList<SystemInfo>(systems.length);
         for (var i = 0; i < systems.length; i++) {
             masks[i] = mask(systems[i]);
             infos.add(systems[i].info());
         }
-        schedule = new Schedule(infos, phases, provided.edges(infos));
+        schedule = new Schedule(infos, phases, provided.edges(infos, observerNames));
         for (var group : schedule.groups()) {
             var impl = group(group, schedule.order(group), schedule.flushes(group));
             groups.put(group, impl);
@@ -165,7 +169,41 @@ public final class EngineImpl implements Engine {
         return entries.containsKey(host.getName() + "#" + method);
     }
 
-    private void track(SystemInfo info, List<String> components) {
+    // Tracking starts once every host exists, so tables a host populated at construction get stamp columns too.
+    private void attach(GeneratedObserver[] observers) {
+        for (var system : systems) {
+            system.attach(world.support());
+            var info = system.info();
+            track(info, info.changed());
+            track(info, info.added());
+        }
+        for (var observer : observers) {
+            observer.attach(world.support());
+            var info = observer.info();
+            track(info, info.changed());
+            track(info, info.added());
+        }
+        for (var component : context.tracked()) {
+            world.track(component);
+        }
+    }
+
+    // Hands the world the observers with their buffers, once every component they track is tracked; returns their
+    // names, as `host#method`.
+    private Set<String> observe(GeneratedObserver[] observers) {
+        var names = new HashSet<String>();
+        if (observers.length != 0) {
+            @Nullable CommandBuffer[] buffers = new CommandBuffer[observers.length];
+            for (var i = 0; i < observers.length; i++) {
+                buffers[i] = context.buffer(observers[i].info());
+                names.add(observers[i].info().toString());
+            }
+            world.observers(new Observers(world, observers, buffers));
+        }
+        return names;
+    }
+
+    private void track(MemberInfo info, List<String> components) {
         for (var component : components) {
             var id = world.componentId(component);
             if (id < 0) {
@@ -205,8 +243,9 @@ public final class EngineImpl implements Engine {
     }
 
     private static IllegalStateException noDescriptor(MemberInfo member, String component) {
-        return new IllegalStateException("System " + member.host() + "#" + member.method() + " uses component "
-                + component + ", which has no descriptor: compile it with ecs-processor");
+        return new IllegalStateException(
+                (member instanceof ObserverInfo ? "Observer " : "System ") + member.host() + "#" + member.method()
+                        + " uses component " + component + ", which has no descriptor: compile it with ecs-processor");
     }
 
     private void match(Table table) {
@@ -219,7 +258,7 @@ public final class EngineImpl implements Engine {
     }
 
     // Buffers are keyed by host and declaration index, which identify a member whichever MemberInfo instance names it.
-    private record MemberKey(String host, int declarationIndex) {}
+    private record MemberKey(String host, int declarationIndex, boolean observer) {}
 
     private static final class Context implements EngineContext {
         private final WorldImpl world;
@@ -312,7 +351,8 @@ public final class EngineImpl implements Engine {
             requireNonNull(member, "member");
             checkState(!built, "Buffers are created only while the engine is built");
             return buffers.computeIfAbsent(
-                            new MemberKey(member.host(), member.declarationIndex()), key -> new CommandBuffer(world))
+                            new MemberKey(member.host(), member.declarationIndex(), member instanceof ObserverInfo),
+                            key -> new CommandBuffer(world))
                     .commands();
         }
 
@@ -337,7 +377,7 @@ public final class EngineImpl implements Engine {
 
         @Nullable
         CommandBuffer buffer(MemberInfo member) {
-            return buffers.get(new MemberKey(member.host(), member.declarationIndex()));
+            return buffers.get(new MemberKey(member.host(), member.declarationIndex(), member instanceof ObserverInfo));
         }
     }
 }

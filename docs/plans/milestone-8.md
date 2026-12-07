@@ -316,3 +316,45 @@ workload, exactly 0 bytes.
 - Every allocation test reads exactly 0 bytes.
 - Every benchmark meets its threshold, and the non-regression ratios hold.
 - An implementation review by a separate agent, its blockers and majors fixed.
+
+## Runtime notes for the processor
+
+What `m8-runtime` built, which the generated code follows exactly:
+
+- **`ObserverInfo(host, method, declarationIndex, event, observed, components...)`**: `observed` is the observed
+  component's binary name for `ADD`/`REMOVE` and `null` for `CREATE`/`DESTROY` (IAE otherwise); `components` are the
+  component parameters in order, `@Nullable` ones included. The default `all()` is the observed component followed by
+  every component parameter (duplicates dropped): chain `withAspect(all, none, any)` whenever an observer has a
+  `@Nullable` parameter or an aspect annotation, then `withChanges(changed, added)` when a list is non-empty, then
+  `withCaptured(captured)` for a removal observer with anything to capture (`withCaptured` on `ADD`/`CREATE` throws
+  ISE). `captured` lists every component parameter and every component of the change filters.
+- **Declaration indices** number the host's members, systems and observers alike, in declaration order. The engine
+  keys buffers by (host, declaration index, kind), so separate numberings would also work, but the order of
+  observers (host binary name, declaration index) follows them.
+- **`GeneratedObserver(ObserverInfo info, Object host)`**; `match(int tableId, boolean matched)` is engine-only and
+  called for every table. The match flags are **not a field**: Checkstyle's `VisibilityModifier` rules out a
+  protected array, so generated code reads `protected final boolean[] matches()` once into a local at the top of
+  `dispatch` (`var matches = matches();`); the array is replaced only when a table is created, which never happens
+  during a dispatch.
+- **`begin()`, `since()`, `end()`** as in the contract: `begin()` and `since()` share `GeneratedSystem`'s
+  implementation; `end()` advances the counter once, in the `finally` of a begun batch.
+- **`EventBatch`**: `size()`, `entity(i)`, `tableId(i)` (the id of `source(i)`, the table the aspect is matched
+  against), `source(i)`, `table(i)`, `row(i)`. For additions and creations `table(i) == source(i)`; for removals and
+  destructions `table(i)` is the engine's side table, one per removal event key, whose columns are the union of the
+  captured components of that key's observers: a component the captured entity's `source(i)` lacks has a stale cell,
+  so `@Nullable` presence is read from `source(i)` (`source.column(idN) >= 0`). The side table tracks exactly the
+  captured components the world tracks, and its stamp cells are copies of the source row's.
+- **`SystemContribution.observers(EngineContext)`** returns `new GeneratedObserver[0]` by default; the engine calls
+  `create` then `observers` once each, on every contribution, before the context is closed, so `observers` may call
+  `context.commands(info)`, `context.query(info, ...)` (both forms), `context.storeComponentId(info, ...)`,
+  `context.componentId(...)` and `context.value(...)` with an `ObserverInfo`.
+- **Recording**: the engine sets the observer's buffer's `recording` flag around `dispatch`, so stores owned by it
+  write only then (`Store.checkOwnerRunning`).
+- **Values**: observers' `ValueUse`s join `values()` with `provides = false`; the engine checks them and gives them no
+  schedule edge.
+- **The guard**: `Store.checkStructural()` throws ISE while an observer runs (`StoreSupport.observing()`, a new
+  abstract method), before the frozen checks; generated stores need no change.
+- **Query parameters** of observers are parameter queries (`Queries.begin`/`reset`/`end` as for systems): their
+  cursors never count toward the world's open cursors.
+- **Unchanged generated code** keeps passing: no generated code uses the new types yet; the observers of
+  `ObserversTest` in `ecs`'s tests show the dispatch shape (match flags read once, `begin`/`end` around the loop).

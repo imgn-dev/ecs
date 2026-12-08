@@ -238,9 +238,9 @@ public abstract sealed class QueryState extends LeftPadding implements TableList
         return false;
     }
 
-    /// Allocates a holder of stamp columns for a scan of the matched tables: one slot per listed component of
-    /// each group, changed groups first, then added groups. [#stampColumns(Table, int[][][])] fills it once per
-    /// table, so the rows are tested without reading the table's holder again. Empty for a query without change
+    /// Allocates a holder of stamp columns for a scan of the matched tables: one slot per listed component of each
+    /// group, changed groups first, then added groups. [#stampColumns(Table, int\[\]\[\]\[\])] fills it once
+    /// per table, so the rows are tested without reading the table's holder again. Empty for a query without change
     /// filters.
     ///
     /// @return the holder

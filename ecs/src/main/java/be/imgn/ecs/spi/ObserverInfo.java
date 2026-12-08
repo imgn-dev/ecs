@@ -11,8 +11,8 @@ import org.jspecify.annotations.Nullable;
 /// The metadata of an observer, reported to the engine by its generated contribution. Immutable.
 ///
 /// The constructor takes what every observer has; the aspect, the change filters and the captured components are
-/// set through copies, [#withAspect(String[], String[], String[])], [#withChanges(String[], String[])] and
-/// [#withCaptured(String[])], each only when it differs from the default.
+/// set through copies, [#withAspect(String\[\], String\[\], String\[\])], [#withChanges(String\[\], String\[\])] and
+/// [#withCaptured(String\[\])], each only when it differs from the default.
 ///
 /// @since 0.1.0
 public final class ObserverInfo extends MemberInfo {
@@ -24,7 +24,7 @@ public final class ObserverInfo extends MemberInfo {
     private final List<String> captured;
 
     /// Creates an observer's metadata, whose aspect is the observed component and the component parameters until
-    /// [#withAspect(String[], String[], String[])] sets another.
+    /// [#withAspect(String\[\], String\[\], String\[\])] sets another.
     ///
     /// @param host the host class's binary name
     /// @param method the observer method's name

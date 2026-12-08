@@ -34,7 +34,7 @@ public final class SystemInfo extends MemberInfo {
     }
 
     /// Creates the metadata of a system that may be annotated `@Flush`, whose aspect is its component parameters
-    /// until [#withAspect(String[], String[], String[])] sets another.
+    /// until [#withAspect(String\[\], String\[\], String\[\])] sets another.
     ///
     /// @param host the host class's binary name
     /// @param method the system method's name
@@ -92,7 +92,7 @@ public final class SystemInfo extends MemberInfo {
 
     /// Returns a copy of this metadata with change filters: the method's `@Changed` and `@Added` lists.
     /// Their components are already in the aspect's required set, which
-    /// [#withAspect(String[], String[], String[])] gives.
+    /// [#withAspect(String\[\], String\[\], String\[\])] gives.
     ///
     /// @param changed the binary names of the `@Changed` components, of which one must have changed; empty if none
     /// @param added the binary names of the `@Added` components, of which one must have been added; empty if none

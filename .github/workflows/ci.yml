@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # verify runs the whole quality pipeline: the unit tests, the end-to-end
+      # tests in ecs-tests, the guide's examples and link checks in ecs-docs, and
+      # the benchmarks' correctness and allocation tests. It runs no JMH
+      # measurement: the benchmarks run by hand.
+      - name: Build and verify
+        run: ./mvnw -B --no-transfer-progress clean verify
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: '*/target/surefire-reports/'
+          if-no-files-found: ignore

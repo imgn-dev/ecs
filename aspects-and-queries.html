@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aspects and queries · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html" aria-current="page">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="aspects-and-queries">Aspects and queries</h1>
+<h2 id="aspects">Aspects</h2>
+<p>A system's <em>aspect</em> is the set of entities it runs on. Its component parameters give the components the entities must
+have; annotations on the method refine it without adding parameters:</p>
+<ul>
+<li><a href="api/latest/be.imgn.ecs/be/imgn/ecs/With.html"><code>@With</code></a> requires components the system does not take, such as tags;</li>
+<li><a href="api/latest/be.imgn.ecs/be/imgn/ecs/Without.html"><code>@Without</code></a> excludes the entities that have any of the components;</li>
+<li><a href="api/latest/be.imgn.ecs/be/imgn/ecs/WithAny.html"><code>@WithAny</code></a> requires at least one of the components.</li>
+</ul>
+<pre><code class="language-java">public class Weather {
+    @Climate
+    @Without(Frozen.class)
+    void warm(Temperature temperature) {
+        temperature.degrees(temperature.degrees() + 1);
+    }
+}
+</code></pre>
+<p><code>warm</code> runs on every entity with a <code>Temperature</code> and without the <code>Frozen</code> tag. Matching is decided once per table,
+when the table is created, never per entity: an aspect costs nothing while the group ticks.</p>
+<p>An aspect used in several places becomes an annotation of its own, marked
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/AspectAnnotation.html"><code>@AspectAnnotation</code></a>:</p>
+<pre><code class="language-java">@AspectAnnotation(
+        withAny = {Enemy.class, Boss.class},
+        without = Frozen.class)
+@Target({ElementType.METHOD, ElementType.PARAMETER})
+public @interface ActiveFoe {}
+</code></pre>
+<pre><code class="language-java">@Climate
+@ActiveFoe
+void raise(@Read Position position) {
+    raised++;
+}
+</code></pre>
+<p>A component both required and excluded makes the aspect impossible, which fails to compile.</p>
+<h2 id="optional-components">Optional components</h2>
+<p>A component parameter marked <code>@Nullable</code> (from JSpecify) is optional: the system runs on the entities that have the
+other components, and receives <code>null</code> where this one is missing.</p>
+<pre><code class="language-java">public class Cooling {
+    @Climate
+    void cool(Temperature temperature, @Nullable Insulation insulation) {
+        float loss = insulation == null ? 2 : 2 * insulation.factor();
+        temperature.degrees(temperature.degrees() - loss);
+    }
+}
+</code></pre>
+<p>Whether a table holds the component is decided once per table, so the generated loop tests no presence per entity.</p>
+<h2 id="queries">Queries</h2>
+<p>A system runs over its own aspect. To look at <em>other</em> entities, such as the fires near each body, it takes a
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/Query.html"><code>Query</code></a>: a live view of the entities matching another aspect, which counts them, tests one,
+and iterates them with a <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Cursor.html"><code>Cursor</code></a>. Values are read, and written, through stores.</p>
+<h3 id="query-parameters">Query parameters</h3>
+<p>A <code>Query</code> parameter carries its aspect as annotations, <code>@With</code> and the rest, or an aspect annotation:</p>
+<pre><code class="language-java">@Heat
+void heat(
+        Temperature temperature,
+        @Read Position position,
+        @With(Burning.class) Query fires,
+        @Read Store&lt;Position&gt; positions) {
+    for (var cursor = fires.cursor(); cursor.next(); ) {
+        positions.read(cursor, fire);
+        if (Math.abs(fire.x() - position.x()) &lt;= 1 &amp;&amp; Math.abs(fire.y() - position.y()) &lt;= 1) {
+            temperature.degrees(temperature.degrees() + 5);
+        }
+    }
+}
+</code></pre>
+<p><code>positions.read(cursor, fire)</code> copies the values at the cursor's row into <code>fire</code>, a value the host made once. A query
+parameter is usable only while its system runs, and so are its cursors: the generated code takes every cursor back
+after each call, so a <code>break</code> out of the loop leaks nothing.</p>
+<p>A query costs a cursor step and a store read per entity: it is the tool for cross-entity lookups, not for bulk work.
+A loop that touches every entity of a set belongs in a system of its own.</p>
+<h3 id="queries-outside-systems">Queries outside systems</h3>
+<p>Code between ticks builds its queries with <a href="api/latest/be.imgn.ecs/be/imgn/ecs/World.html"><code>world.query</code></a>, from an
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/Aspect.html"><code>Aspect</code></a>, once, at setup:</p>
+<pre><code class="language-java">var frozen = world.query(Aspect.with(Frozen.class, Temperature.class));
+var temperature = world.newValue(Temperature.class);
+var temperatures = world.store(Temperature.class);
+</code></pre>
+<pre><code class="language-java">try (var cursor = frozen.cursor()) {
+    while (cursor.next()) {
+        temperatures.read(cursor, temperature);
+        total += temperature.degrees();
+    }
+}
+</code></pre>
+<p><code>contains(entity)</code> takes constant time; <code>count()</code> adds up the sizes of the matching tables, one step per table, and
+with change filters tests each row:</p>
+<pre><code class="language-java">int count = frozen.count();
+boolean held = frozen.contains(frozenBody);
+</code></pre>
+<p><code>Aspect.with(...)</code> takes <code>.without(...)</code> and <code>.withAny(...)</code> too. A world query is for code between ticks; during a
+tick, systems use query parameters.</p>
+<h3 id="cursors">Cursors</h3>
+<p><code>cursor()</code> hands out a cursor from a small pool the query owns, so iterating allocates nothing. Nested loops over the
+same query take one cursor each, up to the pool's depth, four by default:</p>
+<pre><code class="language-java">var injector = Injector.builder()
+        .bind(EngineConfig.class, EngineConfig.defaults().cursorPoolDepth(8))
+        .build();
+</code></pre>
+<p>A cursor returns to its pool when <code>next()</code> returns <code>false</code>, or when it is closed: a loop between ticks that may stop
+early closes its cursor with try-with-resources. <code>newCursor()</code> creates a dedicated cursor instead, for code that keeps
+one.</p>
+<p>While a cursor opened between ticks is open, the world's structure is frozen, as during a tick: changes go through
+<code>world.commands()</code> and apply when the last cursor closes
+(<a href="structural-changes.html#the-frozen-structure">The frozen structure</a>).</p>
+
+</main>
+</div>
+</body>
+</html>

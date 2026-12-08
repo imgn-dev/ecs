@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Systems · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html" aria-current="page">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="systems">Systems</h1>
+<h2 id="declaring-systems">Declaring systems</h2>
+<p>There is no <code>@System</code> annotation: the name would shadow <code>java.lang.System</code> in every class that imports it. A system
+is a method annotated in one of three ways:</p>
+<ul>
+<li>with a <strong>group annotation</strong>, an annotation type marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/GroupingAnnotation.html"><code>@GroupingAnnotation</code></a>,
+such as the shipped <code>@Update</code>;</li>
+<li>with a <strong>phase annotation</strong>, an annotation type marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/PhaseAnnotation.html"><code>@PhaseAnnotation</code></a>, such
+as the shipped <code>@PreUpdate</code>;</li>
+<li>with <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Standalone.html"><code>@Standalone</code></a>, for a system outside every group, ticked through its handle.</li>
+</ul>
+<p>A group annotation is an annotation type you declare, or a shipped one. Every method it marks is a system of that
+group, and the annotation is the group's key:</p>
+<pre><code class="language-java">@GroupingAnnotation
+@Target(ElementType.METHOD)
+public @interface Physics {}
+</code></pre>
+<pre><code class="language-java">public class Movement {
+    @Physics
+    void move(Position position, @Read Velocity velocity, @Delta float delta) {
+        position.x(position.x() + velocity.dx() * delta);
+        position.y(position.y() + velocity.dy() * delta);
+    }
+}
+</code></pre>
+<p>A phase annotation names its group and where it runs within the group's tick, here after the main phase; its systems
+belong to that group:</p>
+<pre><code class="language-java">@PhaseAnnotation(group = Physics.class, after = Physics.class)
+@Target(ElementType.METHOD)
+public @interface Settle {}
+</code></pre>
+<pre><code class="language-java">public class Bounds {
+    @Settle
+    void clamp(Position position) {
+        position.x(Math.clamp(position.x(), 0, 100));
+        position.y(Math.clamp(position.y(), 0, 100));
+    }
+}
+</code></pre>
+<p>A standalone system belongs to no group:</p>
+<pre><code class="language-java">public class Teleports {
+    @Standalone
+    void home(Position position) {
+        position.x(0);
+        position.y(0);
+    }
+}
+</code></pre>
+<p>Ticking the group runs its phases in order; a standalone system runs only when its handle is ticked:</p>
+<pre><code class="language-java">// move, then clamp
+engine.systems(Physics.class).tick(0.5f);
+// runs only when ticked
+engine.system(Teleports.class, &quot;home&quot;).tick(0);
+</code></pre>
+<p>A method that carries system annotations, such as <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Interval.html"><code>@Interval</code></a>, but none of the three is
+not a system, and fails to compile:</p>
+<pre class="invalid"><code class="language-java">public class Autosave {
+    @Interval(5)
+    void save() {}
+}
+</code></pre>
+<pre><code class="language-text">@Interval applies to systems, and save has no group, phase or @Standalone annotation: add one, or remove @Interval
+</code></pre>
+<h2 id="parameters">Parameters</h2>
+<p>A system's parameters say what it works on, and the processor checks each one. A per-entity system takes:</p>
+<ul>
+<li><strong>components</strong>, the entity's own: an accessor component reads and writes its columns, a field component is copied in
+before the call and back after it. Mark a component <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Read.html"><code>@Read</code></a> when the system only reads it:
+a <code>@Read</code> field component is not copied back, and the engine knows the system leaves it alone.</li>
+<li>a <code>long</code> marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/EntityId.html"><code>@EntityId</code></a>, the handle of the entity the call is for;</li>
+<li>a <code>float</code> marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Delta.html"><code>@Delta</code></a>, the delta given to the group's tick;</li>
+<li><a href="api/latest/be.imgn.ecs/be/imgn/ecs/Commands.html"><code>Commands</code></a> and <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Store.html"><code>Store</code></a> parameters, to change the world's
+structure and reach other entities' components: <a href="structural-changes.html#commands">Structural changes</a>;</li>
+<li><a href="api/latest/be.imgn.ecs/be/imgn/ecs/RelationStore.html"><code>RelationStore</code></a> parameters, a <code>Store</code> that also walks a relationship's sources:
+<a href="relationships.html">Relationships</a>;</li>
+<li>the <a href="api/latest/be.imgn.ecs/be/imgn/ecs/World.html"><code>World</code></a>, for what the other parameters don't cover, such as a handle's liveness;</li>
+<li><a href="api/latest/be.imgn.ecs/be/imgn/ecs/Query.html"><code>Query</code></a> parameters, to iterate another set of entities:
+<a href="aspects-and-queries.html#query-parameters">Query parameters</a>;</li>
+<li>provided values, read from another system: <a href="provided-values.html">Provided values</a>.</li>
+</ul>
+<p>A component parameter marked <code>@Nullable</code> is optional: the system also runs for entities without it, and receives
+<code>null</code> there (<a href="aspects-and-queries.html#optional-components">Optional components</a>).</p>
+<p>Here a system ages every entity with an <code>Age</code>, and records the destruction of the ones that reach three ticks:</p>
+<pre><code class="language-java">public class Lifetime {
+    @Physics
+    void age(Age age, @EntityId long entity, Commands commands) {
+        age.ticks(age.ticks() + 1);
+        if (age.ticks() == 3) {
+            commands.destroy(entity);
+        }
+    }
+}
+</code></pre>
+<p>The destruction is recorded, not applied: the world's structure does not change while a group ticks, and the
+recorded changes are applied once the tick ends.</p>
+<h2 id="system-kinds">System kinds</h2>
+<p>What a system runs over follows from its parameters and annotations; there is nothing else to declare.</p>
+<h3 id="per-entity-systems">Per-entity systems</h3>
+<p>A system that requires components, through its component parameters or its aspect annotations, runs once per entity
+that has them all. The generated code walks every table holding those components, row by row, and calls the method
+with the row's components in place: no lookup, no allocation, no virtual dispatch per entity. <code>Lifetime.age</code> above,
+and every system of <a href="#declaring-systems">Declaring systems</a>, are per-entity systems.</p>
+<h3 id="no-entity-and-interval-systems">No-entity and interval systems</h3>
+<p>A system that requires no component runs once per tick of its group. It takes no component and no <code>@EntityId</code>;
+its other parameters are those of a per-entity system: <code>@Delta</code>, <code>World</code>, <code>Commands</code>, <code>Store</code>, <code>RelationStore</code> and
+<code>Query</code> parameters, and provided values:</p>
+<pre><code class="language-java">@Physics
+void count() {
+    frames++;
+}
+</code></pre>
+<p><a href="api/latest/be.imgn.ecs/be/imgn/ecs/Interval.html"><code>@Interval</code></a> runs a system, per-entity or not, at most once per tick, once its interval
+has accumulated; its <code>@Delta</code> is then the interval, not the tick's delta:</p>
+<pre><code class="language-java">@Physics
+@Interval(1)
+void autosave(@Delta float delta) {
+    saved += delta;
+}
+</code></pre>
+<p>Each tick adds its delta to the system's accumulator, which is clamped to twice the interval: a long tick runs the
+system once, not once per interval it covers, and the following ticks do not run it to catch up. With ticks of 0.5,
+<code>autosave</code> runs every second tick, each time with a delta of 1.</p>
+
+</main>
+</div>
+</body>
+</html>

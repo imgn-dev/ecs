@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html" aria-current="page">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="testing">Testing</h1>
+<h2 id="testing-systems">Testing systems</h2>
+<p>A system is a method, and could be tested by calling it with hand-made components. That tests little: what matters is
+what the system does to the world, with its aspect, its buffer and its place in the schedule. <code>ecs-testing</code> builds a
+real engine for one test, small enough to reason about:</p>
+<pre><code class="language-xml">&lt;dependency&gt;
+    &lt;groupId&gt;be.imgn.ecs&lt;/groupId&gt;
+    &lt;artifactId&gt;ecs-testing&lt;/artifactId&gt;
+    &lt;version&gt;${ecs.version}&lt;/version&gt;
+    &lt;scope&gt;test&lt;/scope&gt;
+&lt;/dependency&gt;
+</code></pre>
+<p><a href="api/latest/be.imgn.ecs.testing/be/imgn/ecs/testing/TestEngine.html"><code>TestEngine</code></a> builds an injector and an engine, keeping only the hosts and groups
+the test names, and closes both at the end:</p>
+<pre><code class="language-java">try (var test = TestEngine.builder().hosts(Poison.class).build()) {
+    var world = test.world();
+    long rat = world.create();
+    var health = world.newValue(Health.class);
+    health.points(3);
+    world.add(rat, health);
+    world.add(rat, Poisoned.class);
+
+    test.tick(Battle.class, 1);
+</code></pre>
+<p><code>hosts(Poison.class)</code> keeps <code>Poison</code>'s systems and observers and builds no other: the other hosts on the test
+class path are not even created, so their systems cannot interfere, however many the module holds. inject still
+checks their dependencies, so whatever they inject must be bound. <code>groups(...)</code> filters by group the same way. Both
+are the <a href="modularity.html#filters">filters</a> of the engine's configuration, combined with any filter the test's own
+configuration sets.</p>
+<h2 id="assertions">Assertions</h2>
+<p><a href="api/latest/be.imgn.ecs.testing/be/imgn/ecs/testing/EcsAssertions.html"><code>EcsAssertions.assertThat</code></a> starts AssertJ assertions on the test engine's
+world, between ticks:</p>
+<pre><code class="language-java">assertThat(test)
+        .entity(rat)
+        .has(Poisoned.class)
+        .component(Health.class)
+        .extracting(Health::points)
+        .isEqualTo(2);
+</code></pre>
+<pre><code class="language-java">assertThat(test).entity(rat).isDestroyed();
+assertThat(test).hasEntitiesMatching(Aspect.with(Health.class), 0);
+</code></pre>
+<p><code>entity</code> checks an entity's liveness and components, tags included; <code>component</code> reads a copy of a component into a
+new value of either shape and continues with AssertJ's own assertions on it. Counting by aspect reuses one query per
+aspect for the whole test. A failure names the entity by its handle, in hexadecimal, and says what the world holds
+instead: which components it lacks, or that it is destroyed.</p>
+<h2 id="configuring-the-engine">Configuring the engine</h2>
+<p>The builder takes the engine's configuration with <code>config(EngineConfig)</code>, and binds a bean in the injector with
+<code>bind(type, instance)</code>: a fixed clock, a fake network, a recording service. An <code>EngineConfig</code> cannot be bound that way,
+since the builder adds its filters to the configuration it is given. <code>property(name, value)</code> and <code>properties(map)</code> set
+properties on the test's injector, which inject's conditions read before system properties: a test of a conditional host
+sets them there, and tests running at the same time never see each other's.</p>
+<p>A test of <a href="parallelism.html#workers">parallelism</a> passes a configuration with workers, and compares the outcome with
+the same test run without them: under the parallel contract, both must be equal.</p>
+
+</main>
+</div>
+</body>
+</html>

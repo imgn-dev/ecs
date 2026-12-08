@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Templates · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html" aria-current="page">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="templates">Templates</h1>
+<p>Games create many entities of the same kind: goblins in a wave, bullets, particles. Building each one component by
+component moves its row once per component added. A template holds the component values of a kind once, built at
+setup, and each spawn creates the entity straight in its final table, with one cell copy per column.</p>
+<h2 id="building-a-template">Building a template</h2>
+<p><a href="api/latest/be.imgn.ecs/be/imgn/ecs/World.html"><code>world.template()</code></a> returns a <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Template.html"><code>Template.Builder</code></a>; <code>with</code> adds a
+component value and <code>tag</code> a tag, and <code>build()</code> returns the immutable <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Template.html"><code>Template</code></a>:</p>
+<pre><code class="language-java">var health = world.newValue(Health.class);
+health.points(30);
+goblin = world.template()
+        .with(world.newValue(Position.class))
+        .with(health)
+        .tag(Enemy.class)
+        .build();
+</code></pre>
+<p><code>with</code> copies the value when it is called, so the host can reuse <code>health</code> afterwards; adding a component a second
+time replaces it, and a data component passed to <code>tag</code> throws <code>IllegalArgumentException</code>. Building a template
+allocates and is refused during a tick; spawning one does not allocate. Build templates at setup, in a host's
+constructor or a singleton's, and keep them: a template belongs to the world that built it, and another world
+refuses it with <code>IllegalArgumentException</code>.</p>
+<h2 id="deriving-a-template">Deriving a template</h2>
+<p><code>derive()</code> starts a builder from an existing template, to make a variant without repeating its components:</p>
+<pre><code class="language-java">archer = goblin.derive().with(new Bow()).build();
+</code></pre>
+<p>The base template is unchanged. An archer is a goblin with a bow, spawned in its own table.</p>
+<h2 id="spawning">Spawning</h2>
+<p>A system spawns through its buffer, as it creates: <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Commands.html"><code>commands.spawn(template)</code></a> returns a
+provisional handle, and the entity appears at the flush. Between ticks,
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/World.html"><code>world.spawn(template)</code></a> creates it at once:</p>
+<pre><code class="language-java">long archer = world.spawn(enemies.archer());
+</code></pre>
+<p>A spawn is a creation followed by the template's additions: observers see one <code>@OnCreate</code>, then one <code>@OnAdd</code> per
+component, in one round, and <code>@Added</code> systems see each component once. The checks are those of <code>create</code>: during a
+tick, <code>world.spawn</code> throws <code>IllegalStateException</code>, and so does <code>commands.spawn</code> on a buffer that is not recording.</p>
+<h2 id="per-spawn-values">Per-spawn values</h2>
+<p>Values that differ per entity, such as a position, are added after the spawn, on the same handle:</p>
+<pre><code class="language-java">@Wave
+void spawn(Commands commands, Store&lt;Position&gt; positions) {
+    for (int i = 0; i &lt; 10; i++) {
+        long goblin = commands.spawn(enemies.goblin());
+        at.x(i * 2);
+        positions.add(commands, goblin, at);
+    }
+    commands.spawn(enemies.archer());
+}
+</code></pre>
+<p>The template already holds a <code>Position</code>, so the add overwrites it. In a buffer, a spawn and the adds and removes that
+follow it on its handle are applied together: the entity is created in the table it ends up in, the template's cells
+are copied, then the run's values overwrite them, with no row moved. The result is that of applying the operations
+one by one, events and change stamps included.</p>
+<h2 id="templates-and-relationships">Templates and relationships</h2>
+<p>A template may hold a relationship, such as a <code>ChildOf</code> naming a parent: every spawn is then linked under that
+target. <code>build()</code> checks the target is alive. If the target dies later, a spawn applies the relationship's policy as if
+the target had just been destroyed: <code>REMOVE</code> spawns the entity without the relationship, <code>DESTROY_SOURCE</code> destroys it
+once spawned, and <code>NONE</code> stores it unlinked; between ticks, <code>world.spawn</code> throws <code>IllegalArgumentException</code> instead. A
+template can be written to a stream and read into another world, as <a href="serialization.html#templates">snapshots</a> describe.</p>
+
+</main>
+</div>
+</body>
+</html>

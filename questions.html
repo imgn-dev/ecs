@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questions · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html" aria-current="page">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="questions">Questions</h1>
+<h2 id="where-is-system">Where is <code>@System</code>?</h2>
+<p>There is no <code>@System</code> annotation: the name would shadow <code>java.lang.System</code> in every class that imports it. A system
+is a method annotated in one of three ways: with a group annotation, an annotation type marked
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/GroupingAnnotation.html"><code>@GroupingAnnotation</code></a> such as the shipped <code>@Update</code>; with a phase annotation,
+an annotation type marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/PhaseAnnotation.html"><code>@PhaseAnnotation</code></a> such as the shipped <code>@PreUpdate</code>; or
+with <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Standalone.html"><code>@Standalone</code></a>, for a system outside every group.
+<a href="systems.html#declaring-systems">Declaring systems</a> shows each way.</p>
+<h2 id="why-does-my-system-not-run">Why does my system not run?</h2>
+<p>A system runs when its group is ticked and, for a per-entity system, it has rows to run on; a no-entity system runs
+once per tick of its group whatever the world holds. Check, in that order:</p>
+<ul>
+<li>that something calls <code>tick</code> on its group, <code>engine.systems(G).tick(delta)</code>; a phase runs with its group, a
+standalone system only through its handle (<a href="scheduling.html#groups-and-phases">scheduling</a>);</li>
+<li>that entities have every component its parameters and its aspect require, and none it excludes
+(<a href="aspects-and-queries.html#aspects">aspects</a>);</li>
+<li>that it is active (<a href="handles-and-activation.html#activation">handles and activation</a>), and for an interval system,
+that its interval has elapsed;</li>
+<li>that the engine built it: a <a href="modularity.html#filters">filter</a> or an inject condition may have left its host out.
+<code>engine.hasSystem(Host.class, &quot;method&quot;)</code> answers that one.</li>
+</ul>
+<h2 id="why-can-a-system-not-add-a-component-directly">Why can a system not add a component directly?</h2>
+<p>Adding and removing components moves rows between tables, and the tables are what the running systems iterate. So
+during a tick the structure is frozen, and a system records its changes on its <code>Commands</code>, applied when the group's
+tick ends or at a flush point (<a href="structural-changes.html#commands">structural changes</a>). Values are never frozen: a
+system writes the components it is given, and reaches other entities' through a store.</p>
+<h2 id="can-i-keep-a-component-i-was-given">Can I keep a component I was given?</h2>
+<p>No. A component parameter is a view placed on one row for one call: kept in a field, it shows whichever row it is
+placed on next, or nothing at all. Keep the entity's handle instead, and read the component when it is needed,
+through a store into a value of your own (<a href="world.html#reading-and-writing-values">reading and writing values</a>).</p>
+<h2 id="why-can-a-component-not-be-a-record-or-a-final-class">Why can a component not be a record or a final class?</h2>
+<p>The engine stores a component's values in columns and generates a subclass that reads and writes them: an accessor
+interface or class is implemented over the columns, and a class with fields is filled from them. A <code>final</code> class, a
+record or an enum cannot be extended, so it is a compile error, with the others listed in
+<a href="components.html#what-does-not-compile">what does not compile</a>.</p>
+<h2 id="accessors-or-fields">Accessors or fields?</h2>
+<p>Accessors, in the systems that run every frame: they read and write the columns directly, where a class with fields
+is copied in and out around every call. <a href="performance.html#why-accessors-are-faster">Performance</a> has the measurements.
+Fields are fully supported and read more naturally; they suit components that only rare systems touch.</p>
+<h2 id="why-did-engine-build-fail-with-recompile">Why did engine build fail with &quot;recompile&quot;?</h2>
+<p>A system was compiled against another version of a component than the one on the path, so the layouts disagree, or
+the component is missing. The message names the system, its module and what to recompile
+(<a href="modularity.html#several-modules">several modules</a>).</p>
+<h2 id="is-ecs-thread-safe">Is ecs thread-safe?</h2>
+<p>An engine is used from one thread at a time: the thread that ticks it, which also runs the code between ticks. Its
+workers are its own business, and with them a group's systems run in parallel under a contract that keeps the results
+those of a sequential run (<a href="parallelism.html#the-parallel-contract">the parallel contract</a>). Two engines, each ticked
+from its own thread, share nothing.</p>
+<h2 id="can-the-workers-be-virtual-threads">Can the workers be virtual threads?</h2>
+<p>No. The engine keeps its workers for its whole life and parks and wakes them itself on every hand-off of a tick; it
+requires platform threads, new and not started, and fails to build with anything else
+(<a href="parallelism.html#workers">workers</a>).</p>
+<h2 id="how-do-i-save-a-game">How do I save a game?</h2>
+<p>Write a snapshot of the world between ticks, and read it back into an empty world: entities keep their handles, and
+components that changed since are matched by name (<a href="serialization.html#snapshots">snapshots</a>).</p>
+<h2 id="how-do-i-test-a-system">How do I test a system?</h2>
+<p>Build a small engine holding only its host with <code>ecs-testing</code>, tick it, and assert on the world
+(<a href="testing.html#testing-systems">testing</a>).</p>
+
+</main>
+</div>
+</body>
+</html>

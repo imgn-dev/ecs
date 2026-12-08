@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallelism · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html" aria-current="page">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="parallelism">Parallelism</h1>
+<p>An engine runs every system on the thread that ticks, unless it is given worker threads. With workers, a group runs
+the systems that cannot interfere with each other at the same time, and a system marked <code>@Parallel</code> splits its
+entities across the threads. The results are the same as without workers: the same values, the same handles, the
+same order for anything that depends on order.</p>
+<h2 id="workers">Workers</h2>
+<p>Workers come from a <code>ThreadFactory</code> given to the engine's configuration, which is bound in the injector:</p>
+<pre><code class="language-java">var threads = Thread.ofPlatform().name(&quot;ecs-worker-&quot;, 0).daemon(true).factory();
+var config = EngineConfig.defaults().workers(threads);
+</code></pre>
+<pre><code class="language-java">try (var injector = Injector.builder().bind(EngineConfig.class, config).build()) {
+    var engine = injector.getInstance(Engine.class);
+</code></pre>
+<p><a href="api/latest/be.imgn.ecs/be/imgn/ecs/EngineConfig.html"><code>workers(factory)</code></a> creates one worker less than the processors available, since the
+thread that ticks takes part too; <code>workers(factory, count)</code> sets the number, and a count of 0 is the same as no
+factory. The factory must return new, unstarted platform threads: a virtual thread, a started one or <code>null</code> fails
+engine build. The engine starts the workers when it is built and stops them when it is closed, which closing the
+injector does; a tick after that throws <code>IllegalStateException</code>.</p>
+<p>Providing the factory is also how an application accepts the parallel contract, <a href="#the-parallel-contract">below</a>.</p>
+<h2 id="between-systems">Between systems</h2>
+<p>In a group that runs in parallel, two systems may run at the same time unless they <em>conflict</em>: one writes something
+the other reads or writes. The engine knows what a system touches from its signature:</p>
+<ul>
+<li>a component parameter writes its component, unless it is <code>@Read</code>;</li>
+<li>a <code>Store&lt;C&gt;</code> or a <code>RelationStore&lt;C&gt;</code> writes <code>C</code>, unless it is <code>@Read</code>;</li>
+<li>the components of its aspect and of its <code>Query</code> parameters are read;</li>
+<li>a provided value is written by its provider and read by its consumers.</li>
+</ul>
+<p>Conflicting systems run one after the other, in the group's <a href="scheduling.html#the-defined-order">defined order</a>; the
+others overlap. Here <code>move</code> writes <code>Position</code> and <code>bleed</code> writes <code>Health</code>, so with workers they run side by side:</p>
+<pre><code class="language-java">public class Movement {
+    @Sim
+    void move(Position position, @Read Velocity velocity, @Delta float delta) {
+        position.x(position.x() + velocity.dx() * delta);
+        position.y(position.y() + velocity.dy() * delta);
+    }
+}
+</code></pre>
+<p>Two systems of the same host always conflict, since they share the host's state. A <code>@Flush</code> system is a barrier:
+every system before it in the defined order has finished when it runs, and none after it has started. Observers
+released by a flush never run beside a system or another observer.</p>
+<p>Every group runs in parallel when there are workers, except a group declared otherwise; the shipped <code>@Render</code> is
+declared that way, so rendering stays on the thread that ticks:</p>
+<pre><code class="language-java">@GroupingAnnotation(parallel = false)
+@Target(ElementType.METHOD)
+public @interface Draw {}
+</code></pre>
+<p><code>EngineConfig.parallel(group, parallel)</code> overrides what a group declares: <code>false</code> keeps a group on the thread that
+ticks, for instance while a problem is investigated, and its <code>@Parallel</code> systems still split their rows.</p>
+<h2 id="declaring-access">Declaring access</h2>
+<p>The engine cannot see state outside the world: a service injected into two hosts, a cache, a file. A system declares
+it with <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Reads.html"><code>@Reads</code></a> and <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Writes.html"><code>@Writes</code></a>, naming any class as the key:</p>
+<pre><code class="language-java">@Sim
+@Writes(ScoreBoard.class)
+void count(@Read Health health) {
+    board.add(health.points());
+}
+</code></pre>
+<pre><code class="language-java">@Sim
+@After(Scoring.class)
+@Reads(ScoreBoard.class)
+void publish() {
+    board.publish();
+}
+</code></pre>
+<p>The keys conflict like components: <code>count</code> and <code>publish</code> never overlap, and <code>publish</code> still runs after <code>count</code>, as
+<code>@After</code> asks. A system with no entity, like <code>publish</code>, touches nothing the engine can see, so it is exclusive,
+conflicting with every system of its group, until it declares its access; <code>@Reads({})</code> declares that it touches
+nothing.</p>
+<h2 id="the-parallel-contract">The parallel contract</h2>
+<p>What a system shares without declaring it is a data race. Two systems that write the same service field without a
+key in common run at the same time, and nothing detects it: the result is simply wrong, now and then. The same
+holds for a <code>Store</code> or a <code>Commands</code> kept in a host field and used by another system.</p>
+<p>So declare every piece of shared state with <code>@Reads</code> or <code>@Writes</code>, and keep stores and buffers to the system they
+were given to. Code that follows this contract gives the same results with and without workers, which makes a run
+without workers the reference to test against.</p>
+<h2 id="inside-a-system">Inside a system</h2>
+<p><a href="api/latest/be.imgn.ecs/be/imgn/ecs/Parallel.html"><code>@Parallel</code></a> splits a per-entity system's rows across the workers and the thread that
+ticks:</p>
+<pre><code class="language-java">public class Wounds {
+    @Sim
+    @Parallel
+    void bleed(Health health, @EntityId long entity, Commands commands) {
+        health.points(health.points() - 1);
+        if (health.points() &lt;= 0) {
+            commands.destroy(entity);
+        }
+    }
+}
+</code></pre>
+<p>Each tick, the rows of the matching tables are cut into chunks that never cross a table, and each thread runs its
+chunks with an instance of the system of its own. Every chunk records into a buffer of its own, and the flush applies
+the buffers in chunk order, which is the order of the rows: the entities destroyed, and the handles of the entities
+created, are those a sequential run gives, whichever thread ran which chunk.</p>
+<p>The host is shared by every chunk, so the method must be safe to call from several threads at once: it must not
+write host state another chunk reads or writes. A writable store would let a chunk write any entity, including rows
+another chunk is running, so it is a compile error:</p>
+<pre class="invalid"><code class="language-java">public class Splitter {
+    @Sim
+    @Parallel
+    void repair(@Read Velocity velocity, Store&lt;Health&gt; healths) {}
+}
+</code></pre>
+<pre><code class="language-text">The chunks of the @Parallel system repair run at once on several threads, and the writable Store&lt;Health&gt; healths would let them write any entity: make it @Read, or remove @Parallel
+</code></pre>
+<p><code>@Parallel</code> works in any group, parallel or not, and in a system's own tick. Without workers, the system runs on the
+thread that ticks, in row order. A system with no entity has nothing to split, so <code>@Parallel</code> on it is a compile
+error.</p>
+<h2 id="when-a-system-fails">When a system fails</h2>
+<p>A system that throws on a worker ends the tick as it would on the thread that ticks: the systems not started yet do
+not run, the changes recorded since the last flush point are discarded, and the exception propagates from <code>tick</code>. If
+several systems or chunks throw in the same tick, the first is rethrown with the others added as suppressed
+exceptions. The next tick runs normally.</p>
+
+</main>
+</div>
+</body>
+</html>

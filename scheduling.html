@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheduling · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html" aria-current="page">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="scheduling">Scheduling</h1>
+<h2 id="groups-and-phases">Groups and phases</h2>
+<p>Systems run in groups: ticking a group runs its systems one after the other, in its defined order. A group is keyed
+by its annotation, and a phase places systems before or after the group's main phase.</p>
+<p>There is no <code>@System</code> annotation: the name would shadow <code>java.lang.System</code> in every class that imports it. A system
+is a method annotated in one of three ways: with a group annotation, an annotation type marked
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/GroupingAnnotation.html"><code>@GroupingAnnotation</code></a> such as the shipped <code>@Update</code>; with a phase annotation,
+an annotation type marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/PhaseAnnotation.html"><code>@PhaseAnnotation</code></a> such as the shipped <code>@PreUpdate</code>; or
+with <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Standalone.html"><code>@Standalone</code></a>, for a system outside every group.
+<a href="systems.html#declaring-systems">Declaring systems</a> shows each way.</p>
+<p>A group annotation declares a group; a phase annotation declares a phase of one, placed with <code>before</code> and <code>after</code>
+relative to the group's main phase or to other phases of the same group:</p>
+<pre><code class="language-java">@GroupingAnnotation
+@Target(ElementType.METHOD)
+public @interface Simulation {}
+</code></pre>
+<pre><code class="language-java">@PhaseAnnotation(group = Simulation.class, before = Simulation.class)
+@Target(ElementType.METHOD)
+public @interface Sense {}
+</code></pre>
+<p><code>engine.systems(Simulation.class)</code> returns the whole group, every phase included, and its <code>tick</code> runs the <code>@Sense</code>
+systems before the <code>@Simulation</code> ones. A phase is part of its group's tick, not a group of its own:
+<code>engine.systems(Sense.class)</code> throws <code>IllegalArgumentException</code>. A phase with no system still orders the phases on
+either side of it, and two phases with no order between them impose none on their systems.</p>
+<h2 id="the-shipped-lifecycle">The shipped lifecycle</h2>
+<p><code>ecs</code> ships two groups, each with a phase before and after its main phase:</p>
+<ul>
+<li><a href="api/latest/be.imgn.ecs/be/imgn/ecs/Update.html"><code>@Update</code></a>, with <a href="api/latest/be.imgn.ecs/be/imgn/ecs/PreUpdate.html"><code>@PreUpdate</code></a> and
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/PostUpdate.html"><code>@PostUpdate</code></a>: the simulation, at its own rate;</li>
+<li><a href="api/latest/be.imgn.ecs/be/imgn/ecs/Render.html"><code>@Render</code></a>, with <a href="api/latest/be.imgn.ecs/be/imgn/ecs/PreRender.html"><code>@PreRender</code></a> and
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/PostRender.html"><code>@PostRender</code></a>: drawing, once per frame. <code>@Render</code> is declared
+<code>@GroupingAnnotation(parallel = false)</code>: with <a href="parallelism.html#between-systems">worker threads</a>, its systems still
+run on the thread that ticks it, as rendering APIs need.</li>
+</ul>
+<p>They are declared exactly like your own groups, and get no special treatment. A game loop ticks each at its rate:</p>
+<pre><code class="language-java">var update = engine.systems(Update.class);
+var render = engine.systems(Render.class);
+while (running.getAsBoolean()) {
+    update.tick(1 / 60f);
+    render.tick(1 / 60f);
+}
+</code></pre>
+<p>Look the groups up once: <code>systems</code> is a lookup, <code>tick</code> is the hot path. Your own phases join a shipped group like any
+other, here after <code>@PostUpdate</code>:</p>
+<pre><code class="language-java">@PhaseAnnotation(group = Update.class, after = PostUpdate.class)
+@Target(ElementType.METHOD)
+public @interface LateUpdate {}
+</code></pre>
+<p>A tick of <code>@Update</code> then runs the <code>@PreUpdate</code>, <code>@Update</code>, <code>@PostUpdate</code> and <code>@LateUpdate</code> systems, in that order.</p>
+<h2 id="the-defined-order">The defined order</h2>
+<p>The systems of a group always run in the same order, its <em>defined order</em>, computed once when the engine is built:</p>
+<ol>
+<li>every phase runs before the phases it is <code>before</code>, and after the ones it is <code>after</code>;</li>
+<li>every <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Before.html"><code>@Before</code></a> and <a href="api/latest/be.imgn.ecs/be/imgn/ecs/After.html"><code>@After</code></a> constraint holds;</li>
+<li>among the systems free to run next, the one whose class has the lowest binary name runs first, then the one
+declared first in that class.</li>
+</ol>
+<p>The order depends on names and declaration order only, never on hash codes or class-path order: two runs of the same
+program, on any JVM, tick their systems in the same order. That makes a game replayable and a bug reproducible. It
+also means an unconstrained system's place can change when a class is renamed; when the order matters, say so with a
+constraint.</p>
+<h2 id="before-and-after">Before and after</h2>
+<p><code>@Before</code> and <code>@After</code> take three forms:</p>
+<ul>
+<li><code>@Before(Motion.class)</code>: before every system of <code>Motion</code> in the same group and phase;</li>
+<li><code>@Before(value = Motion.class, method = &quot;move&quot;)</code>: before that precise system, in any phase of the group;</li>
+<li><code>@Before(method = &quot;detect&quot;)</code>: before that system of the same class.</li>
+</ul>
+<pre><code class="language-java">@Simulation
+@Before(Motion.class)
+void steer(@Read Body body) {
+    journal.add(&quot;Steering.steer&quot;);
+}
+</code></pre>
+<pre><code class="language-java">@Simulation
+@After(method = &quot;detect&quot;)
+void resolve(@Read Body body) {
+    journal.add(&quot;Collisions.resolve&quot;);
+}
+
+@Simulation
+@After(Motion.class)
+void detect(@Read Body body) {
+    journal.add(&quot;Collisions.detect&quot;);
+}
+</code></pre>
+<p>By name alone, <code>Collisions</code> would run first and <code>Steering</code> last. With the constraints, a tick of <code>@Simulation</code> runs
+<code>Sensors.scan</code> in the <code>@Sense</code> phase, then <code>Steering.steer</code>, <code>Motion.move</code>, <code>Motion.drag</code>, <code>Collisions.detect</code> and
+<code>Collisions.resolve</code>.</p>
+<p>Constraints name their targets by binary name, so a constraint on a class whose module is absent from the engine has
+no effect: a mod can order itself against systems that may not be there. The processor checks every constraint it can
+see, and the engine checks them again when it is built, across modules. A target method that does not exist, a
+target in another group, and a cycle of constraints or phases are errors; a cycle's message names every system and
+phase of it.</p>
+
+</main>
+</div>
+</body>
+</html>

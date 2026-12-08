@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provided values · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html" aria-current="page">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="provided-values">Provided values</h1>
+<p>Some values belong to no entity but are computed each tick and read by many systems: the interpolation factor of a
+render tick, the active camera, the frame's input. A provided value is computed by one system, its provider, and
+handed to the systems that declare it as a parameter, its consumers. The engine orders the provider first and keeps
+the value in a slot of the exact type, so reading it costs a field read and no boxing.</p>
+<h2 id="declaring-a-value">Declaring a value</h2>
+<p>A value is an annotation type marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/ValueAnnotation.html"><code>@ValueAnnotation</code></a>, which names the type of
+the value:</p>
+<pre><code class="language-java">@ValueAnnotation(float.class)
+@Target({ElementType.METHOD, ElementType.PARAMETER})
+public @interface RenderAlpha {}
+</code></pre>
+<p>The type is a primitive, an array, or a non-generic class accessible from the annotation's package: a record or a
+service of the game, never a component, a <code>Store</code>, a <code>Query</code>, the <code>World</code> or <code>Commands</code>. The annotation targets
+methods and parameters, where providers and consumers carry it, and keeps the default <code>CLASS</code> retention or longer, so
+modules compiled separately see it. The processor generates its descriptor beside it; a value annotation from a
+module compiled without <code>ecs-processor</code> is a compile error where it is used.</p>
+<h2 id="providers">Providers</h2>
+<p>A provider is a no-entity system carrying the value annotation and returning exactly its type:</p>
+<pre><code class="language-java">@PreFrame
+@RenderAlpha
+float renderAlpha(@Delta float delta) {
+    pending = (pending + delta) % STEP;
+    return pending / STEP;
+}
+</code></pre>
+<p>Each run stores the result in the value's slot. A provider may be in any group or phase, an interval system or
+<a href="handles-and-activation.html#standalone-systems">standalone</a>; it may not consume its own value. A provider returning
+another type is a compile error:</p>
+<pre class="invalid"><code class="language-java">public class Fog {
+    @PreFrame
+    @RenderAlpha
+    double renderAlpha() {
+        return 0.5;
+    }
+}
+</code></pre>
+<pre><code class="language-text">renderAlpha provides @RenderAlpha, whose value is a float, and returns double: return exactly float
+</code></pre>
+<p>An engine has exactly one provider per value. Two providers fail engine build, naming both, whether they are in one
+module or in two; two providers in the same host are a compile error. Alternative providers under mutually
+exclusive inject conditions work, since only one of them is ever in an engine.</p>
+<h2 id="consumers">Consumers</h2>
+<p>A consumer takes the value as a parameter carrying the annotation, of exactly the value's type:</p>
+<pre><code class="language-java">@Frame
+void place(Sprite sprite, @Read Position position, @Read Previous previous, @RenderAlpha float alpha) {
+    sprite.x(previous.x() + (position.x() - previous.x()) * alpha);
+}
+</code></pre>
+<p>The value is read once per run, into a local passed to every call, so a per-entity system sees one value for all
+its entities. Within a group, the engine orders the provider before every consumer, whatever the declaration order
+would give: <code>renderAlpha</code> runs before <code>place</code> because it must, not because <code>@PreFrame</code> comes first. A consumer in
+an earlier phase than its provider is a cycle, which fails engine build naming the value. Elsewhere, in another
+group or in a system's own tick, a consumer reads the value most recently provided.</p>
+<p>A consumed value with no provider in the engine fails engine build, naming the value and its consumers, so a
+missing module is found at startup rather than as a default value at runtime.</p>
+<h2 id="nullness-and-the-first-tick">Nullness and the first tick</h2>
+<p>Until its first provision, a value holds its type's default: <code>0</code>, <code>false</code> or <code>null</code>. A reference value is non-null
+unless declared <code>@Nullable</code>, on the provider's return type and on the consumer's parameter:</p>
+<pre><code class="language-java">@PreFrame
+@ActiveCamera
+@Nullable
+Camera active() {
+    return following;
+}
+</code></pre>
+<pre><code class="language-java">@Frame
+void cull(Sprite sprite, @Read Position position, @ActiveCamera @Nullable Camera camera) {
+    sprite.visible(camera != null &amp;&amp; Math.abs(position.x() - camera.x()) &lt;= camera.halfWidth());
+}
+</code></pre>
+<p>A provider declared <code>@Nullable</code> fails engine build unless every consumer is <code>@Nullable</code> too. A non-<code>@Nullable</code>
+consumer that reads <code>null</code>, before the first provision or after a provider broke its declaration, throws
+<code>IllegalStateException</code> naming the value, so a missing camera is reported where it is first needed.</p>
+<p>Values are transient: one slot per value and engine, overwritten by each provision, never change-tracked, observed
+or written to a snapshot. A reference value is stored as is, not copied, so a provider handing out a mutable object
+shares it with its consumers.</p>
+
+</main>
+</div>
+</body>
+</html>

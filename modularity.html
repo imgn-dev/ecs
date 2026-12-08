@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modularity · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html" aria-current="page">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="modularity">Modularity</h1>
+<h2 id="several-modules">Several modules</h2>
+<p>A game is rarely one module: components in one, the systems of each feature in others, a server and a client that
+share some of them. ecs needs nothing global for that. <code>ecs-processor</code> generates the code beside each component and
+each host, in the module that declares it, and inject finds every host of every module on the path. So each Maven
+module that declares components or systems runs both processors, as in the <a href="index.html#setup">setup</a>, and an engine
+built from the application's injector holds the systems of every module present.</p>
+<p>Modules compiled separately can disagree: a system compiled against one version of a component, run against another.
+Each generated system records the layout of every component it uses, its members' names, shapes and types, and the
+engine compares it with the component on the path when it is built. A mismatch fails engine build with an
+<code>IllegalStateException</code> that names the system, its module, the component, and what to recompile: the system's module,
+against the component as it is now. A component missing from the path fails the same way. Nothing runs against a
+layout it was not compiled for.</p>
+<p>Other references between modules are looser by design. An <code>@After</code> or <code>@Before</code> naming a host whose module is absent
+has no effect, so a feature module can order itself against another without depending on it.</p>
+<h2 id="the-module-path">The module path</h2>
+<p>On the module path, a module that exports a package holding components or systems requires <code>be.imgn.ecs</code>
+transitively. The classes generated beside them are public and use its types and inject's, so javac's <code>exports</code> lint
+reports a plain <code>requires</code>, an error under <code>-Werror</code>. A module that exports none of those packages needs no
+<code>transitive</code>:</p>
+<pre><code class="language-java">module game.physics {
+    requires transitive be.imgn.ecs;
+
+    exports game.physics;
+    exports game.physics.components;
+}
+</code></pre>
+<p>inject discovers the generated factories through <code>ServiceLoader</code>, so on the module path each module also declares
+them in <code>provides</code> directives. The <code>register-factories</code> goal of <code>inject-maven-plugin</code> adds them to the compiled
+descriptor; <a href="https://imgn.dev/inject/module-path.html">inject's guide</a> explains both routes. ecs itself opens no
+package: the generated code reaches private fields of a component through method handles of its own module.</p>
+<h2 id="filters">Filters</h2>
+<p>One codebase often builds several engines from the same modules: a server that never renders, a tool that only
+simulates. <a href="api/latest/be.imgn.ecs/be/imgn/ecs/EngineConfig.html"><code>EngineConfig</code></a> filters what an engine builds:</p>
+<pre><code class="language-java">var server = EngineConfig.defaults()
+        .groupFilter(group -&gt; group != Show.class)
+        .requireGroups(Set.of(Serve.class));
+</code></pre>
+<p>A group filter keeps the systems of the groups it accepts; a phase's systems follow their group. A host filter,
+<code>hostFilter(host -&gt; ...)</code>, keeps the systems and observers of the hosts it accepts; standalone systems and observers
+belong to no group and are filtered by host only. A host none of whose members is built is never created, though
+inject still checks its dependencies, which must be bound. Filters set twice are combined: both apply.</p>
+<p>A filter never breaks an ordering constraint: an <code>@After</code> or <code>@Before</code> naming a system the filter removed has no
+effect, as one naming a host whose module is absent.</p>
+<h2 id="required-groups">Required groups</h2>
+<p>A filter that removes too much fails silently: a group with no system ticks and does nothing. <code>requireGroups</code> turns
+that into a failure at engine build. An engine whose required group has no built system, in the group or in its
+phases, throws <code>IllegalStateException</code> naming every such group, whether a filter, a condition or a missing module
+emptied it. Requiring a phase fails too, naming its group, since only a group is ticked.</p>
+<h2 id="conditions">Conditions</h2>
+<p>A host can be present only under a condition, with inject's conditioning annotations:</p>
+<pre><code class="language-java">@ConditionalOnProperty(value = &quot;game.debug&quot;, havingValue = &quot;true&quot;)
+public class DebugOverlay {
+    @Show
+    void outline(@Read Position position) {}
+}
+</code></pre>
+<p>Without the property, <code>DebugOverlay</code> is not in the injector, and the engine has none of its systems or observers.
+Conditions are decided when the injector is created, before the engine is built: they choose what is on the path,
+filters choose what an engine builds of it.</p>
+<p>A condition reads the injector's own properties first, then the system property of the same name. Setting the
+property on the injector keeps it local to that injector, so a test never changes global state:</p>
+<pre><code class="language-java">try (var injector = Injector.builder().property(&quot;game.debug&quot;, &quot;true&quot;).build()) {
+    assertThat(injector.getInstance(Engine.class).hasSystem(DebugOverlay.class, &quot;outline&quot;))
+            .isTrue();
+}
+</code></pre>
+<h2 id="several-engines">Several engines</h2>
+<p>An injector has one engine, and an engine has its own world. Several engines in one JVM, a server and a client in
+the same process or one per test, come from several injectors, each with its own configuration:</p>
+<pre><code class="language-java">try (var first = Injector.create();
+        var second = Injector.create()) {
+    var one = first.getInstance(Engine.class);
+    var two = second.getInstance(Engine.class);
+</code></pre>
+<p>Engines share nothing: each has its own entities and its own workers when it has some, and two engines may be ticked
+at the same time from two threads. Each injector creates its own host instances too, so a host's fields are never
+shared between engines.</p>
+<p>Two engines can also differ by condition, since each injector has its own properties: a headless server and a
+client with the debug overlay, in one process.</p>
+<pre><code class="language-java">try (var server = Injector.create();
+        var client = Injector.builder().property(&quot;game.debug&quot;, &quot;true&quot;).build()) {
+    var headless = server.getInstance(Engine.class);
+    var windowed = client.getInstance(Engine.class);
+</code></pre>
+
+</main>
+</div>
+</body>
+</html>

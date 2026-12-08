@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observers · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html" aria-current="page">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="observers">Observers</h1>
+<p>Some rules belong to the moment a component appears or disappears, not to every tick: scaling an enemy's health when
+it spawns, leaving a corpse when a unit loses its health, counting the dead. An observer is a method that runs for
+the entities that gained or lost a component, or were created or destroyed, in batches, after the change is applied.</p>
+<p>An observer is declared on a host, beside its systems, with <a href="api/latest/be.imgn.ecs/be/imgn/ecs/OnAdd.html"><code>@OnAdd</code></a>,
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/OnRemove.html"><code>@OnRemove</code></a>, <a href="api/latest/be.imgn.ecs/be/imgn/ecs/OnCreate.html"><code>@OnCreate</code></a> or
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/OnDestroy.html"><code>@OnDestroy</code></a>. It takes the parameters of a system except <code>@Delta</code>, and its component
+parameters and aspect annotations filter the entities. It is not a system: it has no group, no handle and no
+interval, and it is always active. A method name is unique among a host's systems and observers alike.</p>
+<h2 id="adds-and-removes">Adds and removes</h2>
+<p><code>@OnAdd</code> runs for the entities that gained a component, <code>@OnRemove</code> for those that lost it, by a removal or by their
+destruction. The observed component is the first component parameter, or the one the annotation names, required when
+it is a tag or not a parameter:</p>
+<pre><code class="language-java">@OnAdd
+@With(Enemy.class)
+void scale(Health health) {
+    health.points(health.points() * 2);
+}
+
+@OnRemove
+void lost(@Read Health health, @EntityId long entity, World world, Commands commands, Store&lt;Corpse&gt; corpses) {
+    if (world.isAlive(entity)) {
+        corpses.add(commands, entity);
+    }
+}
+</code></pre>
+<p>An add observer sees the current values and writes back those it does not read with <code>@Read</code>: <code>scale</code> doubles the
+health of every enemy that gains it. A remove observer sees the values as they were just before the removal, captured
+by the engine, so every component parameter is <code>@Read</code>; the entity's handle is dead when it was destroyed, and
+<code>world.isAlive</code> tells a removal from a destruction.</p>
+<p>Only a real change is an event: adding a component the entity already holds overwrites it, and writing a value is
+not an event either. A component added then removed in the same round raises only the removal.</p>
+<h2 id="creations-and-destructions">Creations and destructions</h2>
+<p><code>@OnCreate</code> runs for the entities created, <code>@OnDestroy</code> for those destroyed:</p>
+<pre><code class="language-java">@Singleton
+public class Census {
+    private int born;
+    private int fallen;
+
+    @OnCreate
+    void born(@Read Health health) {
+        born++;
+    }
+
+    @OnDestroy
+    void fallen(@Read Health health) {
+        if (health.points() &lt;= 0) {
+            fallen++;
+        }
+    }
+
+    int births() {
+        return born;
+    }
+
+    int deaths() {
+        return fallen;
+    }
+}
+</code></pre>
+<p>An observer host is a bean like any system host. <code>Census</code> is a <code>@Singleton</code>, so the instance the engine runs is the
+one the injector returns, and its counts are read from there:</p>
+<pre><code class="language-java">var census = injector.getInstance(Census.class);
+assertThat(census.births()).isEqualTo(2);
+assertThat(census.deaths()).isOne();
+</code></pre>
+<p>A creation observer sees the entity as the round left it, so its filters match the components added in that round:
+those a buffer adds after <code>commands.create()</code>. A <code>world.create()</code> between ticks is a round of its own, which leaves
+the entity without components: <code>born</code> never runs for it. A destruction observer sees the values just before the
+destruction, after the <code>@OnRemove</code> observers of each of the entity's components ran.</p>
+<h2 id="rounds-and-order">Rounds and order</h2>
+<p>Changes are applied in rounds: one buffer of a flush during a tick, or one structural <code>World</code> or <code>Store</code> call between
+ticks. After each round, its observers run once per event, never once per entity: each receives every entity of the
+round it matches. Removals come first, then destructions, creations and additions; the observers of one event run in
+their host's binary name, then declaration order.</p>
+<p>Between ticks, the observers of a call run before it returns: after <code>world.add(enemy, health)</code>, the health is already
+doubled. During a tick, they run at the flush that applies the change, with the structure frozen as for any system.</p>
+<h2 id="recording-changes">Recording changes</h2>
+<p>An observer records structural changes on its own <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Commands.html"><code>Commands</code></a>, as <code>lost</code> adds a corpse.
+They are applied as further rounds of the same flush or call, whose observers run in turn, pass after pass until no
+observer records anything. A cascade that never settles stops after 1,000 passes with <code>IllegalStateException</code>.</p>
+<p>While an observer runs, the calls that would change the world under the batch throw <code>IllegalStateException</code>:
+structural <code>World</code> and <code>Store</code> calls, <code>world.commands()</code>, <code>world.query</code>, <code>world.store</code>, <code>world.trim()</code>, ticks, and a
+handle's <code>activate</code> and <code>deactivate</code>. An observer that throws stops the flush or the call: what was applied before
+stays applied, the rest is discarded, and the throwable propagates.</p>
+<h2 id="what-observers-cost">What observers cost</h2>
+<p>Components no observer watches cost a branch per structural change. For an observed component, the engine records
+each event in a batch reused from round to round, and a removal copies the removed values into a side table before
+the row goes; observing removals also applies the structural changes of a buffer one at a time where they would
+otherwise be coalesced into one row move. A steady state of observed events allocates nothing.</p>
+
+</main>
+</div>
+</body>
+</html>

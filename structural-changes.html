@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Structural changes · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html" aria-current="page">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="structural-changes">Structural changes</h1>
+<h2 id="commands">Commands</h2>
+<p>Creating and destroying entities, and adding and removing components, change the world's structure: they move rows
+between tables. A system iterating a table must not see it change under it, so while a group ticks, the structure is
+frozen and a system <em>records</em> its changes on its <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Commands.html"><code>Commands</code></a> parameter:</p>
+<pre><code class="language-java">public class Deaths {
+    @Combat
+    void die(@Read Health health, @EntityId long entity, Commands commands) {
+        if (health.points() &lt;= 0) {
+            commands.destroy(entity);
+        }
+    }
+}
+</code></pre>
+<p>Each system has a buffer of its own. When the group's tick ends, the buffers are applied one after the other, in the
+group's <a href="scheduling.html#the-defined-order">defined order</a>, each in the order it recorded. A system does not see the
+changes of the systems before it in the same tick, unless a <a href="#flush-points">flush point</a> stands between them.</p>
+<p>A buffer records only while its system runs. Kept by the host and used later, or by another system, it throws
+<code>IllegalStateException</code> before recording anything, so a change can never land in the wrong tick.</p>
+<h2 id="stores">Stores</h2>
+<p>Components are added and removed through a <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Store.html"><code>Store</code></a> parameter, the component's typed access,
+which records on the system's buffer:</p>
+<pre><code class="language-java">public class Wrecks {
+    private final Position at;
+
+    @Inject
+    public Wrecks(World world) {
+        at = world.newValue(Position.class);
+    }
+
+    @Combat
+    @Flush
+    void leave(
+            @Read Health health,
+            @Read Position position,
+            Commands commands,
+            Store&lt;Position&gt; positions,
+            Store&lt;Wreck&gt; wrecks) {
+        if (health.points() &lt;= 0) {
+            long wreck = commands.create();
+            at.x(position.x());
+            at.y(position.y());
+            positions.add(commands, wreck, at);
+            wrecks.add(commands, wreck);
+        }
+    }
+}
+</code></pre>
+<p><code>positions.add(commands, wreck, at)</code> copies the value when it records, so the host reuses <code>at</code>, made once with
+<code>world.newValue</code> in its constructor, for every wreck; <code>wrecks.add(commands, wreck)</code> adds a tag. A store also reads and
+writes any entity's component at once, through <code>read(entity, into)</code> and <code>write(entity, from)</code>: that is how a system
+reaches the components of other entities than the one it runs for. A <code>@Read Store&lt;C&gt;</code> only reads.</p>
+<p>A system's stores belong to it: their writes are legal only while it runs. Code between ticks uses
+<a href="world.html#reading-and-writing-values"><code>world.store(Class)</code></a> instead.</p>
+<h2 id="provisional-handles">Provisional handles</h2>
+<p><code>commands.create()</code> returns a <em>provisional</em> handle: the entity does not exist yet, so the handle is a placeholder,
+with bit 63 set. It is good for one thing, recording more changes on the same buffer, as <code>leave</code> does with <code>wreck</code>.
+When the buffer is applied, the entity is created and every change recorded on its provisional handle goes to it.</p>
+<p>The world rejects a provisional handle: <code>world.isAlive</code>, <code>world.add</code>, a store's <code>read</code> and every other call that takes
+an entity throw <code>IllegalArgumentException</code> for it. Applying a buffer that names a provisional handle of a buffer not
+applied yet throws <code>IllegalStateException</code>; within one tick, buffers apply in the group's order, so a handle passed
+to a later system is fine.</p>
+<h2 id="flush-points">Flush points</h2>
+<p><a href="api/latest/be.imgn.ecs/be/imgn/ecs/Flush.html"><code>@Flush</code></a> applies every change recorded so far in the tick, by every system of the group, right
+after its system runs. <code>leave</code> above is a flush point: once it ran, the dead ships are gone and their wrecks exist,
+with their components, so a later system of the same tick matches them:</p>
+<pre><code class="language-java">@Combat
+@After(Wrecks.class)
+@With(Wreck.class)
+void collect(@Read Position position) {
+    found++;
+}
+</code></pre>
+<p>The flush point belongs to the group's schedule, not to the system's run: it applies on every tick, even one where an
+interval system does not fire or the system is deactivated.</p>
+<h2 id="the-frozen-structure">The frozen structure</h2>
+<p>During a tick, the world's structural calls throw <code>IllegalStateException</code>. Between ticks, an open cursor freezes the
+structure too, so a loop over a query never sees its tables change; changes made in the loop go through the world's
+own buffer, <a href="api/latest/be.imgn.ecs/be/imgn/ecs/World.html"><code>world.commands()</code></a>, and are applied when the last open cursor closes:</p>
+<pre><code class="language-java">var wrecks = world.query(Aspect.with(Wreck.class));
+try (var cursor = wrecks.cursor()) {
+    while (cursor.next()) {
+        world.commands().destroy(cursor.entity());
+    }
+}
+</code></pre>
+<p>A frozen structure does not freeze values: between ticks, under a cursor, <code>world.store</code> still reads and writes them.
+During a tick, values go through the systems' own parameters and stores; a store from <code>world.store</code> throws there.</p>
+<h2 id="when-a-system-fails">When a system fails</h2>
+<p>If a system throws, its group's tick stops. The systems after it do not run, and every change recorded since the last
+flush point is discarded, so the world never holds half of a tick's structural changes; the provisional handles of
+those changes become stale. The exception propagates unchanged from <code>tick</code>, and the next tick runs normally.</p>
+<p>What already happened stays: component values the systems wrote, and what an earlier flush point applied. A flush
+that throws stops the tick the same way, keeping what it applied before the failing change.</p>
+
+</main>
+</div>
+</body>
+</html>

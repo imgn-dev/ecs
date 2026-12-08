@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Components · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html" aria-current="page">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="components">Components</h1>
+<h2 id="declaring-components">Declaring components</h2>
+<p>A component is a small piece of data an entity holds: a position, a health bar, a marker. Mark a type with
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/Component.html"><code>@Component</code></a> and <code>ecs-processor</code> generates its storage. The type is an interface or a
+class that is not <code>final</code>; what it stores are its <em>members</em>:</p>
+<ul>
+<li>its abstract <strong>accessor pairs</strong>, a getter <code>T x()</code> with a setter <code>void x(T)</code>;</li>
+<li>its instance <strong>fields</strong>, of any visibility, declared in it or inherited from a supertype that is not a component.</li>
+</ul>
+<p>Both shapes are fully supported, and a class may mix them. They differ in speed, though, and accessors are the shape
+to reach for first.</p>
+<h2 id="accessor-components">Accessor components</h2>
+<p>An interface of accessor pairs is the preferred shape:</p>
+<pre><code class="language-java">@Component
+public interface Position {
+    float x();
+
+    void x(float x);
+
+    float y();
+
+    void y(float y);
+}
+</code></pre>
+<p>The processor implements the interface over the component's columns: <code>position.x()</code> reads the column of the row a
+system is on, and <code>position.x(3)</code> writes it. Nothing is copied before or after a system call, so a system pays only
+for the members it touches.</p>
+<h2 id="field-components">Field components</h2>
+<p>A class with fields reads like a plain Java object:</p>
+<pre><code class="language-java">@Component
+public class Health {
+    public int current = 100;
+    public int max = 100;
+}
+</code></pre>
+<p>The fields are copied from the row into an instance before each system call, and back after it. That copy costs every
+member on every call, whatever the system touches: in the latest measurements, a system updating two small components
+ran 2.2 to 2.7 times faster with accessors than with fields, and one reading a component of 16 members more than a
+hundred times faster. <a href="performance.html#why-accessors-are-faster">Performance</a> has the measurements.</p>
+<pre><code class="language-java">public class Regeneration {
+    @Regen
+    void heal(Health health) {
+        health.current = Math.min(health.max, health.current + 5);
+    }
+}
+</code></pre>
+<p>Fields suit components that systems rarely touch, or that already exist as classes. A <code>@Read</code> parameter is not
+written back, so a system that only reads a field component pays the copy in one direction.</p>
+<h2 id="mixing-both">Mixing both</h2>
+<p>An abstract class may store both: its abstract accessor pairs live in columns the accessors reach directly, and its
+fields are copied around the call like a field component's.</p>
+<pre><code class="language-java">@Component
+public abstract class Ship {
+    public String name = &quot;unnamed&quot;;
+
+    public abstract float hull();
+
+    public abstract void hull(float hull);
+}
+</code></pre>
+<p>Concrete methods are left as written, so a component may carry helpers over its members.</p>
+<h2 id="tags">Tags</h2>
+<p>A component that stores nothing is a tag: an entity has it or not.</p>
+<pre><code class="language-java">@Component
+public interface Frozen {}
+</code></pre>
+<p>A tag is added and removed with its class, and costs no column:</p>
+<pre><code class="language-java">world.add(ship, Frozen.class);
+</code></pre>
+<p>Systems select entities by tag through their aspect, with
+<a href="aspects-and-queries.html#aspects"><code>@With</code></a> and its siblings, rather than as a parameter.</p>
+<h2 id="default-values">Default values</h2>
+<p>A component's default value is what its no-argument constructor produces, field initializers included, and zeros for
+an interface's accessors. <a href="api/latest/be.imgn.ecs/be/imgn/ecs/World.html"><code>world.newValue</code></a> returns a detached value holding the defaults, to
+fill in and add:</p>
+<pre><code class="language-java">var health = world.newValue(Health.class);
+health.current = 40;
+world.add(ship, health);
+</code></pre>
+<p>The world copies the value into the entity's row and keeps nothing, so one value can be filled and added again and
+again. Each <code>newValue</code> call allocates, like <code>new</code>: call it at setup, not in a loop. Adding a component by its class,
+<code>world.add(entity, Health.class)</code>, adds the defaults without a value.</p>
+<p>A class without a no-argument constructor works too: the processor calls its only non-private constructor with zeros,
+<code>false</code> and <code>null</code>.</p>
+<h2 id="how-components-are-stored">How components are stored</h2>
+<p>The world keeps one table per set of components: every entity with exactly <code>Position</code> and <code>Health</code> sits in the same
+table. A table stores each member in a column of its own, a primitive array for primitive members, so a system walks
+contiguous arrays and the JIT can keep the loop tight. Adding or removing a component moves the entity's row to the
+table of its new set; tags count in the set, though they own no column.</p>
+<p>Members are stored in a fixed layout order, not declaration order: by declaring type, the superclass chain first,
+then within a type its fields by name, then its accessor pairs by name. Static fields are not stored.</p>
+<h2 id="snapshots-and-member-types">Snapshots and member types</h2>
+<p>Components are written to <a href="serialization.html#what-is-written">snapshots</a> unless marked
+<code>@Component(serialized = false)</code>. A serialized component's members are primitives, <code>String</code>, enums or entity
+references; any other reference field is marked <code>transient</code>, which keeps it in its column but leaves it out of
+snapshots:</p>
+<pre><code class="language-java">@Component
+public class Cargo {
+    public int mass;
+    public transient List&lt;String&gt; manifest = List.of();
+}
+</code></pre>
+<h2 id="what-does-not-compile">What does not compile</h2>
+<p>The processor rejects what it cannot store, with a message naming the member. A <code>final</code> field cannot be copied back:</p>
+<pre class="invalid"><code class="language-java">@Component
+public class Armor {
+    public final int rating = 3;
+}
+</code></pre>
+<pre><code class="language-text">A component cannot have a final instance field, since every instance holds the values of whichever entity it is placed on: remove final from Armor.rating
+</code></pre>
+<p>A record is final, and so is every enum:</p>
+<pre class="invalid"><code class="language-java">@Component
+public record Speed(float value) {}
+</code></pre>
+<pre><code class="language-text">A component cannot be final, and the record Speed is implicitly final
+</code></pre>
+<p>A reference member of a serialized component must be serializable or <code>transient</code>:</p>
+<pre class="invalid"><code class="language-java">@Component
+public class Crew {
+    public List&lt;String&gt; names = List.of();
+}
+</code></pre>
+<pre><code class="language-text">Crew.names: field of type java.util.List&lt;java.lang.String&gt; cannot be serialized; mark it transient or the component @Component(serialized = false)
+</code></pre>
+<p>A component must also not be generic, inner, local, sealed or private, nor extend another component; an abstract
+method that is not an accessor pair, and a member whose name starts with <code>$</code>, are errors too.</p>
+
+</main>
+</div>
+</body>
+</html>

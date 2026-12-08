@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Performance · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html" aria-current="page">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="performance">Performance</h1>
+<p>ecs aims at two things: a system's generated loop runs as fast as a loop written by hand over the same storage, and
+a game in steady state allocates nothing. Each milestone measures the first with JMH benchmarks, and every build
+checks the second with tests that count allocated bytes exactly. The numbers below come from an Apple silicon machine
+(aarch64, NEON) running JDK 25 in a Linux VM with 10 virtual cores; x86-64 has not been measured yet. Each table names
+the report its numbers come from; the reports are listed at the end of the page.</p>
+<h2 id="what-the-engine-costs">What the engine costs</h2>
+<p>Each benchmark runs the library against a baseline written by hand over the same columns, the loop a careful
+programmer would write without ecs, and gates on the ratio. Above 1, the library is faster. In accessor shape:</p>
+<table>
+<thead>
+<tr>
+<th>What is measured</th>
+<th align="right">Library / hand-written</th>
+<th>Report</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A system over 10,000 to 1,000,000 entities, two components</td>
+<td align="right">1.00 to 1.01</td>
+<td>Milestones 5–10, run 4</td>
+</tr>
+<tr>
+<td>The same in a group of three phases</td>
+<td align="right">1.00 to 1.01</td>
+<td>Milestones 5–10, run 4</td>
+</tr>
+<tr>
+<td>The same over entities spread across many tables</td>
+<td align="right">0.94 to 1.00</td>
+<td>Milestone 4, run 2</td>
+</tr>
+<tr>
+<td>Components of many members, or of every member type</td>
+<td align="right">1.00 to 1.05</td>
+<td>Milestone 4, run 2; Milestones 5–10, run 4</td>
+</tr>
+<tr>
+<td>Reading and writing other entities' components through a store</td>
+<td align="right">0.91 to 1.21</td>
+<td>Milestone 4, run 2</td>
+</tr>
+<tr>
+<td>Aspects, optional components, <code>count</code> and <code>contains</code></td>
+<td align="right">0.94 to 1.10</td>
+<td>Milestone 4, run 2; Milestones 5–10, run 3</td>
+</tr>
+<tr>
+<td>Interval systems</td>
+<td align="right">0.98 to 1.03</td>
+<td>Milestone 4, run 2; Milestones 5–10, run 4</td>
+</tr>
+<tr>
+<td>A group of 64 systems with no entity, per system dispatched</td>
+<td align="right">0.89 (3.6 ns against 3.2 ns)</td>
+<td>Milestone 4, run 2</td>
+</tr>
+<tr>
+<td>Provided values read by a system</td>
+<td align="right">0.91 to 1.07</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>Iterating entities that hold a relationship</td>
+<td align="right">0.96 to 1.01</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>A <code>@Changed</code> system when nothing changed</td>
+<td align="right">about 16,000 times faster than visiting every row</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>A <code>@Changed</code> system over sparse changes</td>
+<td align="right">0.97</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>Destroying entities that no observer watches</td>
+<td align="right">1.00</td>
+<td>Milestones 11–13, sweep</td>
+</tr>
+<tr>
+<td>An inactive system in a group</td>
+<td align="right">0.23 ns per tick</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+</tbody>
+</table>
+<p>The field shape runs at 0.97 to 3.1 times its own hand-written baseline, above it in most cells: both copy rows into
+an object, and the generated code lets the compiler keep more of that copy out of the loop.</p>
+<p>Computing a group's order is not on the hot path but is measured too: 3.8 ms for 10,000 systems, 12.5 ms when provided
+values add their edges (Milestones 11–13, sweep). Building an engine of 100 hosts with three systems each takes 93 ms
+and allocates about 1 MB (Milestones 11–13, Milestone 13).</p>
+<h2 id="where-the-engine-is-slower">Where the engine is slower</h2>
+<p>Some paths are measurably slower than code written by hand, because they do work the hand-written baselines skip.
+They are the paths meant for changes, lookups and code between ticks, not for the bulk of a tick:</p>
+<table>
+<thead>
+<tr>
+<th>What is measured</th>
+<th align="right">Library / hand-written</th>
+<th>Report</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Applying structural changes, 1 % and 10 % of the entities per tick</td>
+<td align="right">0.52 and 0.42</td>
+<td>Milestones 11–13, sweep</td>
+</tr>
+<tr>
+<td>A group whose systems record no command, against one without buffers</td>
+<td align="right">0.91</td>
+<td>Milestones 11–13, sweep</td>
+</tr>
+<tr>
+<td>Scanning a query through a cursor</td>
+<td align="right">0.15 to 0.28</td>
+<td>Milestones 11–13, sweep</td>
+</tr>
+<tr>
+<td>A query filtered on changes, scanned through a cursor</td>
+<td align="right">0.36 to 0.44</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>Writing a tracked component through a store</td>
+<td align="right">0.42 to 0.44</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>A system writing a tracked component, against the same stamping by hand</td>
+<td align="right">0.85 to 1.00</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>A tracked writer against an untracked one</td>
+<td align="right">0.23 to 0.40</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>Adds and removes that observers watch, with a cascade</td>
+<td align="right">0.21 to 0.26</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>Observed <code>World</code> calls between ticks</td>
+<td align="right">0.09</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>Walking and re-parenting relationships</td>
+<td align="right">0.28 to 0.49</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>Destroying targets with relationship policies</td>
+<td align="right">0.10 to 0.17</td>
+<td>Milestones 5–10, run 2</td>
+</tr>
+<tr>
+<td>Spawning templates, through commands or between ticks</td>
+<td align="right">0.27 to 0.39</td>
+<td>Milestones 5–10, run 2; Milestones 11–13, sweep</td>
+</tr>
+</tbody>
+</table>
+<p>The reasons, from the benchmarks' write-up:</p>
+<ul>
+<li><strong>Structural changes</strong> go through a buffer. The library records each change, checks that the system may record it,
+resolves provisional handles when the buffer is applied, finds or builds the target table, copies through the
+component's descriptor, links relationships, writes change stamps and batches observers' events by round. The
+hand-written baselines apply each change straight to the tables, knowing in advance what it is. Every feature that
+watches a change (observers, relationships, tracking) adds its own step; none of them costs anything when nothing
+uses it.</li>
+<li><strong>Store calls</strong> check the world's state and look the entity's record up on every call, where the baselines index
+their arrays. A relationship walk is a store call per step.</li>
+<li><strong>Cursors</strong> keep their position in an object the compiler cannot turn into a loop counter. A system's generated
+loop has no such cost, which is why queries are for lookups and for code between ticks.</li>
+<li><strong>Tracking</strong> a written component saves and compares each row's members and writes stamps: about four times the cost
+of a loop writing two floats, which is why only components something watches are tracked.</li>
+<li><strong>A spawn</strong> lands an entity in its final table in one move, as a buffered create with its adds already does, so it
+saves the per-component copies more than the move: 1.06 to 1.11 times as fast as creating and adding.</li>
+</ul>
+<h2 id="parallelism">Parallelism</h2>
+<p>With 8 workers on the 10-core machine (Milestones 11–13, Milestone 11):</p>
+<table>
+<thead>
+<tr>
+<th>Workload</th>
+<th align="right">Speed-up, accessor / field</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A heavy <code>@Parallel</code> system (16 multiply-adds per entity), 1,000,000 entities</td>
+<td align="right">5.9 / 5.6</td>
+</tr>
+<tr>
+<td>The same, 100,000 entities</td>
+<td align="right">3.1 / 3.9</td>
+</tr>
+<tr>
+<td>A light <code>@Parallel</code> system (<code>move</code>), 1,000,000 entities</td>
+<td align="right">1.5 / 5.0</td>
+</tr>
+<tr>
+<td>16 independent systems, 100,000 entities</td>
+<td align="right">6.8</td>
+</tr>
+<tr>
+<td>4 chains of 4 dependent systems</td>
+<td align="right">3.5</td>
+</tr>
+</tbody>
+</table>
+<p>The light accessor system saturates the machine's memory bandwidth from two workers on, as its hand-written parallel
+baseline does. Handing a tick to the workers costs 2.9 µs with 4 workers and 5.4 µs with 8 when ticks follow each
+other, and 16 to 22 µs after a pause long enough for the workers to park. A parallel <code>move</code> pays from about 10,000
+entities on: below that, the hand-off costs more than the work it shares. The engine's own speed-up, measured against
+its sequential tick, stays within 4 % of the hand-written parallel loop's, or above it, in every cell.</p>
+<p>Two engines ticked on two threads scale exactly as two hand-written loops do (Milestones 11–13, Milestone 13): the
+engines share no state.</p>
+<h2 id="snapshots">Snapshots</h2>
+<p>A world of 1,000,000 entities writes its snapshot in about 66 ms and loads it into an emptied world in about 85 ms,
+in both shapes (Milestones 11–13, Milestone 12). Writing runs at 0.90 to 1.03 of a codec written by hand for the same
+bytes. Loading runs at 0.69 to 0.86 of it: the load matches the snapshot's catalogue against the world's components by
+name, and fills defaults and entity records the hand-written reader already has. Loading into a world that already
+holds entities, or from components that changed since the snapshot was written, costs about the same.</p>
+<h2 id="why-accessors-are-faster">Why accessors are faster</h2>
+<p>A component declared as accessors, <code>float x()</code> with <code>void x(float)</code>, is implemented by generated code directly on
+its columns: <code>x()</code> reads <code>column[row]</code>, <code>x(float)</code> writes it, and nothing else happens. A component declared with
+fields is a plain object, so before each call the generated code copies the row's values into it, and after the call
+it copies them back. The copy costs every member, whether the system uses it or not.</p>
+<p>Measured on the same systems, accessor components run faster than field components (Milestone 4, run 2):</p>
+<table>
+<thead>
+<tr>
+<th>System</th>
+<th align="right">Accessors / fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Two small components, one table</td>
+<td align="right">2.2 to 2.7 times</td>
+</tr>
+<tr>
+<td>Two small components, many tables</td>
+<td align="right">1.7 to 2.0 times</td>
+</tr>
+<tr>
+<td>A component with members of every type</td>
+<td align="right">1.8 times</td>
+</tr>
+<tr>
+<td>A component of 16 members, one read, with another component written</td>
+<td align="right">108 to 125 times</td>
+</tr>
+</tbody>
+</table>
+<p>The first measurement of the two shapes, before the library was built on them, gave a weighted advantage of 3.4 for
+accessors, as the <a href="https://github.com/imgn-dev/ecs/blob/main/docs/benchmarks/milestone-1-spike.md">spike report</a> details.
+That is why the guide leads with <a href="components.html#accessor-components">accessor components</a>. Field components stay
+fully supported: where a system runs rarely, or a component has few members, the copy costs little, and a plain
+class may be the clearer choice.</p>
+<h2 id="zero-allocation">Zero allocation</h2>
+<p>In steady state, a tick allocates nothing: the generated loops, reading and writing components, recording and
+applying commands, pooled cursors, <code>count</code> and <code>contains</code>, observers' batches and the workers' hand-offs all reuse
+what they created on their first use. Buffers grow to the largest volume a tick needed and keep that capacity. A
+world writes its second snapshot without allocating.</p>
+<p>What does allocate is setup and growth: building the engine and its queries, a table for a combination of
+components seen for the first time, a buffer or a column that grows past its capacity, building a template, loading
+a snapshot. A game that reaches a steady state stops allocating, and a call to <code>world.trim()</code> between levels gives
+back what a peak grew.</p>
+<p>The tests check this exactly. They run a workload covering each feature for thousands of ticks, then count the bytes
+every thread of the engine allocated over many more, through the JVM's per-thread allocation counter: the expected
+count is zero, not &quot;small&quot;. Code in systems keeps that property by avoiding what allocates in plain Java: boxing,
+capturing lambdas, iterators over collections, and values made per call where one made in the host's constructor
+with <code>world.newValue</code> can be reused.</p>
+<h2 id="how-it-is-measured">How it is measured</h2>
+<p>The benchmarks live in the <code>ecs-benchmarks</code> module. Each compares a library method with two baselines: one written
+by hand over the same storage and component shape, which the gates use, and an idiomatic loop over plain arrays,
+reported for reference. Ratios come with JMH's error, and a ratio within its error of a threshold is measured again
+before it counts. Each milestone also reruns earlier benchmarks against the previous build, so a change that slows an
+older path is caught. On this virtual machine, some JMH forks run loops over 10,000 entities many times slower, the
+hand-written ones included; the reports mark those cells and rely on the larger sizes.</p>
+<p>Allocation is not taken from JMH's profiler, which counts JMH's own threads too, but from the exact per-thread tests
+that run in every build.</p>
+<p>The full reports are in the repository:</p>
+<ul>
+<li><a href="https://github.com/imgn-dev/ecs/blob/main/docs/benchmarks/milestone-1.md">Milestone 1</a>,
+<a href="https://github.com/imgn-dev/ecs/blob/main/docs/benchmarks/milestone-2.md">Milestone 2</a>,
+<a href="https://github.com/imgn-dev/ecs/blob/main/docs/benchmarks/milestone-3.md">Milestone 3</a> and
+<a href="https://github.com/imgn-dev/ecs/blob/main/docs/benchmarks/milestone-4.md">Milestone 4</a>, whose run 2 reran the
+first four milestones' benchmarks on the code of Milestones 5 to 8</li>
+<li><a href="https://github.com/imgn-dev/ecs/blob/main/docs/benchmarks/milestone-5-10.md">Milestones 5 to 10</a>, whose run 4
+measured the generated loop after its last change</li>
+<li><a href="https://github.com/imgn-dev/ecs/blob/main/docs/benchmarks/milestone-11-13.md">Milestones 11 to 13</a>, with the sweep
+of every earlier benchmark</li>
+<li><a href="https://github.com/imgn-dev/ecs/blob/main/docs/decisions/benchmark-criteria.md">The criteria</a>, where every
+threshold comes from, and why some are set below the first goal</li>
+</ul>
+
+</main>
+</div>
+</body>
+</html>

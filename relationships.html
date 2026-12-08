@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relationships · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html" aria-current="page">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="relationships">Relationships</h1>
+<p>Entities refer to one another: a sword has an owner, a hunter a prey, a soldier its squad. A <code>long</code> handle in a
+component is enough to point at another entity, but not to answer the reverse question, <em>who points at this one?</em>,
+nor to clean up when the target dies. Relationships do both: the engine keeps the reverse index from each target to
+the entities pointing at it, its sources, and applies a policy to the sources when the target is destroyed.</p>
+<h2 id="entity-references">Entity references</h2>
+<p>A <code>long</code> member marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/EntityRef.html"><code>@EntityRef</code></a> holds an entity handle, as a field or as the getter
+of an accessor pair:</p>
+<pre><code class="language-java">@Component
+public class Owner {
+    @EntityRef
+    public long owner;
+}
+</code></pre>
+<p>The engine checks and remaps references, nothing more. A value recorded into <code>Commands</code> may name an entity created
+by the same flush through its provisional handle, which the flush replaces by the real handle. The immediate calls
+between ticks, <code>world.add</code> and <code>store.add(entity, value)</code>, reject any provisional handle with
+<code>IllegalArgumentException</code>. A plain reference is never followed nor cleared: the entity it names may die, and
+<code>world.isAlive</code> tells.</p>
+<h2 id="declaring-a-relationship">Declaring a relationship</h2>
+<p>A component marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Relation.html"><code>@Relation</code></a> is a relationship: its one <code>@EntityRef</code> member, a
+non-final <code>long</code> field, is its target. The other members are ordinary data, of either shape:</p>
+<pre><code class="language-java">@Component
+@Relation
+public class Targets {
+    @EntityRef
+    public long target;
+
+    public float since;
+}
+</code></pre>
+<p>An entity holds at most one instance of each relationship, so it has one target per relationship component. The
+target must be a field, which the engine writes when it remaps a provisional handle; an accessor's setter could change
+it behind the index's back, so a relationship is a class:</p>
+<pre class="invalid"><code class="language-java">@Component
+@Relation
+public interface Follows {
+    @EntityRef
+    long leader();
+
+    void leader(long leader);
+}
+</code></pre>
+<pre><code class="language-text">A relationship's target is a long field, which the runtime writes, so a relationship is a class, and Follows is an interface
+</code></pre>
+<p>A relationship is added with a value, which carries its target; a value-less add throws
+<code>IllegalArgumentException</code>. Adding it again to an entity that holds it re-targets the entity, moving it to the new
+target's list, and is a change, not an addition. The target is never written back: system write-backs and
+<code>Store.write</code> copy every member but the target, so a system cannot re-target an entity behind the index's back.</p>
+<h2 id="hierarchies">Hierarchies</h2>
+<p>The engine ships one relationship, <a href="api/latest/be.imgn.ecs/be/imgn/ecs/ChildOf.html"><code>ChildOf</code></a>, for parents and children. A child is added
+with a value naming its parent, and in a buffer the parent may be provisional, created in the same flush:</p>
+<pre><code class="language-java">@Muster
+@Flush
+void recruit(Commands commands, Store&lt;Leader&gt; leaders, Store&lt;Squad&gt; squads, RelationStore&lt;ChildOf&gt; children) {
+    if (recruited) {
+        return;
+    }
+    recruited = true;
+    long leader = commands.create();
+    leaders.add(commands, leader);
+    squads.add(commands, leader, squad);
+    childOf.parent = leader;
+    for (int i = 0; i &lt; 3; i++) {
+        children.add(commands, commands.create(), childOf);
+    }
+}
+</code></pre>
+<p><code>children</code> is a writable <code>RelationStore&lt;ChildOf&gt;</code>, which adds like any store. <code>recruit</code> is a <code>@Flush</code> system, so the
+squad exists for the systems after it in the same tick, <code>count</code> below included.</p>
+<p>Every world registers <code>ChildOf</code>, which costs nothing until a child is added.</p>
+<h2 id="walking-sources">Walking sources</h2>
+<p>A relationship's store, <a href="api/latest/be.imgn.ecs/be/imgn/ecs/RelationStore.html"><code>RelationStore&lt;C&gt;</code></a>, walks the sources of a target, most
+recently linked first. It is a system or observer parameter, <code>@Read</code> to only read, and between ticks
+<code>world.relationStore(C.class)</code>:</p>
+<pre><code class="language-java">@Muster
+@With(Leader.class)
+void count(Squad squad, @EntityId long leader, @Read RelationStore&lt;ChildOf&gt; children) {
+    int members = 0;
+    for (long child = children.firstSource(leader); child != 0L; child = children.nextSource(child)) {
+        members++;
+    }
+    squad.members(members);
+}
+</code></pre>
+<p>A walk keeps no state but the handle in hand, so walks nest and recurse without allocating:</p>
+<pre><code class="language-java">static int descendants(RelationStore&lt;ChildOf&gt; children, long entity) {
+    int count = 0;
+    for (long child = children.firstSource(entity); child != 0L; child = children.nextSource(child)) {
+        count += 1 + descendants(children, child);
+    }
+    return count;
+}
+</code></pre>
+<p><code>firstSource</code> returns <code>0L</code> when the target has no source; <code>nextSource</code> throws <code>IllegalArgumentException</code> for an
+entity no longer in a list. During a tick the index is frozen with the structure, so a walk never sees a list change
+under it.</p>
+<h2 id="when-a-target-is-destroyed">When a target is destroyed</h2>
+<p>When a target is destroyed, its list is unlinked and each source follows the relationship's
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/OnTargetDestroyed.html"><code>onTargetDestroyed</code></a> policy:</p>
+<ul>
+<li><code>REMOVE</code>, the default: the source loses the relationship and lives on, as a hunter loses <code>Targets</code> when its prey
+dies.</li>
+<li><code>DESTROY_SOURCE</code>: the source is destroyed too, and its own sources in turn. <code>ChildOf</code> uses it, so destroying a
+parent destroys its whole subtree, each entity once.</li>
+<li><code>NONE</code>: the source keeps the relationship, its target a dead handle, unlinked from any list.</li>
+</ul>
+<p>Every removal and destruction a policy causes belongs to the round of the destruction and raises its
+<a href="observers.html#adds-and-removes">observer</a> events. A destroy where no relationship was ever linked costs one check.</p>
+<p>The same policies apply when a relationship is added in a buffer with a target that died earlier in the same flush.
+Between ticks, adding a relationship whose target is provisional, <code>0L</code> or dead throws <code>IllegalArgumentException</code> and
+changes nothing. A <a href="serialization.html#what-is-written">snapshot</a> keeps relationships and their walk order.</p>
+
+</main>
+</div>
+</body>
+</html>

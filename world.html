@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The world · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html" aria-current="page">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="the-world">The world</h1>
+<h2 id="the-world-and-the-engine">The world and the engine</h2>
+<p>The <a href="api/latest/be.imgn.ecs/be/imgn/ecs/World.html"><code>World</code></a> holds the entities and their components; the
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/Engine.html"><code>Engine</code></a> holds the systems and runs them over the world. Both are inject singletons, built
+by the injector from every component and system compiled in the application:</p>
+<pre><code class="language-java">var engine = injector.getInstance(Engine.class);
+var world = engine.world();
+</code></pre>
+<p>Any class the injector builds can take the <code>World</code> as a constructor parameter, as a host does to make its values at
+setup. A class the systems depend on takes <code>Provider&lt;Engine&gt;</code> rather than the engine, which is built from those
+systems. A no-entity system that needs the world takes it as a parameter.</p>
+<h2 id="entities-and-handles">Entities and handles</h2>
+<p>An entity is a <code>long</code> handle; it has no class and no state of its own beyond its components.
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/World.html"><code>world.create()</code></a> returns a new entity without components, and <code>destroy</code> removes it with
+everything it holds:</p>
+<pre><code class="language-java">long ship = world.create();
+world.destroy(ship);
+long next = world.create();
+</code></pre>
+<p>A handle holds an index and a generation. Destroying an entity frees its index for a later entity, with the next
+generation, so <code>next</code> may sit where <code>ship</code> was while <code>ship</code> stays dead: a destroyed entity's handle is never alive
+again, and <code>world.isAlive(ship)</code> stays <code>false</code>. A handle is never <code>0L</code>, which makes <code>0L</code> a safe &quot;no entity&quot;.</p>
+<h2 id="adding-and-removing-components">Adding and removing components</h2>
+<p><code>add</code> copies a component value into the entity's row; <code>add</code> with a class adds the component's default value, or a
+tag; <code>remove</code> takes a component away:</p>
+<pre><code class="language-java">var position = world.newValue(Position.class);
+position.x(10);
+world.add(ship, position);
+world.add(ship, Docked.class);
+world.remove(ship, Docked.class);
+</code></pre>
+<p>The value is any instance of the component type: a value from <code>newValue</code>, an instance of a component class, or your
+own implementation of a component interface. The world copies its members and keeps nothing, so the same value can be
+reused for the next entity. Adding a component the entity already has overwrites it in place; removing one it does
+not have does nothing.</p>
+<p>Each <code>add</code> or <code>remove</code> moves the entity to the table of its new set of components. The world caches those
+transitions, so after the first time a move costs a lookup and one copy per column.</p>
+<h2 id="reading-and-writing-values">Reading and writing values</h2>
+<p>Between ticks, a typed <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Store.html"><code>Store</code></a> reads and writes an entity's component without class
+lookups. Obtain it once, at setup, and reuse it:</p>
+<pre><code class="language-java">Store&lt;Position&gt; positions = world.store(Position.class);
+positions.read(ship, position);
+position.x(position.x() + 1);
+positions.write(ship, position);
+</code></pre>
+<p><code>read</code> copies the entity's values into the given instance, and <code>write</code> copies them back; neither allocates. A store
+also adds and removes its component, like the world.</p>
+<h2 id="between-ticks">Between ticks</h2>
+<p>Everything on this page happens between ticks, on the thread that ticks the engine. While a group ticks, the world's
+structure is frozen: <code>create</code>, <code>destroy</code>, <code>add</code>, <code>remove</code> and <code>store</code> throw <code>IllegalStateException</code>, so a system that
+calls them fails its tick. A system records its structural changes on its
+<a href="structural-changes.html#commands"><code>Commands</code></a> instead, and they are applied once it is safe.</p>
+<p>A cursor opened between ticks freezes the structure too, until it closes; changes made meanwhile go through
+<code>world.commands()</code> (<a href="structural-changes.html#the-frozen-structure">The frozen structure</a>).</p>
+
+</main>
+</div>
+</body>
+</html>

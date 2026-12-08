@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handles and activation · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html" aria-current="page">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="handles-and-activation">Handles and activation</h1>
+<p>A group runs all its systems on every tick. Games need more control than that: a pause menu stops the simulation but
+not the camera, a debug overlay comes and goes, a level loads and its navigation data is rebuilt once. Handles give
+that control from outside the systems, and a system can use them too, through its buffer. A system outside every
+group, run only when the game asks, is a standalone system.</p>
+<h2 id="standalone-systems">Standalone systems</h2>
+<p>A standalone system belongs to no group: it runs only when its handle is ticked, from
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/Engine.html"><code>Engine.system</code></a>.</p>
+<p>There is no <code>@System</code> annotation: the name would shadow <code>java.lang.System</code> in every class that imports it. A system
+is a method annotated in one of three ways: with a group annotation, an annotation type marked
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/GroupingAnnotation.html"><code>@GroupingAnnotation</code></a> such as the shipped <code>@Update</code>; with a phase annotation,
+an annotation type marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/PhaseAnnotation.html"><code>@PhaseAnnotation</code></a> such as the shipped <code>@PreUpdate</code>; or
+with <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Standalone.html"><code>@Standalone</code></a>, for a system outside every group.
+<a href="systems.html#declaring-systems">Declaring systems</a> shows each way.</p>
+<p>A standalone system is declared like any other, with the parameters of its kind, and ticked through its handle:</p>
+<pre><code class="language-java">@Standalone
+void rebuildPaths(@Read Position position, @Read Obstacle obstacle) {
+    reach = Math.max(reach, position.x() + obstacle.radius());
+}
+</code></pre>
+<pre><code class="language-java">SystemHandle&lt;Navigation&gt; rebuild = engine.system(Navigation.class, &quot;rebuildPaths&quot;);
+rebuild.tick(0);
+float reach = rebuild.bean().reach();
+</code></pre>
+<p>Use one for work the game runs on its own schedule: rebuilding navigation data after the level changed, a save, a
+debug command. Since it has no group, a standalone system has no phase, takes no <code>@Before</code> or <code>@After</code>, is no
+ordering target, and cannot be a <code>@Flush</code> point: its own tick applies its changes when it returns.</p>
+<h2 id="system-handles">System handles</h2>
+<p><a href="api/latest/be.imgn.ecs/be/imgn/ecs/Engine.html"><code>engine.system(host, method)</code></a> looks a system up by its host class and method name and
+returns its <a href="api/latest/be.imgn.ecs/be/imgn/ecs/SystemHandle.html"><code>SystemHandle</code></a>. The lookup allocates and the handle's methods do not, so
+look a handle up once and keep it; two handles of one system are equal. An unknown host or method throws
+<code>IllegalArgumentException</code>, and <code>engine.hasSystem(host, method)</code> tells first whether there is one, for a system
+whose module may be absent.</p>
+<p><code>bean()</code> returns the host instance the system runs on, the one the injector created: that is how code outside the
+engine reads what a host gathered, as <code>reach()</code> above. <code>group()</code> returns the system's group, empty for a standalone
+system.</p>
+<h2 id="host-handles">Host handles</h2>
+<p>A host often holds several systems that only make sense together.
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/SystemGroup.html"><code>SystemGroup.host(host)</code></a>
+returns a <a href="api/latest/be.imgn.ecs/be/imgn/ecs/HostHandle.html"><code>HostHandle</code></a> for every system of that host in the group, across its phases:</p>
+<pre><code class="language-java">public class Radar {
+    private int sweeps;
+    private int reports;
+
+    int sweeps() {
+        return sweeps;
+    }
+
+    int reports() {
+        return reports;
+    }
+
+    @Sim
+    void sweep() {
+        sweeps++;
+    }
+
+    @PostSim
+    void report() {
+        reports++;
+    }
+}
+</code></pre>
+<pre><code class="language-java">var sim = engine.systems(Sim.class);
+HostHandle&lt;Radar&gt; radar = sim.host(Radar.class);
+
+radar.deactivate();
+sim.tick(1);
+</code></pre>
+<p>Neither <code>sweep</code> nor <code>report</code> runs in that tick. The host's systems in other groups, and its standalone systems, keep
+their own state.</p>
+<h2 id="activation">Activation</h2>
+<p>Every system is active when the engine is built. A <a href="api/latest/be.imgn.ecs/be/imgn/ecs/Activatable.html">handle</a> deactivates it and
+activates it again; an inactive system is skipped by its group's tick, as if it had no entity to run for:</p>
+<pre><code class="language-java">var sim = engine.systems(Sim.class);
+SystemHandle&lt;Radar&gt; sweep = engine.system(Radar.class, &quot;sweep&quot;);
+
+sweep.deactivate();
+sim.tick(1);
+sweep.activate();
+sim.tick(1);
+</code></pre>
+<p>What a skipped system leaves stays as it is. An interval system keeps its accumulator while inactive and resumes
+with it; its phase and its ordering constraints still order the systems around it; and a <code>@Flush</code> point it carries
+still applies, since the flush belongs to the group's schedule, not to the system's run.</p>
+<p>A handle's <code>activate</code> and <code>deactivate</code> work between ticks; during a tick they throw <code>IllegalStateException</code>, because
+a group must not change its set of running systems while it runs. A system records the change on its
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/Commands.html"><code>Commands</code></a> instead, and it applies with the buffer, in record order with the structural
+changes:</p>
+<pre><code class="language-java">public class Power {
+    private final Provider&lt;Engine&gt; engine;
+    private @Nullable HostHandle&lt;Radar&gt; radar;
+    private int charge = 3;
+
+    @Inject
+    public Power(Provider&lt;Engine&gt; engine) {
+        this.engine = engine;
+    }
+
+    @Sim
+    void drain(Commands commands) {
+        charge--;
+        if (charge == 0) {
+            commands.deactivate(radar());
+        }
+    }
+
+    private HostHandle&lt;Radar&gt; radar() {
+        if (radar == null) {
+            radar = engine.get().systems(Sim.class).host(Radar.class);
+        }
+        return radar;
+    }
+}
+</code></pre>
+<p><code>Power</code> takes a <code>Provider&lt;Engine&gt;</code> rather than the engine, which is built from its systems, and looks the handle up
+once, on first use. The deactivation applies when <code>drain</code>'s buffer does: at the end of the tick, or at an earlier
+<a href="structural-changes.html#flush-points">flush point</a>, after which the radar's later systems in the same tick no longer
+run. A handle of another engine is refused with <code>IllegalArgumentException</code>.</p>
+<h2 id="ticking-one-system">Ticking one system</h2>
+<p><code>handle.tick(delta)</code> runs one system on its own, grouped or standalone, as in a tick of a group holding only it: a
+per-entity system over all its entities, a no-entity system once, an interval system when its interval has
+accumulated, sharing its accumulator with its group's ticks. The changes it records are applied when it returns; if
+it throws, they are discarded and the throwable propagates, and the next tick runs normally.</p>
+<p>Its checks are those of a group's tick, in the same order: a negative, NaN or infinite delta throws
+<code>IllegalArgumentException</code>; a tick already running, an observer running or a cursor open between ticks throws
+<code>IllegalStateException</code>. Only then does an inactive system return without running. A grouped system's phase and
+ordering constraints have nothing to order in a tick of one, and are ignored there.</p>
+
+</main>
+</div>
+</body>
+</html>

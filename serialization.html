@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serialization · ecs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">ecs</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/ecs">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">ecs</a></li>
+<li><a href="components.html">Components</a></li>
+<li><a href="systems.html">Systems</a></li>
+<li><a href="world.html">The world</a></li>
+<li><a href="structural-changes.html">Structural changes</a></li>
+<li><a href="aspects-and-queries.html">Aspects and queries</a></li>
+<li><a href="scheduling.html">Scheduling</a></li>
+<li><a href="handles-and-activation.html">Handles and activation</a></li>
+<li><a href="provided-values.html">Provided values</a></li>
+<li><a href="change-detection.html">Change detection</a></li>
+<li><a href="observers.html">Observers</a></li>
+<li><a href="relationships.html">Relationships</a></li>
+<li><a href="templates.html">Templates</a></li>
+<li><a href="parallelism.html">Parallelism</a></li>
+<li><a href="serialization.html" aria-current="page">Serialization</a></li>
+<li><a href="modularity.html">Modularity</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="performance.html">Performance</a></li>
+<li><a href="questions.html">Questions</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="serialization">Serialization</h1>
+<h2 id="snapshots">Snapshots</h2>
+<p>A snapshot is the world's entities and component values, written to a <code>DataOutput</code> and read back from a
+<code>DataInput</code>. Saving a game, or sending a world over the network, is one call each way:</p>
+<pre><code class="language-java">static void save(World world, Path path) throws IOException {
+    try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(path)))) {
+        world.writeSnapshot(out);
+    }
+}
+
+static void load(World world, Path path) throws IOException {
+    try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
+        world.readSnapshot(in);
+    }
+}
+</code></pre>
+<p>Both are calls between ticks: during a tick, from an observer or while a cursor is open, they throw
+<code>IllegalStateException</code>. <a href="api/latest/be.imgn.ecs/be/imgn/ecs/World.html"><code>writeSnapshot</code></a> allocates nothing once the world has written its
+first snapshot, so a game can save as often as it likes.</p>
+<p><code>readSnapshot</code> <em>adds</em> the snapshot's entities to the world. Into an empty world, they keep the handles they had when
+they were saved, and later <code>world.create()</code> calls return the handles they would have returned in the saved world:
+handles a game kept outside the world, in a save file's metadata for instance, stay valid.</p>
+<h2 id="loading-into-another-world">Loading into another world</h2>
+<p>Into a world that already holds entities, every loaded entity gets a new handle, and every entity reference is
+remapped. A reference is a <code>long</code> member marked <a href="api/latest/be.imgn.ecs/be/imgn/ecs/EntityRef.html"><code>@EntityRef</code></a>, on a field or on the
+getter of an accessor pair:</p>
+<pre><code class="language-java">@Component
+public interface Target {
+    @EntityRef
+    long entity();
+
+    void entity(long entity);
+}
+</code></pre>
+<p>After the load, <code>entity()</code> names the new handle of the entity it named when saved, or <code>0L</code> if that entity was not
+in the snapshot. A <code>long</code> without <code>@EntityRef</code> is copied as it is: the engine cannot tell a handle from a score.
+<a href="relationships.html#declaring-a-relationship">Relationships</a> are references too: they are remapped, and keep the
+order in which their sources are walked.</p>
+<h2 id="what-is-written">What is written</h2>
+<p>A snapshot starts with a catalogue: for each serialized component, its binary name, the name and kind of each
+serialized column, and the names of the constants of each enum it uses. Then come the entity records (generations,
+free and retired indices) and every non-empty table, column by column, and the order of each relationship's sources.</p>
+<p>A serialized component's members are primitives, <code>String</code>, enums and <code>@EntityRef long</code>. Anything else is left out in
+one of two ways:</p>
+<pre><code class="language-java">@Component
+public class Sprite {
+    public String name = &quot;&quot;;
+    public transient @Nullable Texture texture;
+}
+</code></pre>
+<pre><code class="language-java">@Component(serialized = false)
+public interface Selected {}
+</code></pre>
+<p>A <code>transient</code> field stays a column of the component, so systems use it as any other, but it is not written; after a
+load it holds the component's default, what its constructor sets. A component marked <code>serialized = false</code> is not
+written at all, which suits state that only makes sense in the running game: a selection, a hover, a reference to a
+GPU resource. An accessor pair of another type has no <code>transient</code> to fall back on, so it does not compile:</p>
+<pre class="invalid"><code class="language-java">@Component
+public interface Skin {
+    Texture texture();
+
+    void texture(Texture texture);
+}
+</code></pre>
+<pre><code class="language-text">Skin.texture: accessor pair of type be.imgn.ecs.docs.examples.serialization.Texture cannot be serialized; make the component @Component(serialized = false), or keep the value in a transient field of a class component
+</code></pre>
+<p>The engine's own state is not written either: templates, provided values, which systems are active, interval
+accumulators and change stamps.</p>
+<h2 id="restoring-what-is-not-saved">Restoring what is not saved</h2>
+<p>Loaded rows count as added for <a href="change-detection.html#changed-and-added">change detection</a>, so a system filtered on
+<code>@Added</code> sees every loaded entity on its next run. That is the place to rebuild what a snapshot leaves out:</p>
+<pre><code class="language-java">@Frame
+@Added(Sprite.class)
+void load(Sprite sprite) {
+    sprite.texture = cache.get(sprite.name);
+}
+</code></pre>
+<p>The same system resolves the texture of a sprite added in play, so loading needs no code path of its own. A load
+is also one round for <a href="observers.html#rounds-and-order">observers</a>: once it is applied, the <code>@OnCreate</code> and <code>@OnAdd</code>
+observers run, before <code>readSnapshot</code> returns. An <code>@OnAdd</code> observer that initializes the component it observes
+therefore overwrites the loaded values; have it test the component's own state first, for example by setting only
+a member still at its default, so that a loaded entity keeps what it was saved with.</p>
+<h2 id="evolving-components">Evolving components</h2>
+<p>A game's components change between versions, and its players' save files do not. A snapshot holds names, not
+positions, so it loads into a world whose components changed:</p>
+<ul>
+<li>Components are matched by binary name. One the world does not know, or now marked <code>serialized = false</code>, is skipped.</li>
+<li>Columns are matched by name. A column the snapshot lacks takes the component's default; a column the component no
+longer has is skipped. Renaming a member is therefore removing one and adding another.</li>
+<li>A column whose type changed loads only through a widening primitive conversion, <code>int</code> to <code>long</code> or <code>float</code> to
+<code>double</code> for instance; any other change fails the load.</li>
+<li>Enum values are matched by constant name, so constants may be added and reordered. A snapshot using a constant
+that no longer exists fails the load.</li>
+</ul>
+<h2 id="when-a-load-fails">When a load fails</h2>
+<p>A malformed snapshot, or one this world cannot load, throws
+<a href="api/latest/be.imgn.ecs/be/imgn/ecs/SnapshotFormatException.html"><code>SnapshotFormatException</code></a>, an <code>IOException</code>; a stream that fails or ends
+early throws its own <code>IOException</code>. Every count and index read is checked before it is used, and the catalogue is
+matched before the world changes, so either way the world is left as it was: no entity is added, and later handles
+are those it would have given. Only tables the load created, and grown capacities, remain.</p>
+<h2 id="templates">Templates</h2>
+<p>A <a href="templates.html#building-a-template">template</a> is written and read the same way, with <code>writeTemplate</code> and
+<code>readTemplate</code>, under the same matching rules. A template is immutable, so it may be written at any time, during
+a tick included. The references it holds are read back as written, so a template holding them is read back only
+in the world that wrote it.</p>
+
+</main>
+</div>
+</body>
+</html>

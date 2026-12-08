@@ -71,4 +71,4 @@ reflection.
 - Engine build costs about 93 ms for 100 hosts of 3 systems (79 ms with filters) and allocates about 1 MB
   ([results](../benchmarks/milestone-11-13.md)); no tick path changes.
 - Hand-written contributions (tests, benchmarks) list their member infos up front and return those very instances.
-- ecs depends on inject 0.2.1-SNAPSHOT for per-injector condition properties until inject releases them.
+- ecs depends on inject 0.2.1, the first release with per-injector condition properties.

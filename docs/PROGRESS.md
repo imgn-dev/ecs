@@ -27,7 +27,7 @@ fixed and recorded; the guide (Milestone 14) is written, reviewed and carries th
 - Records (step 5) for Milestones 4–12 are written; benchmark results go with each benchmark step.
 - For Milestone 13 and the guide: a user module that exports a package holding hosts needs `requires transitive
   be.imgn.ecs` ([processor-on-ecs](decisions/processor-on-ecs.md)).
-- Dependency: inject 0.2.1-SNAPSHOT, for its unreleased fixes and per-injector condition properties
+- Dependency: inject 0.2.1, for its fixes and per-injector condition properties
   ([engine-composition](decisions/engine-composition.md)). x86-64 is unmeasured.
 - Vision: [vision.md](vision.md) (edited only with the owner's approval); decisions: [DECISIONS.md](DECISIONS.md)
 

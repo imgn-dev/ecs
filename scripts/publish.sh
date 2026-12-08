@@ -12,9 +12,9 @@
 # The end-to-end tests (ecs-tests), the guide (ecs-docs) and the benchmarks
 # (ecs-benchmarks) are built but excluded from the bundle.
 #
-# Safe to re-run: every step detects what is already done and skips it. Nothing
-# becomes public until you press Publish in the Central portal, which this
-# script cannot and does not do for you.
+# Safe to re-run: every step detects what is already done and skips it. Central
+# publishes the release as soon as it validates it (autoPublish in the root
+# POM), and nothing can then be withdrawn.
 #
 # Usage:  scripts/publish.sh [releaseVersion] [nextVersion]
 #         scripts/publish.sh 0.1.0 0.2.0
@@ -306,7 +306,7 @@ run_release() {
     info "Next version    : $NEXT_VERSION-SNAPSHOT"
     info "Artifacts       : be.imgn.ecs:ecs-parent, ecs, ecs-processor, ecs-testing"
     info 'This publishes signed artifacts to Central, tags the commit and pushes.'
-    info 'Nothing becomes public until you press Publish in the portal.'
+    info 'Once Central has validated them, nothing can be withdrawn.'
     confirm 'Start the release workflow?'
 
     gh workflow run release.yml --repo "$REPO" \
@@ -325,13 +325,12 @@ run_release() {
 
     ok "watching run $id"
     if gh run watch "$id" --repo "$REPO" --exit-status --interval 15; then
-        bold 'Published to the staging area'
+        bold 'Published to Maven Central'
         info "Open $PORTAL"
         info "Expect ONE deployment, be.imgn.ecs:$RELEASE_VERSION, holding four components:"
         info '  ecs-parent                          pom only'
         info '  ecs, ecs-processor, ecs-testing     jar, sources, javadoc'
         info 'No ecs-tests, ecs-docs or ecs-benchmarks: they are excluded.'
-        info 'Inspect the uploaded files first — that button is the point of no return.'
     else
         die "Run $id failed. Inspect it with: gh run view $id --repo $REPO --log-failed"
     fi

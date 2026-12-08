@@ -118,6 +118,11 @@
                             <excludeArtifact>ecs-benchmarks</excludeArtifact>
                             <excludeArtifact>ecs-docs</excludeArtifact>
                         </excludeArtifacts>
+                        <!-- A release is published as soon as Central validates it, and the build waits until it is
+                             published, so that the release is tagged only then. -->
+                        <autoPublish>true</autoPublish>
+                        <waitUntil>published</waitUntil>
+                        <waitMaxTime>3600</waitMaxTime>
                     </configuration>
                 </plugin>
             </plugins>

@@ -10,9 +10,6 @@ examples and links in `ecs-docs`, and the correctness and allocation tests of
 (`docs/benchmarks`). When a build fails, the Surefire reports are uploaded as
 an artifact.
 
-`.github/dependabot.yml` opens weekly pull requests for Maven dependencies and
-GitHub Actions.
-
 ## Documentation
 
 `.github/workflows/docs.yml` publishes to the `gh-pages` branch, served at

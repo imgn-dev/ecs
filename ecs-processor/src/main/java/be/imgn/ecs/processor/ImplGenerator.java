@@ -441,31 +441,42 @@ final class ImplGenerator {
         boolean throwing = false;
         for (var member : model.members()) {
             var cell = cell(member);
-            if (member instanceof FieldMember field && field.handle()) {
-                var erased = erased(field);
-                // As in $load, the value is cast to the erasure of the field's type, unless that is Object.
-                var value = field.column().kind() != ColumnKind.REFERENCE || erased.equals(ClassName.OBJECT)
-                        ? cell
-                        : CodeBlock.of("($T) $L", erased, cell);
-                body.addStatement(
-                        "$L.set($L, $L)", handle(field), receiver(field.declaring(), "into", model.element()), value);
-            } else if (member instanceof FieldMember field) {
-                body.addStatement("into.$L = $L", field.name(), typed(field, cell));
-            } else if (member instanceof AccessorMember accessor && accessor.handles()) {
-                throwing = true;
-                var parameter = accessor.setter().getParameters().getFirst().asType();
-                var erased = TypeNames.wildcardForm(parameter, types);
-                // invokeExact needs the exact types of the handle: the declaring class and the erased parameter type.
-                var value = member.column().kind() != ColumnKind.REFERENCE || erased.equals(ClassName.OBJECT)
-                        ? cell
-                        : CodeBlock.of("($T) $L", erased, cell);
-                body.addStatement(
-                        "$L.invokeExact($L, $L)",
-                        setter(member),
-                        receiver(MoreElements.enclosingType(accessor.setter()).orElseThrow(), "into", model.element()),
-                        value);
-            } else {
-                body.addStatement("into.$L($L)", member.name(), typed(member, cell));
+            switch (member) {
+                case FieldMember field
+                when field.handle() -> {
+                    var erased = erased(field);
+                    // As in $load, the value is cast to the erasure of the field's type, unless that is Object.
+                    var value = field.column().kind() != ColumnKind.REFERENCE || erased.equals(ClassName.OBJECT)
+                            ? cell
+                            : CodeBlock.of("($T) $L", erased, cell);
+                    body.addStatement(
+                            "$L.set($L, $L)",
+                            handle(field),
+                            receiver(field.declaring(), "into", model.element()),
+                            value);
+                }
+                case FieldMember field -> body.addStatement("into.$L = $L", field.name(), typed(field, cell));
+                case AccessorMember accessor
+                when accessor.handles() -> {
+                    throwing = true;
+                    var parameter = accessor.setter().getParameters().getFirst().asType();
+                    var erased = TypeNames.wildcardForm(parameter, types);
+                    // invokeExact needs the exact types of the handle: the declaring class and the erased parameter
+                    // type.
+                    var value = member.column().kind() != ColumnKind.REFERENCE || erased.equals(ClassName.OBJECT)
+                            ? cell
+                            : CodeBlock.of("($T) $L", erased, cell);
+                    body.addStatement(
+                            "$L.invokeExact($L, $L)",
+                            setter(member),
+                            receiver(
+                                    MoreElements.enclosingType(accessor.setter())
+                                            .orElseThrow(),
+                                    "into",
+                                    model.element()),
+                            value);
+                }
+                default -> body.addStatement("into.$L($L)", member.name(), typed(member, cell));
             }
         }
         var copyOut = Method.newBuilder("$copyOut")
@@ -485,25 +496,35 @@ final class ImplGenerator {
         for (var member : model.members()) {
             var cell = CodeBlock.of("$L[$L]", column(member), ROW);
             var element = member.column().element();
-            if (member instanceof FieldMember field && field.handle()) {
-                var erased = erased(field);
-                var value = erased.equals(element) ? cell : CodeBlock.of("($T) $L", erased, cell);
-                body.addStatement(
-                        "$L.set($L, $L)", handle(field), receiver(field.declaring(), "into", model.element()), value);
-            } else if (member instanceof FieldMember field) {
-                body.addStatement("into.$L = $L", field.name(), cell);
-            } else if (member instanceof AccessorMember accessor && accessor.handles()) {
-                throwing = true;
-                var erased = TypeNames.wildcardForm(
-                        accessor.setter().getParameters().getFirst().asType(), types);
-                var value = erased.equals(element) ? cell : CodeBlock.of("($T) $L", erased, cell);
-                body.addStatement(
-                        "$L.invokeExact($L, $L)",
-                        setter(member),
-                        receiver(MoreElements.enclosingType(accessor.setter()).orElseThrow(), "into", model.element()),
-                        value);
-            } else {
-                body.addStatement("into.$L($L)", member.name(), cell);
+            switch (member) {
+                case FieldMember field
+                when field.handle() -> {
+                    var erased = erased(field);
+                    var value = erased.equals(element) ? cell : CodeBlock.of("($T) $L", erased, cell);
+                    body.addStatement(
+                            "$L.set($L, $L)",
+                            handle(field),
+                            receiver(field.declaring(), "into", model.element()),
+                            value);
+                }
+                case FieldMember field -> body.addStatement("into.$L = $L", field.name(), cell);
+                case AccessorMember accessor
+                when accessor.handles() -> {
+                    throwing = true;
+                    var erased = TypeNames.wildcardForm(
+                            accessor.setter().getParameters().getFirst().asType(), types);
+                    var value = erased.equals(element) ? cell : CodeBlock.of("($T) $L", erased, cell);
+                    body.addStatement(
+                            "$L.invokeExact($L, $L)",
+                            setter(member),
+                            receiver(
+                                    MoreElements.enclosingType(accessor.setter())
+                                            .orElseThrow(),
+                                    "into",
+                                    model.element()),
+                            value);
+                }
+                default -> body.addStatement("into.$L($L)", member.name(), cell);
             }
         }
         var copyTo = Method.newBuilder("$copyTo")

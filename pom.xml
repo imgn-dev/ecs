@@ -7,7 +7,7 @@
     <parent>
         <groupId>be.imgn.parent</groupId>
         <artifactId>parent</artifactId>
-        <version>2026-12-01</version>
+        <version>2027-01-SNAPSHOT</version>
         <relativePath/>
     </parent>
 
@@ -37,8 +37,8 @@
     </modules>
 
     <properties>
-        <gaia.version>0.2.0</gaia.version>
-        <inject.version>0.2.1</inject.version>
+        <gaia.version>0.3.0-SNAPSHOT</gaia.version>
+        <inject.version>0.2.2-SNAPSHOT</inject.version>
         <jmh.version>1.37</jmh.version>
         <!-- Not managed by the parent: the latest releases, from the Versions plugin. -->
         <jol.version>0.17</jol.version>

@@ -215,7 +215,7 @@ final class Guide {
     /// @param line the 1-based line of its opening fence
     /// @param info its info string
     /// @param lines its lines
-    /// @param next the content of the `text` block right after it, if it has one
+    /// @param next the content of the block right after it whose info string is "text", if it has one
     record Block(
             String page,
             int line,

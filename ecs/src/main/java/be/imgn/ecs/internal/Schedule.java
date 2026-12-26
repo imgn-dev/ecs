@@ -554,7 +554,7 @@ public final class Schedule {
                                 ? ": name a system of another phase with method = \"...\""
                                 : ": name a host with systems in group " + info.group()));
             }
-            return targets;
+            return List.copyOf(targets);
         }
 
         // The precise target of a constraint naming a method, which must be a system of the constraining system's

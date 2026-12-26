@@ -121,7 +121,7 @@ it to the keyserver: Central accepts any key it can find there, so a new key
 does not affect the namespace. A Central token can likewise be regenerated at
 any time from the portal's account page.
 
-The wrapper uses Maven 3.10.2. Under Maven 3.10,
+The wrapper uses Maven 3.10.3. Under Maven 3.10,
 `central-publishing-maven-plugin` must be 0.12.0 or newer, as the parent
 manages it: 0.11.0 bundles local-repository metadata, and Central rejects the
 deployment.
